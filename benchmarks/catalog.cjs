@@ -8,6 +8,7 @@ const { performance } = require('node:perf_hooks')
 const { DatabaseSync } = require('node:sqlite')
 const { parseArgs } = require('node:util')
 const { Catalog } = require('../dist/desktop/library/catalog.js')
+const { bookPageSize } = require('../dist/desktop/shared/contracts.js')
 const { png } = require('../tests/fixtures.cjs')
 
 const defaultSizes = '500,5000,50000,100000'
@@ -109,19 +110,38 @@ async function benchmarkTier(size, samples) {
     await seedCatalog(folder, size)
     global.gc?.()
     const beforeOpen = memorySnapshot()
-    const timings = { open: [], list: [], searchTitle: [], searchAuthor: [], searchMiss: [], importBatch: [] }
+    const timings = {
+      open: [], list: [], firstPage: [], deepPage: [], searchTitle: [], searchAuthor: [], searchMiss: [],
+      pagedTitle: [], pagedAuthor: [], pagedMiss: [], pagedBroad: [], importBatch: [],
+    }
     const midpoint = Math.floor(size / 2)
+    const deepOffset = Math.floor(size * 0.9)
     const authorMatches = Math.min(25, size - Math.floor(midpoint / 25) * 25)
+    const title = titleFor(midpoint)
+    const author = authorFor(midpoint)
     const importFiles = Array(batchSize).fill(sampleEpub)
 
     for (let trial = 0; trial < samples; trial++) {
       const catalog = await timedAsync(timings.open, () => Catalog.open(folder))
       let imported
       try {
+        function checkPage(metric, query, offset, total) {
+          const page = timed(timings[metric], () => catalog.bookPage(query, offset))
+          assert.equal(page.total, total)
+          assert.equal(page.books.length, Math.min(bookPageSize, total - offset))
+          return page.books
+        }
+
+        assert.equal(checkPage('firstPage', '', 0, size)[0].id, bookId(0))
+        assert.equal(checkPage('deepPage', '', deepOffset, size)[0].id, bookId(deepOffset))
         assert.equal(timed(timings.list, () => catalog.books('')).length, size)
-        assert.equal(timed(timings.searchTitle, () => catalog.books(titleFor(midpoint))).length, 1)
-        assert.equal(timed(timings.searchAuthor, () => catalog.books(authorFor(midpoint))).length, authorMatches)
+        assert.equal(timed(timings.searchTitle, () => catalog.books(title)).length, 1)
+        assert.equal(timed(timings.searchAuthor, () => catalog.books(author)).length, authorMatches)
         assert.equal(timed(timings.searchMiss, () => catalog.books('wholly absent')).length, 0)
+        assert.equal(checkPage('pagedTitle', title, 0, 1)[0].id, bookId(midpoint))
+        checkPage('pagedAuthor', author, 0, authorMatches)
+        checkPage('pagedMiss', 'wholly absent', 0, 0)
+        checkPage('pagedBroad', 'field notes', 0, size)
         const result = await timedAsync(timings.importBatch, () => catalog.importBooks(importFiles))
         assert.deepEqual(result.failures, [])
         assert.equal(result.imported.length, batchSize)
@@ -166,6 +186,7 @@ async function main() {
   })
   const samples = Number(values.samples)
   const sizes = (values.tier ?? values.sizes).split(',').map(Number)
+  assert.equal(bookPageSize, 100, 'The benchmark expects the current 100-book page contract.')
   assert(Number.isSafeInteger(samples) && samples >= 1, 'Samples must be a positive integer.')
   assert(sizes.every(size => Number.isSafeInteger(size) && size >= 1 && size <= 1000000),
     'Each catalog size must be an integer between 1 and 1,000,000.')
@@ -180,17 +201,23 @@ async function main() {
   ], { encoding: 'utf8' })))
   const runtime = { node: process.version, platform: process.platform, architecture: process.arch }
   if (values.json) {
-    console.log(JSON.stringify({ runtime, batchSize, results }, null, 2))
+    console.log(JSON.stringify({ runtime, batchSize, pageSize: bookPageSize, results }, null, 2))
     return
   }
 
   console.log('Passalibre catalog benchmark', runtime)
-  console.log(`${samples} samples per operation. Import batches contain ${batchSize} EPUBs. Timings are p50 / p95 in ms.`)
-  console.table(results.map(({ books, timingsMs, memory }) => ({
+  console.log(`${samples} samples per operation. Pages hold at most ${bookPageSize} books. Import batches contain ${batchSize} EPUBs.`)
+  console.log('Timings are p50 / p95 in ms.')
+  const showTimings = (metrics) => results.map(({ books, timingsMs }) => ({
+    books, ...Object.fromEntries(metrics.map(name => {
+      const { p50, p95 } = timingsMs[name]
+      return [name, `${p50.toFixed(2)} / ${p95.toFixed(2)}`]
+    })),
+  }))
+  console.table(showTimings(['open', 'list', 'searchTitle', 'searchAuthor', 'searchMiss', 'importBatch']))
+  console.table(showTimings(['firstPage', 'deepPage', 'pagedTitle', 'pagedAuthor', 'pagedMiss', 'pagedBroad']))
+  console.table(results.map(({ books, memory }) => ({
     books,
-    ...Object.fromEntries(Object.entries(timingsMs).map(([name, { p50, p95 }]) => [
-      name, `${p50.toFixed(2)} / ${p95.toFixed(2)}`,
-    ])),
     'RSS MiB before / with list': `${memory.beforeOpen.rssMiB} / ${memory.withList.rssMiB}`,
     'Heap MiB before / with list': `${memory.beforeOpen.heapMiB} / ${memory.withList.heapMiB}`,
   })))

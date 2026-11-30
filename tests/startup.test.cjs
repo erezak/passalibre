@@ -28,8 +28,9 @@ test('the compiled preload exposes the IPC bridge without Node module globals', 
     },
   })
   await api.workspace()
-  await api.books('Ada Grove')
-  deepEqual(calls, [['workspace'], ['books', 'Ada Grove']])
+  await api.bookPage('Ada Grove', 200)
+  await api.bookDetails('one')
+  deepEqual(calls, [['workspace'], ['book-page', 'Ada Grove', 200], ['book-details', 'one']])
 })
 
 test('the workspace origin serves the built page and its assets with strict MIME types', async () => {
@@ -69,6 +70,13 @@ async function bootWorkspace(api, storage = new Map()) {
       getItem: key => storage.get(key) ?? null,
       setItem: (key, value) => storage.set(key, value),
     } })
+    const rectangle = window.HTMLElement.prototype.getBoundingClientRect
+    window.HTMLElement.prototype.getBoundingClientRect = function () {
+      if (this.classList.contains('book-grid')) {
+        return new window.DOMRect(0, -this.closest('main').scrollTop, 600, Number.parseFloat(this.style.height))
+      }
+      return rectangle.call(this)
+    }
     window.passalibre = api
     const entryModule = new SourceTextModule(script, {
       context: dom.getInternalVMContext(),
@@ -95,11 +103,13 @@ async function until(assertion) {
 function workspaceFixture(books = []) {
   return {
     async workspace() {
-      return { books, themes: [], themeId: 'passalibre.light', commands: [], extensionErrors: [] }
+      return { bookCount: books.length, themes: [], themeId: 'passalibre.light', commands: [], extensionErrors: [] }
     },
-    async books(query) {
-      return books.filter(book => book.title.toLowerCase().includes(query.toLowerCase()))
+    async bookPage(query, offset) {
+      const matches = books.filter(book => book.title.toLowerCase().includes(query.toLowerCase()))
+      return { books: matches.slice(offset, offset + 100), total: matches.length }
     },
+    async bookDetails(id) { return books.find(book => book.id === id) ?? null },
   }
 }
 
@@ -213,4 +223,64 @@ test('workspace tabs preserve separate search and selection through duplication,
   } finally {
     window.close()
   }
+})
+
+
+test('large workspace grids request bounded pages and keep selection across virtual scroll', async () => {
+  const books = Array.from({ length: 1000 }, (_, index) => ({
+    id: String(index + 1), title: `Volume ${index + 1}`, authors: ['Ada Grove'],
+    importedAt: '2026-11-30T00:00:00.000Z', hasCover: false,
+  }))
+  const requested = []
+  const api = workspaceFixture(books)
+  const page = api.bookPage
+  api.bookPage = async (query, offset) => {
+    requested.push(offset)
+    return page(query, offset)
+  }
+  const window = await bootWorkspace(api)
+  const { document } = window
+  try {
+    const tile = await until(() => {
+      const button = document.querySelector('[data-index="0"] button')
+      ok(button)
+      return button
+    })
+    const cards = () => document.querySelectorAll('.book-grid li').length
+    ok(cards() < 50)
+    tile.click()
+    await until(() => equal(document.querySelector('.inspector h2')?.textContent, 'Volume 1'))
+
+    tile.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'End', bubbles: true }))
+    await until(() => equal(document.activeElement.closest('li')?.dataset.index, '999'))
+    ok(requested.includes(900))
+    ok(cards() < 50)
+    equal(document.querySelector('[data-index="0"]'), null)
+    equal(document.querySelector('.inspector h2')?.textContent, 'Volume 1')
+  } finally {
+    window.close()
+  }
+})
+
+
+test('cover cache respects byte and entry limits and evicts least recently used covers', () => {
+  const { CoverCache } = require('../dist/desktop/desktop/cover-cache.js')
+  const cache = new CoverCache(10, 2)
+  const cover = length => ({ bytes: new Uint8Array(length), mime: 'image/png' })
+  cache.set('old', cover(4))
+  cache.set('new', cover(4))
+  ok(cache.get('old'))
+  cache.set('last', cover(4))
+  equal(cache.get('new'), undefined)
+  cache.set('oversized', cover(11))
+  equal(cache.get('oversized'), undefined)
+  ok(cache.get('old'))
+  cache.set('full', cover(10))
+  equal(cache.get('last'), undefined)
+  equal(cache.get('old'), undefined)
+  equal(cache.get('full').bytes.byteLength, 10)
+  const entryCap = new CoverCache(100, 1)
+  entryCap.set('first', cover(1))
+  entryCap.set('second', cover(1))
+  equal(entryCap.get('first'), undefined)
 })

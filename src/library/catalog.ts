@@ -3,12 +3,14 @@ import { constants } from 'node:fs'
 import { chmod, copyFile, lstat, mkdir, open, readdir, rename, rm } from 'node:fs/promises'
 import { basename, extname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { bookIdPattern, type Book, type ImportResult } from '../shared/contracts.js'
+import { bookIdPattern, bookPageSize, parseBookPageRequest, type Book, type BookPage, type ImportResult, type Workspace } from '../shared/contracts.js'
 import type { Cover } from './epub.js'
 import { loadExtensions } from './extensions.js'
 
 const maxBookBytes = 512 * 1024 * 1024
 const defaultTheme = 'passalibre.light'
+const bookProjection = 'id, title, authors_json, imported_at, cover IS NOT NULL AS has_cover'
+const bookOrder = 'ORDER BY title COLLATE NOCASE, id'
 
 interface BookRow {
   id: string
@@ -31,6 +33,9 @@ function bookFromRow(row: BookRow): Book {
 }
 
 export class Catalog {
+  private bookCount: number | undefined
+  private matchingCount: { key: string; total: number } | undefined
+
   private constructor(
     private readonly database: DatabaseSync,
     private readonly booksFolder: string,
@@ -84,18 +89,51 @@ export class Catalog {
 
   books(query: string): Book[] {
     const rows = this.database.prepare(`
-      SELECT id, title, authors_json, imported_at, cover IS NOT NULL AS has_cover
+      SELECT ${bookProjection}
       FROM books WHERE instr(search_text, ?) > 0
-      ORDER BY title COLLATE NOCASE, id
+      ${bookOrder}
     `).all(searchKey(query.trim()))
     return (rows as unknown as BookRow[]).map(bookFromRow)
   }
 
-  workspace() {
+  private countAllBooks() {
+    this.bookCount ??= Number(this.database.prepare('SELECT count(*) AS total FROM books').get()?.total)
+    return this.bookCount
+  }
+
+  bookPage(query: string, offset: number): BookPage {
+    parseBookPageRequest(query, offset)
+    const key = searchKey(query.trim())
+    const where = key ? 'WHERE instr(search_text, ?) > 0' : ''
+    const parameters = key ? [key] : []
+    let total: number
+    if (!key) {
+      total = this.countAllBooks()
+    } else if (this.matchingCount?.key === key) {
+      total = this.matchingCount.total
+    } else {
+      total = Number(this.database.prepare(`SELECT count(*) AS total FROM books ${where}`).get(key)?.total)
+      this.matchingCount = { key, total }
+    }
+    if (offset >= total) return { books: [], total }
+    const rows = this.database.prepare(`
+      SELECT ${bookProjection} FROM books ${where}
+      ${bookOrder} LIMIT ? OFFSET ?
+    `).all(...parameters, bookPageSize, offset)
+    return { books: (rows as unknown as BookRow[]).map(bookFromRow), total }
+  }
+
+  bookDetails(id: string): Book | null {
+    if (!bookIdPattern.test(id)) throw new Error('Invalid book ID.')
+    const row = this.database.prepare(`SELECT ${bookProjection} FROM books WHERE id = ?`).get(id)
+    return row ? bookFromRow(row as unknown as BookRow) : null
+  }
+
+  workspace(): Workspace {
     const selectedTheme = this.database.prepare("SELECT value FROM settings WHERE key = 'theme'").get()?.value
     const { themes, commands, errors } = this.extensions
     const themeId = themes.find(theme => theme.id === selectedTheme)?.id ?? defaultTheme
-    return { books: this.books(''), themes, themeId, commands, extensionErrors: errors }
+    return { bookCount: this.countAllBooks(), themes, themeId, commands, extensionErrors: errors }
   }
 
   setTheme(id: string) {
@@ -160,6 +198,8 @@ export class Catalog {
         id, title, JSON.stringify(authors), searchKey([title, ...authors].join('\n')), importedAt,
         cover?.bytes ?? null, cover?.mime ?? null,
       )
+      this.bookCount = undefined
+      this.matchingCount = undefined
       return { id, title, authors, importedAt, hasCover: Boolean(cover) }
     } catch (error) {
       await Promise.allSettled([rm(pending, { force: true }), rm(managed, { force: true })])

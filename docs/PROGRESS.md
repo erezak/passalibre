@@ -41,3 +41,11 @@ Eight automated tests pass, including a built renderer test for independent tab 
 Dependency policy blocks high and critical advisories. The full audit reports two moderate instances of a single transitive build-tool advisory. The [threat model](THREAT-MODEL.md) records the advisory and dependency paths.
 
 The Linux unpacked build succeeded, and its archive contains the license, notice, and attribution files. The local desktop smoke attempt stopped before an Electron window opened because the execution environment denied a Chromium local socket. Native GUI and Windows/macOS packaging results remain open.
+
+## Slice 3 · Large-library browsing
+
+The catalog returns at most 100 books per request. The grid mounts only visible and nearby rows and loads more metadata as users scroll. The inspector retrieves the selected book independently of grid pages. Tabs restore their scroll position after the grid is ready. The desktop keeps at most 256 encoded covers or 32 MiB in an LRU cache.
+
+The benchmark measured a 3.08 ms p95 for the first page at 50,000 books and a 4.76 ms p95 at 100,000 books. The automated renderer test verifies bounded card mounting, keyboard navigation to a distant page, and selection retention. See [benchmarks](BENCHMARKS.md) for full timings and their limits.
+
+The first hosted desktop run reached the test script on all three platforms and found that the script invoked a pnpm shim the runners lacked. Nested commands now use Corepack directly.

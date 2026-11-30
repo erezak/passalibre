@@ -72,8 +72,10 @@ button:focus-visible, input:focus-visible, select:focus-visible, .divider:focus-
 .workspace-heading h1 { font: 700 clamp(26px, 3vw, 40px)/1.12 Georgia, serif; margin: 0 0 5px; }
 .workspace-heading p { margin: 0; color: var(--muted); }
 .view-buttons { display: flex; gap: 7px; }
-.book-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(122px, 1fr)); gap: 19px 14px; list-style: none; padding: 0; margin: 20px 0 8px; }
-.book-grid li { min-width: 0; }
+.book-grid { position: relative; list-style: none; padding: 0; margin: 20px 0 8px; }
+.book-grid li { position: absolute; min-width: 0; }
+.book-tile-placeholder { aspect-ratio: 2 / 3; margin: 8px; border-radius: 6px; background: var(--panel); }
+.grid-retry { margin-top: 12px; }
 .book-tile { width: 100%; display: grid; gap: 3px; padding: 7px; text-align: left; border: 1px solid transparent; background: transparent; color: var(--ink); border-radius: 8px; }
 .book-tile:hover, .book-tile.selected { background: var(--selection); }
 .book-tile.selected { border-color: var(--accent); }

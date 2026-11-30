@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Virtualized the cover grid and limited catalog responses to 100 books. Added a bounded in-memory cover cache.
+- Routed nested build commands through the pinned package manager on clean GitHub runners.
 - Added optional workspace tabs with a permanently pinned All Books view, separate search and selection, keyboard navigation, and session restoration.
 - Clarified the built-in light and dark theme labels.
 - Added an Apache 2.0 license, contributor and governance documentation, and a security policy with a threat model.

@@ -1,9 +1,11 @@
 const { test } = require('node:test')
-const { deepEqual, equal, match, rejects, ok } = require('node:assert/strict')
+const { deepEqual, equal, match, rejects, ok, throws } = require('node:assert/strict')
 const { copyFile, mkdtemp, mkdir, readdir, readFile, rename, rm, writeFile } = require('node:fs/promises')
 const { join } = require('node:path')
 const { tmpdir } = require('node:os')
+const { DatabaseSync } = require('node:sqlite')
 const { Catalog } = require('../dist/desktop/library/catalog.js')
+const { bookPageSize, maxBookPageOffset, maxBookQueryLength } = require('../dist/desktop/shared/contracts.js')
 const { makeEpub, png } = require('./fixtures.cjs')
 
 async function workspace(t) {
@@ -37,12 +39,66 @@ test('imports EPUB 2 and 3, searches metadata and reopens byte-identical books a
   const reopened = await Catalog.open(moved)
   try {
     equal(reopened.workspace().themeId, 'passalibre.dark')
-    equal(reopened.books('').length, 2)
+    equal(reopened.workspace().bookCount, 2)
     deepEqual(await readFile(await reopened.original(first.id)), await readFile(firstFile))
     deepEqual(await readFile(await reopened.original(second.id)), await readFile(secondFile))
     await rejects(reopened.original('../elsewhere'))
   } finally {
     reopened.close()
+  }
+})
+
+test('paginates catalog results in title and ID order and reports the matching total', async t => {
+  const { folder, library } = await workspace(t)
+  const initial = await Catalog.open(library)
+  initial.close()
+  const seed = new DatabaseSync(join(library, 'catalog.sqlite'))
+  const count = bookPageSize + 2
+  const ids = Array.from({ length: count }, (_, index) => `00000000-0000-4000-a000-${String(index).padStart(12, '0')}`)
+  try {
+    const insert = seed.prepare(
+      "INSERT INTO books VALUES (?, 'Mill Lane', ?, ?, '2026-11-01', NULL, NULL)",
+    )
+    for (let index = ids.length - 1; index >= 0; index--) {
+      const author = index % 2 === 0 ? 'Élan' : 'Lark'
+      insert.run(ids[index], JSON.stringify([author]), `mill lane\n${author.toLowerCase()}`)
+    }
+  } finally {
+    seed.close()
+  }
+
+  const catalog = await Catalog.open(library)
+  try {
+    equal(catalog.workspace().bookCount, count)
+    const first = catalog.bookPage('', 0)
+    const second = catalog.bookPage('  ', bookPageSize)
+    equal(first.total, count)
+    equal(second.total, count)
+    equal(first.books.length, bookPageSize)
+    deepEqual([...first.books, ...second.books].map(book => book.id), ids)
+    deepEqual(catalog.bookPage('', count), { books: [], total: count })
+    deepEqual(catalog.bookPage('missing', 0), { books: [], total: 0 })
+    deepEqual(catalog.bookPage('', 100_000), { books: [], total: count })
+
+    const matching = catalog.bookPage(' e\u0301lan ', 10)
+    const authorIds = ids.filter((_, index) => index % 2 === 0)
+    equal(matching.total, authorIds.length)
+    deepEqual(matching.books.map(book => book.id), authorIds.slice(10))
+    throws(() => catalog.bookPage('x'.repeat(maxBookQueryLength + 1), 0), /Invalid search query/)
+    for (const offset of [-1, 0.5, NaN, Infinity, '0', maxBookPageOffset + 1]) {
+      throws(() => catalog.bookPage('', offset), /Invalid book page offset/)
+    }
+
+    const addedFile = join(folder, 'new.epub')
+    await makeEpub(addedFile, { title: 'First Lane', authors: ['Élan'] })
+    const { imported, failures } = await catalog.importBooks([addedFile])
+    deepEqual(failures, [])
+    equal(catalog.workspace().bookCount, count + 1)
+    const updated = catalog.bookPage('Élan', 0)
+    equal(updated.total, authorIds.length + 1)
+    equal(updated.books[0].id, imported[0].id)
+  } finally {
+    catalog.close()
   }
 })
 

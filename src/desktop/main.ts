@@ -1,8 +1,9 @@
 import { appendFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { app, BrowserWindow, dialog, ipcMain, protocol, shell } from 'electron'
+import { CoverCache } from './cover-cache.js'
 import { LibraryClient } from './library-client.js'
-import { bookIdPattern } from '../shared/contracts.js'
+import { bookIdPattern, parseBookPageRequest } from '../shared/contracts.js'
 import { rendererScheme, rendererUrl, serveRenderer } from './renderer-protocol.js'
 
 protocol.registerSchemesAsPrivileged([
@@ -57,19 +58,24 @@ function createWindow() {
 }
 
 function registerHandlers(client: LibraryClient) {
-  function handle(channel: string, action: (value: unknown) => unknown) {
-    ipcMain.handle(channel, (event, value: unknown) => {
+  const covers = new CoverCache()
+  function handle(channel: string, action: (...args: unknown[]) => unknown) {
+    ipcMain.handle(channel, (event, ...args: unknown[]) => {
       const frame = event.senderFrame
       if (!window || event.sender !== window.webContents || !frame || frame.parent || frame.url !== rendererUrl) {
         throw new Error('Unexpected IPC sender.')
       }
-      return action(value)
+      return action(...args)
     })
   }
   handle('workspace', () => client.call('workspace'))
-  handle('books', query => {
-    if (typeof query !== 'string' || query.length > 256) throw new Error('Invalid search query.')
-    return client.call('books', query)
+  handle('book-page', (query, offset) => {
+    const request = parseBookPageRequest(query, offset)
+    return client.call('bookPage', request.query, request.offset)
+  })
+  handle('book-details', id => {
+    if (typeof id !== 'string' || !bookIdPattern.test(id)) throw new Error('Invalid book ID.')
+    return client.call('bookDetails', id)
   })
   handle('set-theme', id => {
     if (typeof id !== 'string' || id.length > 80) throw new Error('Invalid theme ID.')
@@ -109,10 +115,14 @@ function registerHandlers(client: LibraryClient) {
       return new Response(null, { status: 404 })
     }
     try {
-      const cover = await client.call('cover', id)
-      if (!cover) return new Response(null, { status: 404 })
+      let cover = covers.get(id)
+      if (!cover) {
+        cover = await client.call('cover', id)
+        if (!cover) return new Response(null, { status: 404 })
+        covers.set(id, cover)
+      }
       return new Response(new Uint8Array(cover.bytes), {
-        headers: { 'Content-Type': cover.mime, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'private, max-age=86400' },
+        headers: { 'Content-Type': cover.mime, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store' },
       })
     } catch {
       return new Response(null, { status: 503 })

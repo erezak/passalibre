@@ -1,4 +1,15 @@
 export const bookIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+export const bookPageSize = 100
+export const maxBookPageOffset = 1_000_000
+export const maxBookQueryLength = 256
+
+export function parseBookPageRequest(query: unknown, offset: unknown) {
+  if (typeof query !== 'string' || query.length > maxBookQueryLength) throw new Error('Invalid search query.')
+  if (typeof offset !== 'number' || !Number.isSafeInteger(offset) || offset < 0 || offset > maxBookPageOffset) {
+    throw new Error('Invalid book page offset.')
+  }
+  return { query, offset }
+}
 
 export interface Book {
   id: string
@@ -6,6 +17,11 @@ export interface Book {
   authors: string[]
   importedAt: string
   hasCover: boolean
+}
+
+export interface BookPage {
+  books: Book[]
+  total: number
 }
 
 export interface Theme {
@@ -22,7 +38,7 @@ export interface ExtensionCommand {
 }
 
 export interface Workspace {
-  books: Book[]
+  bookCount: number
   themes: Theme[]
   themeId: string
   commands: ExtensionCommand[]
@@ -36,7 +52,8 @@ export interface ImportResult {
 
 export interface DesktopApi {
   workspace(): Promise<Workspace>
-  books(query: string): Promise<Book[]>
+  bookPage(query: string, offset: number): Promise<BookPage>
+  bookDetails(id: string): Promise<Book | null>
   importBooks(): Promise<ImportResult>
   openBook(id: string): Promise<void>
   setTheme(id: string): Promise<void>

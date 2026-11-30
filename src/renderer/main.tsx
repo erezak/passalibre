@@ -1,8 +1,9 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react'
 import { createRoot } from 'react-dom/client'
-import type { Book, DesktopApi, ExtensionCommand, Theme, Workspace } from '../shared/contracts'
+import type { Book, BookPage, DesktopApi, ExtensionCommand, Theme, Workspace } from '../shared/contracts'
 import icon from '../../resources/branding/icon.png'
 import './style.css'
+import { VirtualBookGrid } from './virtual-book-grid'
 import { WorkspaceTabBar } from './workspace-tab-bar'
 import { addTab, closeTab, hasTabSpace, loadTabSession, moveTab, restoreTab, saveTabSession, type LibraryTab, type TabSession } from './workspace-tabs'
 
@@ -49,7 +50,7 @@ function Divider({ label, size, min, max, change, direction }: {
 
 function App({ api }: { api: DesktopApi }) {
   const [workspace, setWorkspace] = useState<Workspace>()
-  const [results, setResults] = useState<{ query: string; books: Book[]; failed?: boolean }>()
+  const [results, setResults] = useState<{ query: string; revision: number; page: BookPage | null }>()
   const [initialTabs] = useState(loadTabSession)
   const [session, setSession] = useState(initialTabs.session)
   const scroll = useRef(initialTabs.scroll)
@@ -59,27 +60,28 @@ function App({ api }: { api: DesktopApi }) {
   const newTabButton = useRef<HTMLButtonElement>(null)
   const activeTab = session.tabs.find(tab => tab.id === session.active) ?? session.tabs[0]
   const { query, selected } = activeTab
-  const matchingResults = results?.query === query ? results : undefined
-  const books = matchingResults?.books ?? []
   const [total, setTotal] = useState(0)
   const [theme, setTheme] = useState(defaultTheme)
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState<{ tone: 'normal' | 'error'; text: string }>()
   const [refresh, setRefresh] = useState(0)
+  const matchingResults = results?.query === query && results.revision === refresh ? results : undefined
+  const page = matchingResults?.page
+  const [selection, setSelection] = useState<Book | null>(null)
   const [sidebar, setSidebar] = useState(true)
   const [inspector, setInspector] = useState(true)
   const [leftWidth, setLeftWidth] = useState(214)
   const [rightWidth, setRightWidth] = useState(282)
   const search = useRef<HTMLInputElement>(null)
-  const book = books.find(item => item.id === selected)
+  const book = selection?.id === selected ? selection : null
+  const loadPage = useCallback((offset: number) => api.bookPage(query, offset), [api, query])
 
   useEffect(() => {
     let active = true
     void api.workspace().then(result => {
       if (!active) return
       setWorkspace(result)
-      setResults({ query: '', books: result.books })
-      setTotal(result.books.length)
+      setTotal(result.bookCount)
       setTheme(result.themes.find(item => item.id === result.themeId) ?? defaultTheme)
     }).catch(() => {
       if (active) setNotice({ tone: 'error', text: 'The library could not start. Reopen Passalibre to retry.' })
@@ -91,14 +93,25 @@ function App({ api }: { api: DesktopApi }) {
     if (!workspace) return
     let active = true
     const timer = window.setTimeout(() => {
-      void api.books(query).then(result => {
-        if (active) setResults({ query, books: result })
+      void loadPage(0).then(page => {
+        if (active) setResults({ query, revision: refresh, page })
       }).catch(() => {
-        if (active) setResults({ query, books: [], failed: true })
+        if (active) setResults({ query, revision: refresh, page: null })
       })
     }, query ? 100 : 0)
     return () => { active = false; window.clearTimeout(timer) }
-  }, [query, refresh, workspace])
+  }, [loadPage, query, refresh, workspace])
+
+  useEffect(() => {
+    if (!selected) return
+    let active = true
+    void api.bookDetails(selected).then(details => {
+      if (active) setSelection(details)
+    }).catch(() => {
+      if (active) setNotice({ tone: 'error', text: 'Could not load book details.' })
+    })
+    return () => { active = false }
+  }, [api, selected])
 
   useEffect(() => {
     const keep = new Set([...session.tabs, ...session.closed].map(tab => tab.id))
@@ -110,14 +123,6 @@ function App({ api }: { api: DesktopApi }) {
     window.addEventListener('beforeunload', persist)
     return () => window.removeEventListener('beforeunload', persist)
   }, [session])
-
-  useLayoutEffect(() => {
-    if (restoredTab.current === activeTab.id) return
-    restoredTab.current = null
-    if (!matchingResults || matchingResults.failed || !panel.current) return
-    panel.current.scrollTop = scroll.current[activeTab.id] ?? 0
-    restoredTab.current = activeTab.id
-  }, [activeTab.id, matchingResults])
 
   useLayoutEffect(() => {
     if (!focusTabs.current) return
@@ -156,8 +161,9 @@ function App({ api }: { api: DesktopApi }) {
     applyTabAction(current => addTab(current, activeTab))
   }
 
-  function selectBook(id: string) {
-    updateTab({ selected: id })
+  function selectBook(item: Book) {
+    setSelection(item)
+    updateTab({ selected: item.id })
     setInspector(true)
   }
 
@@ -170,7 +176,10 @@ function App({ api }: { api: DesktopApi }) {
       updateTab({ query: '', ...(result.imported[0] ? { selected: result.imported[0].id } : {}) })
       setTotal(count => count + result.imported.length)
       setRefresh(value => value + 1)
-      if (result.imported.length) setInspector(true)
+      if (result.imported[0]) {
+        setSelection(result.imported[0])
+        setInspector(true)
+      }
       const count = result.imported.length
       const summary = `Imported ${count} ${count === 1 ? 'book' : 'books'}.`
       const failures = result.failures.slice(0, 3).map(failure => `${failure.name} · ${failure.reason}`)
@@ -250,7 +259,7 @@ function App({ api }: { api: DesktopApi }) {
         )}
         <main className="workspace" aria-label={activeTab.name} ref={panel}
           onScroll={event => {
-            if (matchingResults && restoredTab.current === activeTab.id) scroll.current[activeTab.id] = event.currentTarget.scrollTop
+            if (page?.total && restoredTab.current === activeTab.id) scroll.current[activeTab.id] = event.currentTarget.scrollTop
           }}>
           {session.tabs.length > 1 && <WorkspaceTabBar tabs={session.tabs} active={activeTab} canAdd={hasTabSpace(session)}
             activate={activateTab} close={id => applyTabAction(current => closeTab(current, id))}
@@ -261,7 +270,7 @@ function App({ api }: { api: DesktopApi }) {
             <div className="workspace-heading">
               <div>
                 <h1>{activeTab.name}</h1>
-                <p>{query ? `${books.length} of ${total} ${words}` : `${total} ${words}`}</p>
+                <p>{query ? `${page?.total ?? 0} of ${total} ${words}` : `${total} ${words}`}</p>
               </div>
               <div className="view-buttons">
                 <button ref={newTabButton} className="outline" disabled={!hasTabSpace(session)} onClick={() => applyTabAction(addTab)}>New tab</button>
@@ -271,22 +280,22 @@ function App({ api }: { api: DesktopApi }) {
                 <button className="outline" aria-pressed={inspector} onClick={() => setInspector(value => !value)}>Details</button>
               </div>
             </div>
-            {workspace && books.length > 0 ? (
-              <ul className="book-grid">
-                {books.map(item => <li key={item.id}>
+            {workspace && page && page.total > 0 ? (
+              <VirtualBookGrid key={`${activeTab.id}:${refresh}:${query}`} firstPage={page} container={panel.current}
+                restoreScroll={scroll.current[activeTab.id] ?? 0} onRestored={() => { restoredTab.current = activeTab.id }}
+                loadPage={loadPage} renderBook={item => (
                   <button className={`book-tile${selected === item.id ? ' selected' : ''}`}
-                    aria-pressed={selected === item.id} onClick={() => selectBook(item.id)}
+                    aria-pressed={selected === item.id} onClick={() => selectBook(item)}
                     onDoubleClick={() => void openBook(item.id)}>
                     <Cover book={item} />
                     <strong>{item.title}</strong>
                     <span>{item.authors.join(', ') || 'Unknown author'}</span>
                   </button>
-                </li>)}
-              </ul>
+                )} />
             ) : (
               <div className="empty">
                 {workspace ? !matchingResults ? <p>Searching library…</p>
-                  : matchingResults.failed ? <><p>Search unavailable</p>
+                  : !page ? <><p>Search unavailable</p>
                     <button className="outline" onClick={() => setRefresh(value => value + 1)}>Retry search</button></> : <>
                   <img src={icon} alt="" /><h2>{query ? 'No matching books' : 'Your library is empty'}</h2>
                   <button className="outline" disabled={busy} onClick={query ? () => setQuery('') : importBooks}>

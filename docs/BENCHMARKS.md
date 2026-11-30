@@ -23,12 +23,15 @@ The default suite uses 500, 5,000, 50,000 and 100,000 synthetic records. Every t
 | --- | --- |
 | Catalog open | Opens SQLite, enumerates one managed-file entry per seeded record, and loads extension metadata |
 | Full list | Reads, orders and materializes every book's metadata |
+| First page | Reads the first 100 books and the total count |
+| Deep page | Reads up to 100 books starting 90% of the way through the catalog, plus the total count |
 | Title search | Searches across the catalog and returns one title |
 | Author search | Searches across the catalog and returns 25 books at the default tiers |
 | No-match search | Searches across the catalog and returns no books |
+| Paged search | Repeats title, author and no-match searches through the 100-row endpoint. A broad title search matches the entire catalog and verifies the response cap |
 | EPUB import | Copies, parses and catalogs a five-file batch using the bundled sample EPUB |
 
-The benchmark seeds catalog metadata and managed file paths separately, so fixture creation is outside the timers. The seeded files are empty placeholders. The import test processes actual EPUB bytes and removes each batch before the next trial to keep the library at the target size. Open timings reflect catalog reopen during the run, without flushing the operating system's cache. Memory snapshots report only the benchmark Node process before opening and after reopening with a materialized list in memory. They include bookkeeping and allocations retained by Node.
+The benchmark seeds catalog metadata and managed file paths separately, so fixture creation is outside the timers. The seeded files are empty placeholders. The import test processes actual EPUB bytes and removes each batch before the next trial to keep the library at the target size. Open timings reflect catalog reopen during the run, without flushing the operating system's cache. The first page includes the catalog count. The deep page reuses that count, as a later page would in the app. Each timed paged search uses a different query from the previous paged search, so it counts current matches. Memory snapshots report only the benchmark Node process before opening and after reopening with a materialized list in memory. They include bookkeeping and allocations retained by Node.
 
 ## MVP performance budgets
 
@@ -46,8 +49,7 @@ Use a desktop with an SSD and at least 8 GB of RAM for release validation. The c
 
 End-to-end measurements remain open. Release comparisons should record hardware, OS, packaging mode, fixture characteristics, and commit alongside the measurements.
 
-
-## Slice 2 baseline
+## Slice 2 full-list baseline
 
 One run on the Linux x64 development executor with Node v24.22.3. Each cell is p50 / p95 in milliseconds, over 20 samples.
 
@@ -59,3 +61,16 @@ One run on the Linux x64 development executor with Node v24.22.3. Each cell is p
 | 100,000 | 341.65 / 621.92 | 276.04 / 392.71 | 24.71 / 43.44 | 24.62 / 47.16 | 25.46 / 44.98 | 49.95 / 107.62 |
 
 The Node process held 244.4 MiB RSS with the 50,000-book list and 285.7 MiB with the 100,000-book list. Full-list materialization is already a substantial memory cost at these tiers. Electron adds IPC transfer and renderer memory on top of this catalog work.
+
+## Slice 3 paged baseline
+
+One run on the Linux x64 development executor with Node v24.22.3. Values are p95 milliseconds over 20 samples. Each page contains up to 100 rows.
+
+| Books | Full list | First page | Deep page | Paged title | Paged author | Broad search page |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 500 | 2.13 | 0.56 | 0.26 | 0.60 | 0.47 | 0.72 |
+| 5,000 | 15.48 | 0.70 | 0.62 | 1.30 | 1.36 | 1.03 |
+| 50,000 | 186.38 | 3.08 | 3.94 | 25.85 | 24.98 | 12.46 |
+| 100,000 | 238.64 | 4.76 | 6.05 | 37.04 | 36.26 | 18.63 |
+
+Full-list and paged results are from the same run. The renderer only requests visible and adjacent pages, so these durations measure individual catalog round trips. Native paint, IPC transfer, and scroll frame timing remain separate release checks.
