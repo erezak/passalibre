@@ -6,7 +6,7 @@ Passalibre is a cover-first personal e-book library from Booklane Labs. It aims 
 
 | Area | Working | Remaining before release |
 | --- | --- | --- |
-| Library | Single local catalog, EPUB 2/3 import, metadata and covers, title and author search, byte-preserved copies, and external reader handoff | Public-domain EPUB corpus verification, migration evolution, and an architecture review of works, editions, and formats |
+| Library | Single local catalog, EPUB 2/3 import, metadata and covers, title and author search, byte-preserved copies, external reader handoff, and a complete public-domain EPUB fixture | Broader corpus coverage, migration evolution, and an architecture review of works, editions, and formats |
 | Workspace | Cover grid, inspector, collapsible and resizable panes, permanent All Books, and optional tabs with independent search, selection, and scroll | Native accessibility and overflow checks at varied sizes and with large libraries |
 | Themes and plugins | Shared versioned manifests, bundled EPUB handler and themes, live appearance switching, sample community theme and command, multi-contribution manifests, validated palette tokens, fallback, and load error isolation | Document stable component selectors and design scoped local asset and stylesheet support. Review public SDK boundaries and the activation/deactivation lifecycle |
 | Security | Sandboxed renderer and validated IPC, bounded EPUB extraction, non-destructive file handling, reporting policy, threat model, dependency audits, and update configuration | Independent final security review and remaining threats tracked in the [threat model](THREAT-MODEL.md). Keep executable community code disabled until enforceable capabilities are demonstrated |

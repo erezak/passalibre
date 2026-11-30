@@ -53,3 +53,9 @@ The first hosted desktop run reached the test script on all three platforms and 
 ## Slice 4 · Declarative community palettes
 
 Theme plugins can override a documented set of color roles. Values are parsed as data and limited to six-digit RGB colors. A single manifest can register a theme and a command together, as demonstrated by Lamp-lit Library. Existing manifest IDs and saved preferences remain compatible. Invalid, duplicate, or conflicting contributions register nothing from the affected manifest.
+
+## Slice 5 · Published-work import fixture
+
+Added a complete EPUB 3 edition of Charlotte Perkins Gilman's public-domain story with documented provenance. EPUBCheck 5.2.1 reported zero errors or warnings. The catalog test verifies metadata, author search, and byte-identical managed storage. All 14 local tests passed.
+
+The hosted Desktop CI run for the paged-catalog checkpoint passed native Electron smoke tests and packaging on Linux, macOS, and Windows.

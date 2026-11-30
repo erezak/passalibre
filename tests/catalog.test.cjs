@@ -211,3 +211,22 @@ test('registers declarative multi-contribution plugins and rejects an invalid pa
     reopened.close()
   }
 })
+
+test('imports a complete public-domain EPUB, searches its author and preserves its bytes', async t => {
+  const { library } = await workspace(t)
+  const source = join(__dirname, '../examples/books/the-yellow-wallpaper.epub')
+  const catalog = await Catalog.open(library)
+  try {
+    const { imported, failures } = await catalog.importBooks([source])
+    deepEqual(failures, [])
+    equal(imported.length, 1)
+    const [book] = imported
+    equal(book.title, 'The Yellow Wallpaper')
+    deepEqual(book.authors, ['Charlotte Perkins Gilman'])
+    equal(book.hasCover, false)
+    deepEqual(catalog.bookPage('gilman', 0), { books: [book], total: 1 })
+    deepEqual(await readFile(await catalog.original(book.id)), await readFile(source))
+  } finally {
+    catalog.close()
+  }
+})

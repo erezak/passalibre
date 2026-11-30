@@ -16,6 +16,7 @@
 | --- | --- |
 | Source, documentation, and example extension manifests | Original Passalibre contributions under the project license. |
 | `examples/books/the-evergreen-door.epub` and generated test EPUBs | Synthetic Passalibre fixtures with original cover swatches and sample text. `tests/fixtures.cjs` generates them. |
+| `examples/books/the-yellow-wallpaper.epub` | Story by Charlotte Perkins Gilman. Public-domain text in the United States from an anonymous volunteer transcription. See [source and scope](../examples/books/README.md). |
 | `resources/branding/icon.png` | Passalibre artwork based on the book-and-portal concept supplied by Erez Korn. |
 | `docs/design/` | Passalibre design references. Book titles and authors in mock data identify third-party works. The HTML preview draws its own placeholder covers. |
 
