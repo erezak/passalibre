@@ -167,3 +167,47 @@ test('reconciles interrupted copies and loads external themes and commands besid
     reopened.close()
   }
 })
+
+test('registers declarative multi-contribution plugins and rejects an invalid palette atomically', async t => {
+  const { library } = await workspace(t)
+  const initial = await Catalog.open(library)
+  initial.close()
+  const extensions = join(library, 'extensions')
+  const examplePath = join(__dirname, '../examples/plugins/lamp-lit-library.json')
+  const example = JSON.parse(await readFile(examplePath, 'utf8'))
+  const invalid = {
+    ...example, id: 'examples.invalid-palette',
+    contributions: [
+      example.contributions[1],
+      { ...example.contributions[0], colors: { bg: 'url(https://example.invalid/background)' } },
+    ],
+  }
+  await Promise.all([
+    copyFile(examplePath, join(extensions, 'lamp.json')),
+    writeFile(join(extensions, 'duplicate.json'), JSON.stringify({
+      ...example, id: 'examples.duplicate',
+      contributions: [example.contributions[0], example.contributions[0]],
+    })),
+    writeFile(join(extensions, 'invalid.json'), JSON.stringify(invalid)),
+  ])
+  const catalog = await Catalog.open(library)
+  try {
+    const state = catalog.workspace()
+    const theme = state.themes.find(theme => theme.id === 'examples.lamp-lit.theme')
+    equal(theme.colors.bg, '#211c19')
+    deepEqual(state.commands.map(command => command.id), ['examples.lamp-lit.search'])
+    equal(state.extensionErrors.length, 2)
+    match(state.extensionErrors[0], /Duplicate extension ID/)
+    match(state.extensionErrors[1], /Invalid theme color token/)
+    catalog.setTheme(theme.id)
+  } finally {
+    catalog.close()
+  }
+
+  const reopened = await Catalog.open(library)
+  try {
+    equal(reopened.workspace().themeId, 'examples.lamp-lit.theme')
+  } finally {
+    reopened.close()
+  }
+})

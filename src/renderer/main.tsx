@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react'
 import { createRoot } from 'react-dom/client'
-import type { Book, BookPage, DesktopApi, ExtensionCommand, Theme, Workspace } from '../shared/contracts'
+import { themeColorNames, type Book, type BookPage, type DesktopApi, type ExtensionCommand, type Theme, type Workspace } from '../shared/contracts'
 import icon from '../../resources/branding/icon.png'
 import './style.css'
 import { VirtualBookGrid } from './virtual-book-grid'
@@ -217,7 +217,13 @@ function App({ api }: { api: DesktopApi }) {
   }
 
   const words = total === 1 ? 'book' : 'books'
-  const workspaceStyle = { '--sidebar-width': `${leftWidth}px`, '--inspector-width': `${rightWidth}px`, '--accent': theme.accent } as CSSProperties
+  const themeStyle = Object.fromEntries(themeColorNames.flatMap(name => {
+    const value = theme.colors?.[name]
+    return value ? [[`--${name}`, value]] : []
+  }))
+  const workspaceStyle = {
+    ...themeStyle, '--sidebar-width': `${leftWidth}px`, '--inspector-width': `${rightWidth}px`, '--accent': theme.accent,
+  } as CSSProperties
   return (
     <div className="app" data-theme={theme.appearance} style={workspaceStyle}>
       <header className="toolbar">

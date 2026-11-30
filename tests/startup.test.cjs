@@ -284,3 +284,36 @@ test('cover cache respects byte and entry limits and evicts least recently used 
   entryCap.set('second', cover(1))
   equal(entryCap.get('first'), undefined)
 })
+
+test('applies and clears declarative theme colors without resetting the grid', async () => {
+  const api = workspaceFixture()
+  const load = api.workspace
+  const updated = []
+  api.workspace = async () => ({
+    ...await load(), themeId: 'examples.lamp-lit.theme',
+    themes: [
+      { id: 'passalibre.light', name: 'Parchment', appearance: 'light', accent: '#1b624c' },
+      { id: 'examples.lamp-lit.theme', name: 'Lamp-lit Library', appearance: 'dark', accent: '#e3b780', colors: { bg: '#211c19' } },
+    ],
+  })
+  api.setTheme = async id => { updated.push(id) }
+  const window = await bootWorkspace(api)
+  const { document } = window
+  try {
+    const app = await until(() => {
+      const node = document.querySelector('.app')
+      equal(node?.dataset.theme, 'dark')
+      return node
+    })
+    equal(app.style.getPropertyValue('--bg'), '#211c19')
+    const select = document.getElementById('theme')
+    select.value = 'passalibre.light'
+    select.dispatchEvent(new window.Event('change', { bubbles: true }))
+    await until(() => equal(app.dataset.theme, 'light'))
+    equal(app.style.getPropertyValue('--bg'), '')
+    equal(document.querySelector('.workspace h1')?.textContent, 'All Books')
+    deepEqual(updated, ['passalibre.light'])
+  } finally {
+    window.close()
+  }
+})

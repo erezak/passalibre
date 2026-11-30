@@ -24,11 +24,15 @@ export interface BookPage {
   total: number
 }
 
+export const themeColorNames = ['bg', 'panel', 'surface', 'border', 'ink', 'muted', 'button', 'button-text', 'selection', 'error'] as const
+export type ThemeColors = Partial<Record<typeof themeColorNames[number], string>>
+
 export interface Theme {
   id: string
   name: string
   appearance: 'light' | 'dark'
   accent: string
+  colors?: ThemeColors
 }
 
 export interface ExtensionCommand {

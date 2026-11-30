@@ -1,0 +1,27 @@
+{
+  "id": "examples.lamp-lit",
+  "name": "Lamp-lit Library",
+  "apiVersion": 1,
+  "contributions": [
+    {
+      "id": "theme",
+      "name": "Lamp-lit Library",
+      "kind": "theme",
+      "appearance": "dark",
+      "accent": "#e3b780",
+      "colors": {
+        "bg": "#211c19",
+        "panel": "#2b221e",
+        "surface": "#342822",
+        "border": "#554237",
+        "ink": "#f5e6d4",
+        "muted": "#c7ae9e",
+        "button": "#e8c095",
+        "button-text": "#2b221e",
+        "selection": "#47342a",
+        "error": "#ffb2ac"
+      }
+    },
+    { "id": "search", "name": "Focus library search", "kind": "command", "action": "focus-search" }
+  ]
+}

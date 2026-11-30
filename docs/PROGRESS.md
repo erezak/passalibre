@@ -49,3 +49,7 @@ The catalog returns at most 100 books per request. The grid mounts only visible 
 The benchmark measured a 3.08 ms p95 for the first page at 50,000 books and a 4.76 ms p95 at 100,000 books. The automated renderer test verifies bounded card mounting, keyboard navigation to a distant page, and selection retention. See [benchmarks](BENCHMARKS.md) for full timings and their limits.
 
 The first hosted desktop run reached the test script on all three platforms and found that the script invoked a pnpm shim the runners lacked. Nested commands now use Corepack directly.
+
+## Slice 4 · Declarative community palettes
+
+Theme plugins can override a documented set of color roles. Values are parsed as data and limited to six-digit RGB colors. A single manifest can register a theme and a command together, as demonstrated by Lamp-lit Library. Existing manifest IDs and saved preferences remain compatible. Invalid, duplicate, or conflicting contributions register nothing from the affected manifest.

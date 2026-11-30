@@ -15,6 +15,7 @@ test('desktop imports, displays, searches, switches theme and retrieves the same
   const extensions = join(profile, 'library', 'extensions')
   await mkdir(extensions, { recursive: true })
   await copyFile(join(root, 'examples/plugins/clear-search.json'), join(extensions, 'clear-search.json'))
+  await copyFile(join(root, 'examples/plugins/lamp-lit-library.json'), join(extensions, 'lamp-lit-library.json'))
   await writeFile(join(extensions, 'broken.json'), '{')
   const first = join(folder, 'first.epub')
   const second = join(folder, 'second.epub')
@@ -46,6 +47,11 @@ test('desktop imports, displays, searches, switches theme and retrieves the same
     await page.getByRole('button', { name: /A Different Shelf Lea Ash/ }).waitFor({ state: 'detached' })
     await page.getByRole('button', { name: 'Clear library search' }).click()
     await page.getByRole('button', { name: /A Different Shelf Lea Ash/ }).waitFor()
+    await page.getByLabel('Appearance').selectOption('examples.lamp-lit.theme')
+    await page.waitForFunction(() => {
+      const workspace = document.querySelector('.app')
+      return workspace && getComputedStyle(workspace).getPropertyValue('--bg').trim() === '#211c19'
+    })
     await page.getByLabel('Appearance').selectOption('passalibre.dark')
     await page.locator('[data-theme=dark]').waitFor()
     await page.getByRole('button', { name: 'New tab' }).click()

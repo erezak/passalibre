@@ -1,43 +1,83 @@
 import { readdir, readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
-import type { ExtensionCommand, Theme } from '../shared/contracts.js'
+import { themeColorNames, type ExtensionCommand, type Theme, type ThemeColors } from '../shared/contracts.js'
 import { inspectEpub } from './epub.js'
 
 const identifier = /^[a-z0-9]+(?:[.-][a-z0-9]+)*$/
-type Manifest = { id: string; name: string; apiVersion: 1 } & (
-  | { kind: 'theme'; appearance: Theme['appearance']; accent: string }
+const hexColor = /^#[0-9a-f]{6}$/i
+const colorNames = new Set<string>(themeColorNames)
+
+type Contribution = { id: string; name: string } & (
+  | ({ kind: 'theme' } & Theme)
   | { kind: 'command'; action: ExtensionCommand['action'] }
   | { kind: 'format'; extension: string; inspect: typeof inspectEpub }
 )
 
-const builtIns: Manifest[] = [
-  { apiVersion: 1, id: 'passalibre.light', name: 'Parchment', kind: 'theme', appearance: 'light', accent: '#1b624c' },
-  { apiVersion: 1, id: 'passalibre.dark', name: 'Evergreen', kind: 'theme', appearance: 'dark', accent: '#a9d4b5' },
-  { apiVersion: 1, id: 'passalibre.epub', name: 'EPUB', kind: 'format', extension: 'epub', inspect: inspectEpub },
+const builtIns: Contribution[] = [
+  { id: 'passalibre.light', name: 'Parchment', kind: 'theme', appearance: 'light', accent: '#1b624c' },
+  { id: 'passalibre.dark', name: 'Evergreen', kind: 'theme', appearance: 'dark', accent: '#a9d4b5' },
+  { id: 'passalibre.epub', name: 'EPUB', kind: 'format', extension: 'epub', inspect: inspectEpub },
 ]
 
-function parseManifest(value: unknown): Manifest {
-  if (!value || typeof value !== 'object') throw new Error('Expected a manifest object.')
-  const data = value as Record<string, unknown>
-  const { id, name, kind, apiVersion, appearance, accent, action } = data
-  if (apiVersion !== 1) throw new Error('Unsupported extension API version.')
+function record(value: unknown): Record<string, unknown> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Expected a manifest object.')
+  return value as Record<string, unknown>
+}
+
+function identity({ id, name }: Record<string, unknown>) {
   if (typeof id !== 'string' || id.length > 80 || !identifier.test(id) ||
       typeof name !== 'string' || !name.trim() || name.length > 60) {
     throw new Error('Invalid extension ID or name.')
   }
-  const base = { id, name: name.trim(), apiVersion: 1 as const }
+  return { id, name: name.trim() }
+}
+
+function colors(value: unknown): ThemeColors | undefined {
+  if (value === undefined) return undefined
+  const entries = Object.entries(record(value))
+  for (const [key, color] of entries) {
+    if (!colorNames.has(key) || typeof color !== 'string' || !hexColor.test(color)) {
+      throw new Error('Invalid theme color token.')
+    }
+  }
+  return Object.fromEntries(entries)
+}
+
+function contribution(data: Record<string, unknown>, id: string, name: string): Contribution {
+  const { kind, appearance, accent, action } = data
   if (kind === 'theme' && (appearance === 'light' || appearance === 'dark') &&
-      typeof accent === 'string' && /^#[0-9a-f]{6}$/i.test(accent)) {
-    return { ...base, kind, appearance, accent }
+      typeof accent === 'string' && hexColor.test(accent)) {
+    const palette = colors(data.colors)
+    return { id, name, kind, appearance, accent, ...(palette ? { colors: palette } : {}) }
   }
   if (kind === 'command' && (action === 'focus-search' || action === 'clear-search')) {
-    return { ...base, kind, action }
+    return { id, name, kind, action }
   }
   throw new Error('Unsupported or invalid extension contribution.')
 }
 
+function parseManifest(value: unknown) {
+  const data = record(value)
+  if (data.apiVersion !== 1) throw new Error('Unsupported extension API version.')
+  const { id, name } = identity(data)
+  if (data.contributions === undefined) return { id, items: [contribution(data, id, name)] }
+  if (data.kind !== undefined || !Array.isArray(data.contributions) || !data.contributions.length ||
+      data.contributions.length > 20) {
+    throw new Error('Expected one to twenty contributions.')
+  }
+  const items = data.contributions.map(value => {
+    const entry = record(value)
+    const child = identity(entry)
+    const qualified = `${id}.${child.id}`
+    if (qualified.length > 80) throw new Error('Qualified contribution ID exceeds 80 characters.')
+    return contribution(entry, qualified, child.name)
+  })
+  return { id, items }
+}
+
 export async function loadExtensions(folder: string) {
-  const manifests = new Map(builtIns.map(manifest => [manifest.id, manifest]))
+  const registered = [...builtIns]
+  const ids = new Set(builtIns.map(item => item.id))
   const errors: string[] = []
   const entries = await readdir(folder, { withFileTypes: true })
   for (const entry of entries.sort((left, right) => left.name.localeCompare(right.name))) {
@@ -46,8 +86,13 @@ export async function loadExtensions(folder: string) {
     try {
       if ((await stat(file)).size > 16_384) throw new Error('Manifest exceeds 16 KiB.')
       const manifest = parseManifest(JSON.parse(await readFile(file, 'utf8')))
-      if (manifests.has(manifest.id)) throw new Error('Duplicate extension ID.')
-      manifests.set(manifest.id, manifest)
+      const contributionIds = manifest.items.map(item => item.id)
+      const claims = new Set([manifest.id, ...contributionIds])
+      if (new Set(contributionIds).size !== contributionIds.length || [...claims].some(id => ids.has(id))) {
+        throw new Error('Duplicate extension ID.')
+      }
+      for (const id of claims) ids.add(id)
+      registered.push(...manifest.items)
     } catch (error) {
       const reason = error instanceof SyntaxError ? 'Invalid JSON.' : (error as Error).message
       errors.push(`${entry.name}: ${reason}`)
@@ -56,14 +101,14 @@ export async function loadExtensions(folder: string) {
   const themes: Theme[] = []
   const commands: ExtensionCommand[] = []
   const formats = new Map<string, typeof inspectEpub>()
-  for (const manifest of manifests.values()) {
-    if (manifest.kind === 'theme') {
-      const { id, name, appearance, accent } = manifest
-      themes.push({ id, name, appearance, accent })
-    } else if (manifest.kind === 'command') {
-      commands.push({ id: manifest.id, label: manifest.name, action: manifest.action })
+  for (const item of registered) {
+    if (item.kind === 'theme') {
+      const { kind, ...theme } = item
+      themes.push(theme)
+    } else if (item.kind === 'command') {
+      commands.push({ id: item.id, label: item.name, action: item.action })
     } else {
-      formats.set(manifest.extension, manifest.inspect)
+      formats.set(item.extension, item.inspect)
     }
   }
   return { themes, commands, formats, errors }

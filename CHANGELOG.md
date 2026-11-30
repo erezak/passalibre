@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added declarative palette overrides and support for themes and commands in the same plugin manifest.
 - Virtualized the cover grid and limited catalog responses to 100 books. Added a bounded in-memory cover cache.
 - Routed nested build commands through the pinned package manager on clean GitHub runners.
 - Added optional workspace tabs with a permanently pinned All Books view, separate search and selection, keyboard navigation, and session restoration.
