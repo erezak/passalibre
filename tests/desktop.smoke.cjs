@@ -1,12 +1,22 @@
 const { test } = require('node:test')
-const { deepEqual, equal } = require('node:assert/strict')
+const { deepEqual, equal, ok } = require('node:assert/strict')
 const { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } = require('node:fs/promises')
 const { join, resolve } = require('node:path')
 const { tmpdir } = require('node:os')
+const { DatabaseSync } = require('node:sqlite')
 const { _electron: electron } = require('playwright-core')
 const { makeEpub } = require('./fixtures.cjs')
+const { Catalog } = require('../dist/desktop/library/catalog.js')
 
 const root = resolve(__dirname, '..')
+
+function launchDesktop(profile) {
+  const executablePath = process.env.PASSALIBRE_TEST_EXECUTABLE || require('electron')
+  const args = process.env.PASSALIBRE_TEST_EXECUTABLE ? [] : [root]
+  if (process.env.PASSALIBRE_TEST_HEADLESS === '1') args.push('--ozone-platform=headless')
+  args.push(`--user-data-dir=${profile}`)
+  return electron.launch({ executablePath, args, timeout: 20_000 })
+}
 
 test('desktop imports, displays, searches, switches theme and retrieves the same EPUB after restart', { timeout: 90_000 }, async t => {
   const folder = await mkdtemp(join(tmpdir(), 'passalibre-desktop-'))
@@ -22,11 +32,7 @@ test('desktop imports, displays, searches, switches theme and retrieves the same
   await makeEpub(first)
   await makeEpub(second, { title: 'A Different Shelf', authors: ['Lea Ash'] })
 
-  const executablePath = process.env.PASSALIBRE_TEST_EXECUTABLE || require('electron')
-  const args = process.env.PASSALIBRE_TEST_EXECUTABLE ? [] : [root]
-  if (process.env.PASSALIBRE_TEST_HEADLESS === '1') args.push('--ozone-platform=headless')
-  args.push(`--user-data-dir=${profile}`)
-  const launch = () => electron.launch({ executablePath, args, timeout: 20_000 })
+  const launch = () => launchDesktop(profile)
   let app = await launch()
   try {
     const page = await app.firstWindow()
@@ -78,6 +84,45 @@ test('desktop imports, displays, searches, switches theme and retrieves the same
     await reopened.getByRole('button', { name: 'Open in reader' }).click()
     const managed = await app.evaluate(() => globalThis.passalibreOpened)
     deepEqual(await readFile(managed), await readFile(first))
+  } finally {
+    await app.close()
+  }
+})
+
+test('native cover grid reaches a distant page and leaves the inspector selection intact', { timeout: 90_000 }, async t => {
+  const profile = await mkdtemp(join(tmpdir(), 'passalibre-grid-'))
+  t.after(() => rm(profile, { recursive: true, force: true }))
+  const library = join(profile, 'library')
+  const catalog = await Catalog.open(library)
+  catalog.close()
+  const database = new DatabaseSync(join(library, 'catalog.sqlite'))
+  try {
+    const insert = database.prepare('INSERT INTO books VALUES (?, ?, ?, ?, ?, NULL, NULL)')
+    database.exec('BEGIN')
+    for (let n = 1; n <= 1000; n += 1) {
+      const id = `c0000000-0000-4000-8000-${String(n).padStart(12, '0')}`
+      const title = `Volume ${String(n).padStart(4, '0')}`
+      insert.run(id, title, '["Ada Grove"]', `${title.toLowerCase()} ada grove`, '2026-11-30T00:00:00.000Z')
+    }
+    database.exec('COMMIT')
+  } finally {
+    database.close()
+  }
+
+  const app = await launchDesktop(profile)
+  try {
+    const page = await app.firstWindow()
+    const first = page.getByRole('button', { name: /Volume 0001 Ada Grove/ })
+    await first.click()
+    await page.getByRole('complementary', { name: 'Book details' }).getByRole('heading', { name: 'Volume 0001' }).waitFor()
+    ok(await page.locator('.book-grid li').count() < 100)
+    await first.press('End')
+    const last = page.getByRole('button', { name: /Volume 1000 Ada Grove/ })
+    await last.waitFor()
+    equal(await last.evaluate(element => element === document.activeElement), true)
+    equal(await first.count(), 0)
+    ok(await page.locator('.book-grid li').count() < 100)
+    await page.getByRole('complementary', { name: 'Book details' }).getByRole('heading', { name: 'Volume 0001' }).waitFor()
   } finally {
     await app.close()
   }
