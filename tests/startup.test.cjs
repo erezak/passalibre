@@ -132,6 +132,12 @@ test('workspace tabs preserve separate search and selection through duplication,
   }))
   const storage = new Map()
   const api = workspaceFixture(books)
+  const firstPageRequests = []
+  const loadPage = api.bookPage
+  api.bookPage = async (query, offset) => {
+    if (offset === 0) firstPageRequests.push(query)
+    return loadPage(query, offset)
+  }
   let window = await bootWorkspace(api, storage)
   const query = selector => window.document.querySelector(selector)
   const all = selector => [...window.document.querySelectorAll(selector)]
@@ -171,6 +177,8 @@ test('workspace tabs preserve separate search and selection through duplication,
 
     click('Library 1', '[role=tab]')
     await cards('Second Shelf')
+    equal(firstPageRequests.filter(query => query === 'First').length, 1)
+    equal(firstPageRequests.filter(query => query === 'Second').length, 1)
     query('.tab-actions').open = true
     click('Rename tab')
     await until(() => ok(query('input[name=name]')))
@@ -220,6 +228,15 @@ test('workspace tabs preserve separate search and selection through duplication,
     await tabs()
     await cards('First Shelf')
     equal(window.document.activeElement.textContent, 'New tab')
+    api.importBooks = async () => {
+      const imported = { ...books[0], id: '3', title: 'First Import' }
+      books.push(imported)
+      return { imported: [imported], failures: [] }
+    }
+    click('+ Import EPUBs')
+    await cards('First Shelf', 'Second Shelf', 'First Import')
+    search('First')
+    await cards('First Shelf', 'First Import')
   } finally {
     window.close()
   }

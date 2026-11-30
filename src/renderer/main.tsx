@@ -12,6 +12,7 @@ declare global {
 }
 
 const defaultTheme: Theme = { id: 'passalibre.light', name: 'Parchment', appearance: 'light', accent: '#1b624c' }
+const cachedSearches = 8
 
 function Cover({ book, compact = false }: { book: Book; compact?: boolean }) {
   const [failed, setFailed] = useState(false)
@@ -50,7 +51,8 @@ function Divider({ label, size, min, max, change, direction }: {
 
 function App({ api }: { api: DesktopApi }) {
   const [workspace, setWorkspace] = useState<Workspace>()
-  const [results, setResults] = useState<{ query: string; revision: number; page: BookPage | null }>()
+  const [results, setResults] = useState<{ revision: number; pages: Map<string, BookPage> }>()
+  const [failedSearch, setFailedSearch] = useState<{ query: string; revision: number }>()
   const [initialTabs] = useState(loadTabSession)
   const [session, setSession] = useState(initialTabs.session)
   const scroll = useRef(initialTabs.scroll)
@@ -65,8 +67,8 @@ function App({ api }: { api: DesktopApi }) {
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState<{ tone: 'normal' | 'error'; text: string }>()
   const [refresh, setRefresh] = useState(0)
-  const matchingResults = results?.query === query && results.revision === refresh ? results : undefined
-  const page = matchingResults?.page
+  const page = results?.revision === refresh ? results.pages.get(query) : undefined
+  const searchFailed = failedSearch?.query === query && failedSearch.revision === refresh
   const [selection, setSelection] = useState<Book | null>(null)
   const [sidebar, setSidebar] = useState(true)
   const [inspector, setInspector] = useState(true)
@@ -90,17 +92,27 @@ function App({ api }: { api: DesktopApi }) {
   }, [])
 
   useEffect(() => {
-    if (!workspace) return
+    if (!workspace || page) return
     let active = true
     const timer = window.setTimeout(() => {
-      void loadPage(0).then(page => {
-        if (active) setResults({ query, revision: refresh, page })
+      void loadPage(0).then(result => {
+        if (!active) return
+        setFailedSearch(undefined)
+        setResults(current => {
+          const pages = current?.revision === refresh ? new Map(current.pages) : new Map<string, BookPage>()
+          pages.set(query, result)
+          if (pages.size > cachedSearches) {
+            const oldest = pages.keys().next()
+            if (!oldest.done) pages.delete(oldest.value)
+          }
+          return { revision: refresh, pages }
+        })
       }).catch(() => {
-        if (active) setResults({ query, revision: refresh, page: null })
+        if (active) setFailedSearch({ query, revision: refresh })
       })
-    }, query ? 100 : 0)
+    }, query ? 20 : 0)
     return () => { active = false; window.clearTimeout(timer) }
-  }, [loadPage, query, refresh, workspace])
+  }, [loadPage, page, query, refresh, workspace])
 
   useEffect(() => {
     if (!selected) return
@@ -301,7 +313,7 @@ function App({ api }: { api: DesktopApi }) {
                 )} />
             ) : (
               <div className="empty">
-                {workspace ? !matchingResults ? <p>Searching library…</p>
+                {workspace ? !page && !searchFailed ? <p>Searching library…</p>
                   : !page ? <><p>Search unavailable</p>
                     <button className="outline" onClick={() => setRefresh(value => value + 1)}>Retry search</button></> : <>
                   <img src={icon} alt="" /><h2>{query ? 'No matching books' : 'Your library is empty'}</h2>

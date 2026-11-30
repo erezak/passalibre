@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict')
 const { writeFileSync } = require('node:fs')
-const { mkdtemp, rm } = require('node:fs/promises')
+const { mkdtemp, readFile, rm } = require('node:fs/promises')
 const { arch, cpus, platform, release, tmpdir, totalmem } = require('node:os')
 const { join, resolve } = require('node:path')
 const { performance } = require('node:perf_hooks')
@@ -133,12 +133,22 @@ async function measureMemory(application) {
   const processes = await application.evaluate(({ app }) => app.getAppMetrics().map(metric => ({
     pid: metric.pid, type: metric.type, workingSetKiB: metric.memory?.workingSetSize,
   })))
-  if (!processes.some(process => process.type === 'Browser' && process.workingSetKiB > 0) ||
-      !processes.some(process => process.type === 'Tab' && process.workingSetKiB > 0)) {
-    return { totalWorkingSetMiB: null, processes }
+  if (platform() === 'linux') {
+    await Promise.all(processes.map(async process => {
+      const rollup = await readFile(`/proc/${process.pid}/smaps_rollup`, 'utf8').catch(() => '')
+      const match = /^Pss:\s+(\d+) kB$/m.exec(rollup)
+      process.proportionalSetKiB = match ? Number(match[1]) : null
+    }))
   }
-  const totalKiB = processes.reduce((total, process) => total + (process.workingSetKiB || 0), 0)
-  return { totalWorkingSetMiB: round(totalKiB / 1024), processes }
+  const hasMainAndRenderer = processes.some(process => process.type === 'Browser') &&
+    processes.some(process => process.type === 'Tab')
+  const totalMiB = field => hasMainAndRenderer && processes.every(process => process[field] > 0)
+    ? round(processes.reduce((total, process) => total + process[field], 0) / 1024) : null
+  return {
+    totalWorkingSetMiB: totalMiB('workingSetKiB'),
+    totalProportionalSetMiB: totalMiB('proportionalSetKiB'),
+    processes,
+  }
 }
 
 async function importWhileRecordingFrames(application, page, batchSize) {

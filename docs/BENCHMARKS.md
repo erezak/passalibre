@@ -94,7 +94,22 @@ On headless Linux, use `xvfb-run -a corepack pnpm benchmark:desktop` after the b
 | Tab switch | Clicking between All Books and a searched tab through its first visible card and two animation frames |
 | Theme switch | Selecting the light or dark theme through the changed appearance and two animation frames |
 | Scrolling | Animation frame intervals while moving the cover grid, reported with mean frame rate and the number of intervals over 20 ms |
-| Idle memory | A single snapshot of Electron-reported application process working sets after the first card and a short settling period |
+| Idle memory | A single snapshot of Electron process working sets after settling, plus proportional set size on Linux when readable for every reported process |
 | Import | Time from clicking Import through successful completion and two animation frames, with animation frame intervals during the interaction |
 
-The harness seeds book metadata, empty managed-file placeholders and small synthetic covers. For import it selects copies of the real sample EPUB through a stubbed native file chooser and exercises the production import path. Frame intervals track animation callbacks. The display, compositor and graphics configuration can affect those measurements. Summed process working sets include shared pages in each process and exclude any process with unavailable Electron metrics. These figures are an estimate of resident memory. Cold operating-system caches and larger representative imports remain part of release validation.
+The harness seeds book metadata, empty managed-file placeholders and small synthetic covers. For import it selects copies of the real sample EPUB through a stubbed native file chooser and exercises the production import path. Frame intervals track animation callbacks. The display, compositor and graphics configuration can affect those measurements. Summed process working sets include shared pages in each process. Cold operating-system caches and larger representative imports remain part of release validation.
+
+Linux proportional set size allocates each shared page across the processes using it. The harness collects it from `/proc/<pid>/smaps_rollup`. It reports a total only when the main process and a renderer are present and every listed process has a measurement. Other platforms report working sets.
+
+### First packaged Linux baseline
+
+The [Desktop Performance run for `7c6e597`](https://github.com/erezak/passalibre/actions/runs/46523236387) used Ubuntu 24.04 x64, Xvfb and three samples per tier. Latency columns are p95 milliseconds.
+
+| Books | Warm launch | Search | Tab switch | Theme switch | Mean scroll fps | Summed working sets (MiB) |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 500 | 697.68 | 203.74 | 254.60 | 50.32 | 60.51 | 559.62 |
+| 5,000 | 675.26 | 220.53 | 233.18 | 50.39 | 60.00 | 564.61 |
+| 50,000 | 785.70 | 207.67 | 233.86 | 50.00 | 60.00 | 597.37 |
+| 100,000 | 1,003.59 | 205.92 | 233.84 | 49.98 | 60.51 | 618.40 |
+
+This run preceded the shorter search debounce and the eight-query first-page cache. The cache keeps repeated tab switches from fetching the same first page, and an import or search retry invalidates it.
