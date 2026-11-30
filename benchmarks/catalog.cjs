@@ -1,0 +1,202 @@
+const assert = require('node:assert/strict')
+const { execFileSync } = require('node:child_process')
+const { writeFileSync } = require('node:fs')
+const { mkdtemp, rm } = require('node:fs/promises')
+const { tmpdir } = require('node:os')
+const { join } = require('node:path')
+const { performance } = require('node:perf_hooks')
+const { DatabaseSync } = require('node:sqlite')
+const { parseArgs } = require('node:util')
+const { Catalog } = require('../dist/desktop/library/catalog.js')
+const { png } = require('../tests/fixtures.cjs')
+
+const defaultSizes = '500,5000,50000,100000'
+const batchSize = 5
+const sampleEpub = join(__dirname, '../examples/books/the-evergreen-door.epub')
+const importedAt = '2026-01-01T00:00:00.000Z'
+
+function bookId(index) {
+  return `00000000-0000-4000-8000-${String(index).padStart(12, '0')}`
+}
+
+function titleFor(index) {
+  return `Field Notes ${String(index).padStart(6, '0')}`
+}
+
+function authorFor(index) {
+  return `Contributor ${String(Math.floor(index / 25)).padStart(6, '0')}`
+}
+
+function withDatabase(folder, callback) {
+  const database = new DatabaseSync(join(folder, 'catalog.sqlite'))
+  try {
+    return callback(database)
+  } finally {
+    database.close()
+  }
+}
+
+function writeTransaction(database, callback) {
+  database.exec('BEGIN')
+  try {
+    callback()
+    database.exec('COMMIT')
+  } catch (error) {
+    database.exec('ROLLBACK')
+    throw error
+  }
+}
+
+async function seedCatalog(folder, size) {
+  const catalog = await Catalog.open(folder)
+  catalog.close()
+  withDatabase(folder, database => {
+    const insert = database.prepare(
+      'INSERT INTO books (id, title, authors_json, search_text, imported_at, cover, cover_mime) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    )
+    writeTransaction(database, () => {
+      for (let index = 0; index < size; index++) {
+        const id = bookId(index)
+        const title = titleFor(index)
+        const author = authorFor(index)
+        const hasCover = index % 3 === 0
+        insert.run(id, title, JSON.stringify([author]), `${title}\n${author}`.toLowerCase(), importedAt,
+          hasCover ? png : null, hasCover ? 'image/png' : null)
+        // Opening a library enumerates the managed files. The file contents are not needed for open or search.
+        writeFileSync(join(folder, 'books', `${id}.epub`), '')
+      }
+    })
+  })
+}
+
+async function resetImports(folder, imported) {
+  withDatabase(folder, database => {
+    const remove = database.prepare('DELETE FROM books WHERE id = ?')
+    writeTransaction(database, () => {
+      for (const book of imported) remove.run(book.id)
+    })
+  })
+  await Promise.all(imported.map(({ id }) => rm(join(folder, 'books', `${id}.epub`))))
+}
+
+function timed(samples, operation) {
+  const start = performance.now()
+  const result = operation()
+  samples.push(performance.now() - start)
+  return result
+}
+
+async function timedAsync(samples, operation) {
+  const start = performance.now()
+  const result = await operation()
+  samples.push(performance.now() - start)
+  return result
+}
+
+function percentile(samples, ratio) {
+  const ordered = [...samples].sort((left, right) => left - right)
+  return Number(ordered[Math.ceil(ordered.length * ratio) - 1].toFixed(2))
+}
+
+function memorySnapshot() {
+  const { rss, heapUsed } = process.memoryUsage()
+  return { rssMiB: Number((rss / 1024 ** 2).toFixed(1)), heapMiB: Number((heapUsed / 1024 ** 2).toFixed(1)) }
+}
+
+async function benchmarkTier(size, samples) {
+  const folder = await mkdtemp(join(tmpdir(), 'passalibre-benchmark-'))
+  try {
+    await seedCatalog(folder, size)
+    global.gc?.()
+    const beforeOpen = memorySnapshot()
+    const timings = { open: [], list: [], searchTitle: [], searchAuthor: [], searchMiss: [], importBatch: [] }
+    const midpoint = Math.floor(size / 2)
+    const authorMatches = Math.min(25, size - Math.floor(midpoint / 25) * 25)
+    const importFiles = Array(batchSize).fill(sampleEpub)
+
+    for (let trial = 0; trial < samples; trial++) {
+      const catalog = await timedAsync(timings.open, () => Catalog.open(folder))
+      let imported
+      try {
+        assert.equal(timed(timings.list, () => catalog.books('')).length, size)
+        assert.equal(timed(timings.searchTitle, () => catalog.books(titleFor(midpoint))).length, 1)
+        assert.equal(timed(timings.searchAuthor, () => catalog.books(authorFor(midpoint))).length, authorMatches)
+        assert.equal(timed(timings.searchMiss, () => catalog.books('wholly absent')).length, 0)
+        const result = await timedAsync(timings.importBatch, () => catalog.importBooks(importFiles))
+        assert.deepEqual(result.failures, [])
+        assert.equal(result.imported.length, batchSize)
+        imported = result.imported
+      } finally {
+        catalog.close()
+      }
+      await resetImports(folder, imported)
+    }
+
+    const catalog = await Catalog.open(folder)
+    let withList
+    try {
+      const books = catalog.books('')
+      global.gc?.()
+      withList = memorySnapshot()
+      assert.equal(books.length, size)
+    } finally {
+      catalog.close()
+    }
+    return {
+      books: size,
+      samples,
+      timingsMs: Object.fromEntries(Object.entries(timings).map(([name, values]) => [
+        name, { p50: percentile(values, 0.5), p95: percentile(values, 0.95) },
+      ])),
+      memory: { beforeOpen, withList },
+    }
+  } finally {
+    await rm(folder, { recursive: true, force: true })
+  }
+}
+
+async function main() {
+  const { values } = parseArgs({
+    options: {
+      sizes: { type: 'string', default: defaultSizes },
+      samples: { type: 'string', default: '20' },
+      tier: { type: 'string' },
+      json: { type: 'boolean', default: false },
+    },
+  })
+  const samples = Number(values.samples)
+  const sizes = (values.tier ?? values.sizes).split(',').map(Number)
+  assert(Number.isSafeInteger(samples) && samples >= 1, 'Samples must be a positive integer.')
+  assert(sizes.every(size => Number.isSafeInteger(size) && size >= 1 && size <= 1000000),
+    'Each catalog size must be an integer between 1 and 1,000,000.')
+
+  if (values.tier) {
+    console.log(JSON.stringify(await benchmarkTier(sizes[0], samples)))
+    return
+  }
+
+  const results = sizes.map(size => JSON.parse(execFileSync(process.execPath, [
+    '--expose-gc', __filename, '--tier', String(size), '--samples', String(samples),
+  ], { encoding: 'utf8' })))
+  const runtime = { node: process.version, platform: process.platform, architecture: process.arch }
+  if (values.json) {
+    console.log(JSON.stringify({ runtime, batchSize, results }, null, 2))
+    return
+  }
+
+  console.log('Passalibre catalog benchmark', runtime)
+  console.log(`${samples} samples per operation. Import batches contain ${batchSize} EPUBs. Timings are p50 / p95 in ms.`)
+  console.table(results.map(({ books, timingsMs, memory }) => ({
+    books,
+    ...Object.fromEntries(Object.entries(timingsMs).map(([name, { p50, p95 }]) => [
+      name, `${p50.toFixed(2)} / ${p95.toFixed(2)}`,
+    ])),
+    'RSS MiB before / with list': `${memory.beforeOpen.rssMiB} / ${memory.withList.rssMiB}`,
+    'Heap MiB before / with list': `${memory.beforeOpen.heapMiB} / ${memory.withList.heapMiB}`,
+  })))
+}
+
+main().catch(error => {
+  console.error(error.message)
+  process.exitCode = 1
+})

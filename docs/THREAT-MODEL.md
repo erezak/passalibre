@@ -1,0 +1,33 @@
+# Passalibre threat model
+
+Passalibre manages EPUB files and catalog metadata on the user's machine. The current desktop app operates without accounts, cloud storage, or network access for book processing.
+
+## Assets and trust boundaries
+
+- The user owns the original EPUBs, managed copies, local SQLite catalog, workspace preferences, and application logs. Files selected for import and locally installed extension manifests are untrusted.
+- The Electron renderer displays catalog data. The main process owns native dialogs, window permissions, and external reader handoff. The library worker owns catalog and managed-file operations.
+- The renderer sandbox separates the renderer from Node.js. The library worker runs with application process permissions. Its worker boundary keeps parsing off the main thread.
+- Local filesystem access follows operating-system account permissions. An installed EPUB reader is a separate application and processes the managed original when the user opens it.
+- A build trusts Node.js, Corepack, the pinned pnpm version, the locked dependencies, the pinned Actions, and the underlying runner. Dependencies and build tools can affect distributed binaries.
+
+## Threats and current controls
+
+| Surface | Threat | Current control |
+| --- | --- | --- |
+| EPUB archive and metadata | Path traversal, decompression pressure, malformed XML, or executable book content | Reads selected entries with strict archive path handling and exact entry lookup. The import service caps book files at 512 MiB. The parser limits archives to 10,000 entries, XML entries to 2 MiB each, and covers to 8 MiB. It rejects XML DTD and entity declarations and does not extract chapter content. External resources are never fetched during import. |
+| Cover rendering | Active image content or resource consumption | Accepts recognized raster formats up to 4,096 pixels on either axis and 12 million pixels overall. The local cover protocol serves valid book IDs with an explicit image MIME type. |
+| Renderer and IPC | A renderer attempts to navigate outside the app or invoke privileged actions | Context isolation, sandboxing, and disabled Node integration. A restrictive content security policy limits resources. Navigation, new windows, webviews, and permission requests are denied. The main process allows a small set of preload operations, checks the sender window and top-level app URL, and validates search values and identifiers. |
+| Managed file storage | Accidental overwrite, corrupt state, or an arbitrary path passed to the reader | Imports stage a fresh copy under a generated ID and rename into managed storage. Startup reconciles pending files and unreferenced managed copies. The app opens a managed path resolved from the catalog after checking its ID and file type. |
+| Community extensions | Executable content or invalid declarations | The current host accepts JSON manifests up to 16 KiB with a known API version, checks identifiers, and supports declarative theme values and predefined commands. Extension errors are isolated from valid manifests. The EPUB format handler is bundled application code. |
+| Workspace preferences and logs | Local exposure of reading history or state manipulation | Search terms and workspace state are stored in the application profile. Stored tab records are validated on load. Logs are local and can contain error messages. |
+| Build and dependency chain | A vulnerable or substituted build dependency | The lockfile and frozen install constrain versions. pnpm only permits dependency build scripts on the repository allowlist. CI tokens have read-only contents scope and checkout credentials are not persisted. Actions use verified upstream commit pins. Dependabot and the registry advisory audit provide recurring checks. |
+
+## Security limits
+
+- Catalog data, books, renderer preferences, and logs rely on host filesystem permissions. Users with equivalent filesystem access or control of the operating system can read or modify them.
+- Existing parser limits bound several inputs. There is no per-import CPU or elapsed-time quota, and parsing or image-decoder flaws could still affect app availability or security.
+- EPUB files are copied byte for byte. Validation covers the import path and does not establish that a managed EPUB is safe for every external reader.
+- Community extensions are declarative. Executable extensions require their own enforceable isolation and capability model before they can be supported.
+- Advisory scanning covers known findings in the package graph. The current CI jobs validate packaging without release signing or publication.
+
+See the [security policy](../SECURITY.md) for reporting.

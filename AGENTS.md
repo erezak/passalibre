@@ -1,0 +1,39 @@
+# Working on Passalibre
+
+Passalibre is a local-first desktop EPUB library from Booklane Labs. Deliver small, working MVP slices that preserve existing libraries and user files. Follow the approved roadmap and record decisions and progress as work lands.
+
+## Repository map
+
+- `src/renderer` contains the React interface and workspace state.
+- `src/desktop` contains Electron lifecycle, custom protocols, native dialogs, and the preload bridge.
+- `src/library` owns the SQLite catalog, managed files, EPUB parsing, and extension registration. Keep it independent of Electron and React.
+- `src/shared` defines contracts shared across the desktop, service, and renderer.
+- `tests` contains synthetic fixtures, service and renderer checks, and the Electron smoke test.
+- `docs` holds the roadmap and implementation evidence. `examples` contains sample books and declarative plugins.
+
+## Commands
+
+Use Node.js 24 and the pnpm version named in `package.json`.
+
+```sh
+corepack pnpm install --frozen-lockfile
+corepack pnpm dev
+corepack pnpm typecheck
+corepack pnpm test
+corepack pnpm test:desktop
+corepack pnpm package:dir
+```
+
+The Electron smoke test needs a graphical session. On headless Linux use `xvfb-run -a corepack pnpm test:desktop` after building. See the [README](README.md) for release builds and benchmarking.
+
+## Engineering conventions
+
+Prefer strict TypeScript, explicit boundary validation, and small changes through the app's normal entry points. Check old catalogs and workspace state when changing persistence. Keep book imports non-destructive and cover filesystem and database interruption cases. Use prepared SQL and explicit schema migrations.
+
+Keep renderer sandboxing, context isolation, the restrictive content policy, and the narrow IPC bridge in place. Treat EPUBs, extension manifests, and IPC payloads as untrusted input. Preserve the policy for declarative community extensions documented in [Extension manifests](docs/EXTENSIONS.md). Review new dependencies for compatibility, maintenance, security, and licensing. Keep the lockfile and [attribution records](docs/ATTRIBUTION.md) current.
+
+When delegation is available and materially improves a slice, give subagents bounded tasks with distinct file ownership. Use isolated worktrees where practical. The lead integrates changes and verifies the full slice. Assign independent reviews for significant architecture, security, and user experience decisions.
+
+## Before handing off a slice
+
+Run the affected type, test, and build checks, inspect the resulting behavior, and report any platform or GUI verification that remains open. Resolve material findings or record them in [implementation progress](docs/PROGRESS.md). Preserve user changes and create a coherent Git checkpoint. Follow [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md) for review and issue handling. Record lasting trade-offs in [architecture decisions](docs/adr).

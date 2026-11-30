@@ -29,3 +29,15 @@ Table view, metadata editing, recursive or drag-and-drop import, duplicate handl
 ## Renderer build regression
 
 The Windows development build exposed a renderer crash caused by Vite emitting calls to a missing global React. The Vite configuration now explicitly uses the automatic JSX runtime. The startup suite evaluates the production bundle and checks that the empty library and its import control mount.
+
+## Slice 2 · Workspace and release foundations
+
+All Books remains the first, permanent view. New tabs, duplication, rename, reordering, close and reopen, keyboard navigation, and restoring separate search, book selection, and scroll state are available. The tab strip disappears with just All Books open.
+
+Repository foundations now include Apache 2.0 and attribution, contribution and governance, security reporting and threat modeling, dependency update and audit configuration, CI, native packaging commands, and a four-tier catalog benchmark. The [roadmap](ROADMAP.md) tracks the remaining MVP work and the separate MMP proposal.
+
+Eight automated tests pass, including a built renderer test for independent tab state, pinned-tab protection, keyboard focus after close, and restored search, selection, and scroll. The 50,000-book catalog p95 was 22.35 ms for title search and 23.04 ms for author search on the benchmark host. It took 413.79 ms to materialize the full list at p95. These figures cover the catalog, and the [benchmark notes](BENCHMARKS.md) track end-to-end desktop measurements separately.
+
+Dependency policy blocks high and critical advisories. The full audit reports two moderate instances of a single transitive build-tool advisory. The [threat model](THREAT-MODEL.md) records the advisory and dependency paths.
+
+The Linux unpacked build succeeded, and its archive contains the license, notice, and attribution files. The local desktop smoke attempt stopped before an Electron window opened because the execution environment denied a Chromium local socket. Native GUI and Windows/macOS packaging results remain open.

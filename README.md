@@ -13,7 +13,13 @@ corepack pnpm dev
 
 Choose **Import EPUBs** to select one or more DRM-free EPUB files. Try the bundled [sample EPUB](examples/books/the-evergreen-door.epub). Search by title or author, select a book for details, and choose **Open in reader** to open the managed copy. Set a default EPUB reader in your OS first. Passalibre keeps its own byte-for-byte copy. The source you selected stays in place.
 
-**Appearance** switches between Parchment and Evergreen. **Sidebar** and **Details** in the workspace toolbar toggle the two panes. Drag their dividers or use the arrow keys when a divider is focused.
+**Appearance** switches between Parchment (Light) and Evergreen (Dark). **Sidebar** and **Details** in the workspace toolbar toggle the two panes. Drag their dividers or use the arrow keys when a divider is focused.
+
+## Use workspace tabs
+
+**All Books** stays open as the first tab. Choose **New tab** to open a separate library view. The tab strip appears when there is a second tab. Use **Tab actions** to duplicate, rename, move, or close a tab. **Reopen closed tab** restores the most recently closed tab. Each tab keeps its own search, selection, and scroll position. The session is saved in the desktop profile and restored on relaunch.
+
+Use the arrow keys, Home, and End to move among tabs. Delete closes a focused secondary tab.
 
 ## Store and move a library
 
@@ -30,8 +36,21 @@ corepack pnpm typecheck
 corepack pnpm test
 corepack pnpm test:desktop
 corepack pnpm package:dir
+corepack pnpm benchmark
 ```
 
-Run the desktop smoke test after the build. Linux needs a graphical session or `xvfb-run -a corepack pnpm test:desktop`. An unpacked app lands in `release/`. Use `corepack pnpm package` on the target OS for the configured Windows NSIS installer, macOS ZIP, or Linux AppImage. Local packages are unsigned by default.
+Run the desktop smoke test after the build. Linux needs a graphical session or `xvfb-run -a corepack pnpm test:desktop`. An unpacked app lands in `release/`. Run the packaging command on its target operating system.
+
+| Target | Command | Output |
+| --- | --- | --- |
+| macOS | `corepack pnpm package:mac` | ZIP with the app |
+| Windows | `corepack pnpm package:win` | NSIS installer |
+| Linux | `corepack pnpm package` | AppImage |
+
+These scripts never publish automatically. Local package signing depends on the signing setup on the host. See the [benchmark method and baseline](docs/BENCHMARKS.md).
 
 See [progress and scope](docs/PROGRESS.md), [architecture decisions](docs/adr), and [extension manifests](docs/EXTENSIONS.md).
+
+## Project
+
+Passalibre is [Apache-2.0 licensed](LICENSE). See [attribution](docs/ATTRIBUTION.md), [contributing](CONTRIBUTING.md), [governance](GOVERNANCE.md), and [security reporting](SECURITY.md). The [roadmap](docs/ROADMAP.md) tracks the MVP gates and later milestones.

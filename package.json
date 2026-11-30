@@ -17,7 +17,10 @@
     "test": "pnpm build && node --experimental-vm-modules --test tests/catalog.test.cjs tests/service.test.cjs tests/startup.test.cjs",
     "test:desktop": "node --test tests/desktop.smoke.cjs",
     "package:dir": "pnpm build && electron-builder --dir --publish never",
-    "package": "pnpm build && electron-builder --publish never"
+    "package": "pnpm build && electron-builder --publish never",
+    "package:mac": "pnpm build && electron-builder --mac --publish never",
+    "package:win": "pnpm build && electron-builder --win --publish never",
+    "benchmark": "pnpm build && node benchmarks/catalog.cjs"
   },
   "build": {
     "appId": "com.booklanelabs.passalibre",
@@ -28,7 +31,10 @@
     "files": [
       "dist/**/*",
       "package.json",
-      "resources/branding/icon.png"
+      "resources/branding/icon.png",
+      "LICENSE",
+      "NOTICE",
+      "docs/ATTRIBUTION.md"
     ],
     "linux": {
       "target": "AppImage",
@@ -63,5 +69,6 @@
     "playwright-core": "^1.65.1",
     "typescript": "^5.9.3",
     "vite": "^7.3.8"
-  }
+  },
+  "license": "Apache-2.0"
 }
