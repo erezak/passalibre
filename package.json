@@ -13,14 +13,14 @@
     "build": "tsc -p tsconfig.desktop.json && vite build",
     "typecheck": "tsc -p tsconfig.desktop.json --noEmit && tsc -p tsconfig.renderer.json",
     "start": "electron .",
-    "dev": "pnpm build && pnpm start",
-    "test": "pnpm build && node --experimental-vm-modules --test tests/catalog.test.cjs tests/service.test.cjs tests/startup.test.cjs",
+    "dev": "corepack pnpm build && corepack pnpm start",
+    "test": "corepack pnpm build && node --experimental-vm-modules --test tests/catalog.test.cjs tests/service.test.cjs tests/startup.test.cjs",
     "test:desktop": "node --test tests/desktop.smoke.cjs",
-    "package:dir": "pnpm build && electron-builder --dir --publish never",
-    "package": "pnpm build && electron-builder --publish never",
-    "package:mac": "pnpm build && electron-builder --mac --publish never",
-    "package:win": "pnpm build && electron-builder --win --publish never",
-    "benchmark": "pnpm build && node benchmarks/catalog.cjs"
+    "package:dir": "corepack pnpm build && electron-builder --dir --publish never",
+    "package": "corepack pnpm build && electron-builder --publish never",
+    "package:mac": "corepack pnpm build && electron-builder --mac --publish never",
+    "package:win": "corepack pnpm build && electron-builder --win --publish never",
+    "benchmark": "corepack pnpm build && node benchmarks/catalog.cjs"
   },
   "build": {
     "appId": "com.booklanelabs.passalibre",
