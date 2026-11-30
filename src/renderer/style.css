@@ -107,3 +107,20 @@ button:focus-visible, input:focus-visible, select:focus-visible, .divider:focus-
   .workspace { padding: 20px; }
   .workspace-heading { flex-wrap: wrap; }
 }
+
+.tab-bar { position: sticky; top: 0; z-index: 1; background: var(--bg); display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; margin-bottom: 14px; }
+.workspace-tabs { display: flex; gap: 4px; overflow-x: auto; padding: 2px; }
+.workspace-tabs button, .tab-actions summary {
+  background: var(--surface); color: var(--ink); border: 1px solid var(--border); border-radius: 6px;
+  padding: 6px 10px; white-space: nowrap;
+}
+.workspace-tabs button { max-width: 12rem; overflow: hidden; text-overflow: ellipsis; }
+.workspace-tabs button[aria-selected="true"] { border-color: var(--accent); font-weight: 650; }
+.tab-actions { position: relative; flex-shrink: 0; }
+.tab-actions summary { cursor: pointer; }
+.tab-actions-menu {
+  position: absolute; z-index: 2; top: calc(100% + 4px); right: 0; min-width: 170px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 6px;
+}
+.tab-actions-menu input { width: 170px; margin-bottom: 4px; padding: 5px; }
+.view-buttons { flex-wrap: wrap; }

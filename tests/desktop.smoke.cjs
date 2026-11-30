@@ -48,10 +48,17 @@ test('desktop imports, displays, searches, switches theme and retrieves the same
     await page.getByRole('button', { name: /A Different Shelf Lea Ash/ }).waitFor()
     await page.getByLabel('Appearance').selectOption('passalibre.dark')
     await page.locator('[data-theme=dark]').waitFor()
+    await page.getByRole('button', { name: 'New tab' }).click()
+    await page.getByRole('tab', { name: 'Library 1', selected: true }).waitFor()
+    await search.fill('Ada Grove')
+    await page.getByRole('button', { name: /A Different Shelf Lea Ash/ }).waitFor({ state: 'detached' })
+    await page.getByRole('button', { name: /The Evergreen Door Ada Grove/ }).waitFor()
     await app.close()
 
     app = await launch()
     const reopened = await app.firstWindow()
+    await reopened.getByRole('tab', { name: 'Library 1', selected: true }).waitFor()
+    equal(await reopened.getByRole('searchbox').inputValue(), 'Ada Grove')
     await reopened.getByRole('button', { name: /The Evergreen Door Ada Grove/ }).click()
     await reopened.locator('[data-theme=dark]').waitFor()
     await app.evaluate(({ shell }) => {

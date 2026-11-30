@@ -1,8 +1,10 @@
-import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { Book, DesktopApi, ExtensionCommand, Theme, Workspace } from '../shared/contracts'
 import icon from '../../resources/branding/icon.png'
 import './style.css'
+import { WorkspaceTabBar } from './workspace-tab-bar'
+import { addTab, closeTab, hasTabSpace, loadTabSession, moveTab, restoreTab, saveTabSession, type LibraryTab, type TabSession } from './workspace-tabs'
 
 declare global {
   interface Window { passalibre?: DesktopApi }
@@ -47,10 +49,19 @@ function Divider({ label, size, min, max, change, direction }: {
 
 function App({ api }: { api: DesktopApi }) {
   const [workspace, setWorkspace] = useState<Workspace>()
-  const [books, setBooks] = useState<Book[]>([])
+  const [results, setResults] = useState<{ query: string; books: Book[]; failed?: boolean }>()
+  const [initialTabs] = useState(loadTabSession)
+  const [session, setSession] = useState(initialTabs.session)
+  const scroll = useRef(initialTabs.scroll)
+  const panel = useRef<HTMLElement>(null)
+  const restoredTab = useRef<number | null>(null)
+  const focusTabs = useRef(false)
+  const newTabButton = useRef<HTMLButtonElement>(null)
+  const activeTab = session.tabs.find(tab => tab.id === session.active) ?? session.tabs[0]
+  const { query, selected } = activeTab
+  const matchingResults = results?.query === query ? results : undefined
+  const books = matchingResults?.books ?? []
   const [total, setTotal] = useState(0)
-  const [query, setQuery] = useState('')
-  const [selected, setSelected] = useState<string>()
   const [theme, setTheme] = useState(defaultTheme)
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState<{ tone: 'normal' | 'error'; text: string }>()
@@ -67,7 +78,7 @@ function App({ api }: { api: DesktopApi }) {
     void api.workspace().then(result => {
       if (!active) return
       setWorkspace(result)
-      setBooks(result.books)
+      setResults({ query: '', books: result.books })
       setTotal(result.books.length)
       setTheme(result.themes.find(item => item.id === result.themeId) ?? defaultTheme)
     }).catch(() => {
@@ -81,13 +92,74 @@ function App({ api }: { api: DesktopApi }) {
     let active = true
     const timer = window.setTimeout(() => {
       void api.books(query).then(result => {
-        if (active) setBooks(result)
+        if (active) setResults({ query, books: result })
       }).catch(() => {
-        if (active) setNotice({ tone: 'error', text: 'Could not search the library.' })
+        if (active) setResults({ query, books: [], failed: true })
       })
     }, query ? 100 : 0)
     return () => { active = false; window.clearTimeout(timer) }
   }, [query, refresh, workspace])
+
+  useEffect(() => {
+    const keep = new Set([...session.tabs, ...session.closed].map(tab => tab.id))
+    for (const id of Object.keys(scroll.current).map(Number)) {
+      if (!keep.has(id)) delete scroll.current[id]
+    }
+    const persist = () => saveTabSession(session, scroll.current)
+    persist()
+    window.addEventListener('beforeunload', persist)
+    return () => window.removeEventListener('beforeunload', persist)
+  }, [session])
+
+  useLayoutEffect(() => {
+    if (restoredTab.current === activeTab.id) return
+    restoredTab.current = null
+    if (!matchingResults || matchingResults.failed || !panel.current) return
+    panel.current.scrollTop = scroll.current[activeTab.id] ?? 0
+    restoredTab.current = activeTab.id
+  }, [activeTab.id, matchingResults])
+
+  useLayoutEffect(() => {
+    if (!focusTabs.current) return
+    focusTabs.current = false
+    const target = panel.current?.querySelector<HTMLButtonElement>('[role=tab][aria-selected=true]')
+    const button = target ?? newTabButton.current
+    button?.focus({ preventScroll: true })
+    target?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+  }, [session])
+
+  function updateTab(patch: Partial<Omit<LibraryTab, 'id'>>, id = activeTab.id) {
+    setSession(current => ({
+      ...current,
+      tabs: current.tabs.map(tab => tab.id === id ? { ...tab, ...patch } : tab),
+    }))
+  }
+
+  function setQuery(value: string) {
+    scroll.current[activeTab.id] = 0
+    if (panel.current) panel.current.scrollTop = 0
+    updateTab({ query: value })
+  }
+
+  function activateTab(id: number) {
+    setSession(current => ({ ...current, active: id }))
+  }
+
+  function applyTabAction(action: (current: TabSession) => TabSession) {
+    focusTabs.current = true
+    setSession(action)
+  }
+
+  function copyTab() {
+    if (!hasTabSpace(session)) return
+    scroll.current[session.nextId] = scroll.current[activeTab.id] ?? 0
+    applyTabAction(current => addTab(current, activeTab))
+  }
+
+  function selectBook(id: string) {
+    updateTab({ selected: id })
+    setInspector(true)
+  }
 
   async function importBooks() {
     setBusy(true)
@@ -95,13 +167,10 @@ function App({ api }: { api: DesktopApi }) {
     try {
       const result = await api.importBooks()
       if (!result.imported.length && !result.failures.length) return
-      setQuery('')
+      updateTab({ query: '', ...(result.imported[0] ? { selected: result.imported[0].id } : {}) })
       setTotal(count => count + result.imported.length)
       setRefresh(value => value + 1)
-      if (result.imported.length) {
-        setSelected(result.imported[0].id)
-        setInspector(true)
-      }
+      if (result.imported.length) setInspector(true)
       const count = result.imported.length
       const summary = `Imported ${count} ${count === 1 ? 'book' : 'books'}.`
       const failures = result.failures.slice(0, 3).map(failure => `${failure.name} · ${failure.reason}`)
@@ -158,13 +227,13 @@ function App({ api }: { api: DesktopApi }) {
           <>
             <aside className="sidebar" aria-label="Library navigation">
               <div className="section-name">Library</div>
-              <button className="home-nav" aria-current="page" onClick={() => { setQuery(''); setSelected(undefined) }}>
+              <button className="home-nav" aria-current={activeTab.id === 0 ? 'page' : undefined} onClick={() => activateTab(0)}>
                 <span aria-hidden="true">▥</span> All Books <small>{total}</small>
               </button>
               <div className="sidebar-bottom">
                 <label className="section-name" htmlFor="theme">Appearance</label>
                 <select id="theme" value={theme.id} onChange={event => void selectTheme(event.target.value)} disabled={!workspace}>
-                  {(workspace?.themes ?? [defaultTheme]).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+                  {(workspace?.themes ?? [defaultTheme]).map(item => <option key={item.id} value={item.id}>{item.name} ({item.appearance === 'dark' ? 'Dark' : 'Light'})</option>)}
                 </select>
                 {workspace?.commands.map(command => <button className="text-button" key={command.id} onClick={() => runCommand(command)}>{command.label}</button>)}
                 <button className="text-button" disabled={!workspace} onClick={() => {
@@ -179,37 +248,54 @@ function App({ api }: { api: DesktopApi }) {
             <Divider label="Resize library sidebar" size={leftWidth} min={160} max={280} change={setLeftWidth} direction={1} />
           </>
         )}
-        <main className="workspace" aria-label="All Books">
-          <div className="workspace-heading">
-            <div>
-              <h1>All Books</h1>
-              <p>{query ? `${books.length} of ${total} ${words}` : `${total} ${words}`}</p>
+        <main className="workspace" aria-label={activeTab.name} ref={panel}
+          onScroll={event => {
+            if (matchingResults && restoredTab.current === activeTab.id) scroll.current[activeTab.id] = event.currentTarget.scrollTop
+          }}>
+          {session.tabs.length > 1 && <WorkspaceTabBar tabs={session.tabs} active={activeTab} canAdd={hasTabSpace(session)}
+            activate={activateTab} close={id => applyTabAction(current => closeTab(current, id))}
+            duplicate={copyTab} move={direction => setSession(current => moveTab(current, direction))}
+            rename={name => { if (activeTab.id !== 0) updateTab({ name }) }} />}
+          <div id="workspace-panel" role={session.tabs.length > 1 ? 'tabpanel' : undefined}
+            aria-labelledby={session.tabs.length > 1 ? `workspace-tab-${activeTab.id}` : undefined}>
+            <div className="workspace-heading">
+              <div>
+                <h1>{activeTab.name}</h1>
+                <p>{query ? `${books.length} of ${total} ${words}` : `${total} ${words}`}</p>
+              </div>
+              <div className="view-buttons">
+                <button ref={newTabButton} className="outline" disabled={!hasTabSpace(session)} onClick={() => applyTabAction(addTab)}>New tab</button>
+                {session.closed.length > 0 && <button className="outline" disabled={!hasTabSpace(session)}
+                  onClick={() => applyTabAction(restoreTab)}>Reopen closed tab</button>}
+                <button className="outline" aria-pressed={sidebar} onClick={() => setSidebar(value => !value)}>Sidebar</button>
+                <button className="outline" aria-pressed={inspector} onClick={() => setInspector(value => !value)}>Details</button>
+              </div>
             </div>
-            <div className="view-buttons">
-              <button className="outline" aria-pressed={sidebar} onClick={() => setSidebar(value => !value)}>Sidebar</button>
-              <button className="outline" aria-pressed={inspector} onClick={() => setInspector(value => !value)}>Details</button>
-            </div>
+            {workspace && books.length > 0 ? (
+              <ul className="book-grid">
+                {books.map(item => <li key={item.id}>
+                  <button className={`book-tile${selected === item.id ? ' selected' : ''}`}
+                    aria-pressed={selected === item.id} onClick={() => selectBook(item.id)}
+                    onDoubleClick={() => void openBook(item.id)}>
+                    <Cover book={item} />
+                    <strong>{item.title}</strong>
+                    <span>{item.authors.join(', ') || 'Unknown author'}</span>
+                  </button>
+                </li>)}
+              </ul>
+            ) : (
+              <div className="empty">
+                {workspace ? !matchingResults ? <p>Searching library…</p>
+                  : matchingResults.failed ? <><p>Search unavailable</p>
+                    <button className="outline" onClick={() => setRefresh(value => value + 1)}>Retry search</button></> : <>
+                  <img src={icon} alt="" /><h2>{query ? 'No matching books' : 'Your library is empty'}</h2>
+                  <button className="outline" disabled={busy} onClick={query ? () => setQuery('') : importBooks}>
+                    {query ? 'Clear search' : 'Import your first EPUB'}
+                  </button>
+                </> : <p>{notice ? 'Library unavailable' : 'Opening library…'}</p>}
+              </div>
+            )}
           </div>
-          {workspace && books.length ? (
-            <ul className="book-grid">
-              {books.map(item => <li key={item.id}>
-                <button className={`book-tile${selected === item.id ? ' selected' : ''}`}
-                  aria-pressed={selected === item.id} onClick={() => { setSelected(item.id); setInspector(true) }}
-                  onDoubleClick={() => void openBook(item.id)}>
-                  <Cover book={item} />
-                  <strong>{item.title}</strong>
-                  <span>{item.authors.join(', ') || 'Unknown author'}</span>
-                </button>
-              </li>)}
-            </ul>
-          ) : (
-            <div className="empty">
-              {workspace ? <><img src={icon} alt="" /><h2>{query ? 'No matching books' : 'Your library is empty'}</h2>
-                <button className="outline" disabled={busy} onClick={query ? () => setQuery('') : importBooks}>
-                  {query ? 'Clear search' : 'Import your first EPUB'}
-                </button></> : <p>{notice ? 'Library unavailable' : 'Opening library…'}</p>}
-            </div>
-          )}
         </main>
         {inspector && (
           <div className="inspector-wrap">
