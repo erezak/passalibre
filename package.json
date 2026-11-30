@@ -1,0 +1,67 @@
+{
+  "name": "passalibre",
+  "version": "0.1.0",
+  "description": "A personal desktop library for your ebooks",
+  "author": "Erez Korn / Booklane Labs",
+  "private": true,
+  "main": "dist/desktop/desktop/main.js",
+  "packageManager": "pnpm@10.12.4",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.desktop.json && vite build",
+    "typecheck": "tsc -p tsconfig.desktop.json --noEmit && tsc -p tsconfig.renderer.json",
+    "start": "electron .",
+    "dev": "pnpm build && pnpm start",
+    "test": "pnpm build && node --experimental-vm-modules --test tests/catalog.test.cjs tests/service.test.cjs tests/startup.test.cjs",
+    "test:desktop": "node --test tests/desktop.smoke.cjs",
+    "package:dir": "pnpm build && electron-builder --dir --publish never",
+    "package": "pnpm build && electron-builder --publish never"
+  },
+  "build": {
+    "appId": "com.booklanelabs.passalibre",
+    "productName": "Passalibre",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "package.json",
+      "resources/branding/icon.png"
+    ],
+    "linux": {
+      "target": "AppImage",
+      "category": "Office",
+      "icon": "resources/branding/icon.png"
+    },
+    "win": {
+      "target": "nsis",
+      "icon": "resources/branding/icon.png"
+    },
+    "mac": {
+      "target": "zip",
+      "category": "public.app-category.books",
+      "icon": "resources/branding/icon.png"
+    }
+  },
+  "dependencies": {
+    "fast-xml-parser": "^5.12.1",
+    "image-size": "^2.2.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "yauzl": "^3.4.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.4",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@types/yauzl": "3.4.0",
+    "electron": "^45.5.0",
+    "electron-builder": "^26.18.0",
+    "jsdom": "^27.4.0",
+    "playwright-core": "^1.65.1",
+    "typescript": "^5.9.3",
+    "vite": "^7.3.8"
+  }
+}

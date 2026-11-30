@@ -1,0 +1,8 @@
+{
+  "id": "examples.copper",
+  "name": "Copper & Paper",
+  "apiVersion": 1,
+  "kind": "theme",
+  "appearance": "light",
+  "accent": "#9a4e25"
+}

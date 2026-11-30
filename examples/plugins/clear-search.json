@@ -1,0 +1,7 @@
+{
+  "id": "examples.clear-search",
+  "name": "Clear library search",
+  "apiVersion": 1,
+  "kind": "command",
+  "action": "clear-search"
+}

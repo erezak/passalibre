@@ -1,0 +1,34 @@
+import { parentPort, workerData } from 'node:worker_threads'
+import { Catalog } from './catalog.js'
+
+export type Calls = Pick<Catalog, 'workspace' | 'books' | 'importBooks' | 'original' | 'cover' | 'setTheme'>
+type Request = { [Key in keyof Calls]: { id: number; method: Key; args: Parameters<Calls[Key]> } }[keyof Calls]
+
+const port = parentPort
+if (!port) throw new Error('Library worker requires a parent port.')
+const catalog = Catalog.open(workerData as string)
+let imports = Promise.resolve()
+
+port.on('message', async (request: Request) => {
+  try {
+    const service = await catalog
+    let result: unknown
+    switch (request.method) {
+      case 'workspace': result = service.workspace(); break
+      case 'books': result = service.books(...request.args); break
+      case 'setTheme': result = service.setTheme(...request.args); break
+      case 'cover': result = service.cover(...request.args); break
+      case 'original': result = await service.original(...request.args); break
+      case 'importBooks': {
+        const batch = imports.then(() => service.importBooks(...request.args))
+        imports = batch.then(() => {}, () => {})
+        result = await batch
+        break
+      }
+    }
+    port.postMessage({ id: request.id, result })
+  } catch (error) {
+    port.postMessage({ id: request.id, error: (error as Error).message })
+  }
+})
+void catalog.catch(() => {})

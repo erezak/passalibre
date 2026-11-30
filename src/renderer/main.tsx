@@ -1,0 +1,242 @@
+import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react'
+import { createRoot } from 'react-dom/client'
+import type { Book, DesktopApi, ExtensionCommand, Theme, Workspace } from '../shared/contracts'
+import icon from '../../resources/branding/icon.png'
+import './style.css'
+
+declare global {
+  interface Window { passalibre?: DesktopApi }
+}
+
+const defaultTheme: Theme = { id: 'passalibre.light', name: 'Parchment', appearance: 'light', accent: '#1b624c' }
+
+function Cover({ book, compact = false }: { book: Book; compact?: boolean }) {
+  const [failed, setFailed] = useState(false)
+  return (
+    <div className={`cover${compact ? ' cover-compact' : ''}`} aria-hidden="true">
+      <div className="cover-placeholder"><span /><strong>{book.title}</strong></div>
+      {book.hasCover && !failed && (
+        <img src={`passalibre-cover://book/${book.id}`} alt="" loading="lazy" onError={() => setFailed(true)} />
+      )}
+    </div>
+  )
+}
+
+function Divider({ label, size, min, max, change, direction }: {
+  label: string; size: number; min: number; max: number; change: (width: number) => void; direction: 1 | -1
+}) {
+  const start = useRef<{ x: number; size: number } | null>(null)
+  const apply = (width: number) => change(Math.max(min, Math.min(max, width)))
+  function drag(event: PointerEvent<HTMLDivElement>) {
+    start.current = { x: event.clientX, size }
+    event.currentTarget.setPointerCapture(event.pointerId)
+  }
+  function move(event: PointerEvent<HTMLDivElement>) {
+    if (start.current) apply(start.current.size + direction * (event.clientX - start.current.x))
+  }
+  function keyboard(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+    event.preventDefault()
+    apply(size + direction * (event.key === 'ArrowLeft' ? -12 : 12))
+  }
+  return <div className="divider" role="separator" aria-label={label} aria-orientation="vertical"
+    aria-valuemin={min} aria-valuemax={max} aria-valuenow={size} tabIndex={0}
+    onPointerDown={drag} onPointerMove={move} onLostPointerCapture={() => { start.current = null }}
+    onKeyDown={keyboard} />
+}
+
+function App({ api }: { api: DesktopApi }) {
+  const [workspace, setWorkspace] = useState<Workspace>()
+  const [books, setBooks] = useState<Book[]>([])
+  const [total, setTotal] = useState(0)
+  const [query, setQuery] = useState('')
+  const [selected, setSelected] = useState<string>()
+  const [theme, setTheme] = useState(defaultTheme)
+  const [busy, setBusy] = useState(false)
+  const [notice, setNotice] = useState<{ tone: 'normal' | 'error'; text: string }>()
+  const [refresh, setRefresh] = useState(0)
+  const [sidebar, setSidebar] = useState(true)
+  const [inspector, setInspector] = useState(true)
+  const [leftWidth, setLeftWidth] = useState(214)
+  const [rightWidth, setRightWidth] = useState(282)
+  const search = useRef<HTMLInputElement>(null)
+  const book = books.find(item => item.id === selected)
+
+  useEffect(() => {
+    let active = true
+    void api.workspace().then(result => {
+      if (!active) return
+      setWorkspace(result)
+      setBooks(result.books)
+      setTotal(result.books.length)
+      setTheme(result.themes.find(item => item.id === result.themeId) ?? defaultTheme)
+    }).catch(() => {
+      if (active) setNotice({ tone: 'error', text: 'The library could not start. Reopen Passalibre to retry.' })
+    })
+    return () => { active = false }
+  }, [])
+
+  useEffect(() => {
+    if (!workspace) return
+    let active = true
+    const timer = window.setTimeout(() => {
+      void api.books(query).then(result => {
+        if (active) setBooks(result)
+      }).catch(() => {
+        if (active) setNotice({ tone: 'error', text: 'Could not search the library.' })
+      })
+    }, query ? 100 : 0)
+    return () => { active = false; window.clearTimeout(timer) }
+  }, [query, refresh, workspace])
+
+  async function importBooks() {
+    setBusy(true)
+    setNotice(undefined)
+    try {
+      const result = await api.importBooks()
+      if (!result.imported.length && !result.failures.length) return
+      setQuery('')
+      setTotal(count => count + result.imported.length)
+      setRefresh(value => value + 1)
+      if (result.imported.length) {
+        setSelected(result.imported[0].id)
+        setInspector(true)
+      }
+      const count = result.imported.length
+      const summary = `Imported ${count} ${count === 1 ? 'book' : 'books'}.`
+      const failures = result.failures.slice(0, 3).map(failure => `${failure.name} · ${failure.reason}`)
+      if (result.failures.length > failures.length) failures.push(`${result.failures.length - failures.length} more rejected.`)
+      setNotice({ tone: failures.length ? 'error' : 'normal', text: [summary, ...failures].join(' ') })
+    } catch {
+      setNotice({ tone: 'error', text: 'Could not start the import. Try again.' })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function selectTheme(id: string) {
+    const next = workspace?.themes.find(item => item.id === id)
+    if (!next) return
+    try {
+      await api.setTheme(id)
+      setTheme(next)
+    } catch {
+      setNotice({ tone: 'error', text: 'Could not save the theme.' })
+    }
+  }
+
+  function runCommand(command: ExtensionCommand) {
+    if (command.action === 'clear-search') setQuery('')
+    search.current?.focus()
+  }
+
+  async function openBook(id: string) {
+    try {
+      await api.openBook(id)
+    } catch {
+      setNotice({ tone: 'error', text: 'Could not open this EPUB. Check the managed file and your default EPUB reader.' })
+    }
+  }
+
+  const words = total === 1 ? 'book' : 'books'
+  const workspaceStyle = { '--sidebar-width': `${leftWidth}px`, '--inspector-width': `${rightWidth}px`, '--accent': theme.accent } as CSSProperties
+  return (
+    <div className="app" data-theme={theme.appearance} style={workspaceStyle}>
+      <header className="toolbar">
+        <div className="brand"><img src={icon} alt="" /><span>Passalibre</span></div>
+        <div className="search">
+          <span aria-hidden="true">⌕</span>
+          <input ref={search} type="search" aria-label="Search library" placeholder="Search titles or authors"
+            value={query} maxLength={256} onChange={event => setQuery(event.target.value)} disabled={!workspace} />
+        </div>
+        <button className="primary" disabled={busy || !workspace} onClick={importBooks}>
+          {busy ? 'Importing…' : '+ Import EPUBs'}
+        </button>
+      </header>
+      <div className="workarea">
+        {sidebar && (
+          <>
+            <aside className="sidebar" aria-label="Library navigation">
+              <div className="section-name">Library</div>
+              <button className="home-nav" aria-current="page" onClick={() => { setQuery(''); setSelected(undefined) }}>
+                <span aria-hidden="true">▥</span> All Books <small>{total}</small>
+              </button>
+              <div className="sidebar-bottom">
+                <label className="section-name" htmlFor="theme">Appearance</label>
+                <select id="theme" value={theme.id} onChange={event => void selectTheme(event.target.value)} disabled={!workspace}>
+                  {(workspace?.themes ?? [defaultTheme]).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+                </select>
+                {workspace?.commands.map(command => <button className="text-button" key={command.id} onClick={() => runCommand(command)}>{command.label}</button>)}
+                <button className="text-button" disabled={!workspace} onClick={() => {
+                  void api.openExtensionsFolder().catch(() => setNotice({ tone: 'error', text: 'Could not open the extensions folder.' }))
+                }}>Open extensions folder</button>
+                {Boolean(workspace?.extensionErrors.length) && <details className="extension-errors">
+                  <summary>{workspace!.extensionErrors.length} extension errors</summary>
+                  <ul>{workspace!.extensionErrors.map(error => <li key={error}>{error}</li>)}</ul>
+                </details>}
+              </div>
+            </aside>
+            <Divider label="Resize library sidebar" size={leftWidth} min={160} max={280} change={setLeftWidth} direction={1} />
+          </>
+        )}
+        <main className="workspace" aria-label="All Books">
+          <div className="workspace-heading">
+            <div>
+              <h1>All Books</h1>
+              <p>{query ? `${books.length} of ${total} ${words}` : `${total} ${words}`}</p>
+            </div>
+            <div className="view-buttons">
+              <button className="outline" aria-pressed={sidebar} onClick={() => setSidebar(value => !value)}>Sidebar</button>
+              <button className="outline" aria-pressed={inspector} onClick={() => setInspector(value => !value)}>Details</button>
+            </div>
+          </div>
+          {workspace && books.length ? (
+            <ul className="book-grid">
+              {books.map(item => <li key={item.id}>
+                <button className={`book-tile${selected === item.id ? ' selected' : ''}`}
+                  aria-pressed={selected === item.id} onClick={() => { setSelected(item.id); setInspector(true) }}
+                  onDoubleClick={() => void openBook(item.id)}>
+                  <Cover book={item} />
+                  <strong>{item.title}</strong>
+                  <span>{item.authors.join(', ') || 'Unknown author'}</span>
+                </button>
+              </li>)}
+            </ul>
+          ) : (
+            <div className="empty">
+              {workspace ? <><img src={icon} alt="" /><h2>{query ? 'No matching books' : 'Your library is empty'}</h2>
+                <button className="outline" disabled={busy} onClick={query ? () => setQuery('') : importBooks}>
+                  {query ? 'Clear search' : 'Import your first EPUB'}
+                </button></> : <p>{notice ? 'Library unavailable' : 'Opening library…'}</p>}
+            </div>
+          )}
+        </main>
+        {inspector && (
+          <div className="inspector-wrap">
+            <Divider label="Resize book details" size={rightWidth} min={200} max={340} change={setRightWidth} direction={-1} />
+            <aside className="inspector" aria-label="Book details">
+              {book ? <>
+                <Cover key={book.id} book={book} compact />
+                <h2>{book.title}</h2>
+                <p>{book.authors.join(', ') || 'Unknown author'}</p>
+                <dl><div><dt>Format</dt><dd>EPUB</dd></div>
+                  <div><dt>Imported</dt><dd>{new Date(book.importedAt).toLocaleDateString()}</dd></div></dl>
+                <button className="primary" onClick={() => void openBook(book.id)}>Open in reader</button>
+              </> : <p className="inspector-empty">Select a book to see its details.</p>}
+            </aside>
+          </div>
+        )}
+      </div>
+      <footer className="status" aria-live="polite" data-tone={notice?.tone}>
+        {notice?.text ?? (busy ? 'Importing EPUBs…' : workspace ? 'Local library' : 'Opening library…')}
+      </footer>
+    </div>
+  )
+}
+
+const root = document.getElementById('root')!
+if (window.passalibre) {
+  createRoot(root).render(<App api={window.passalibre} />)
+} else {
+  root.querySelector('[role=status]')!.textContent = 'Passalibre could not connect to the local library. Restart the app and check application.log if the problem persists.'
+}
