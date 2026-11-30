@@ -1,0 +1,54 @@
+name: Desktop CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            package-script: package:dir
+          - os: macos-latest
+            package-script: package:mac
+          - os: windows-latest
+            package-script: package:win
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Install locked dependencies
+        run: corepack pnpm install --frozen-lockfile
+      - name: Check TypeScript
+        run: corepack pnpm typecheck
+      - name: Build and test
+        run: corepack pnpm test
+      - name: Smoke-test Electron on Linux
+        if: runner.os == 'Linux'
+        run: |
+          if ! command -v xvfb-run >/dev/null || ! command -v xauth >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y xvfb xauth
+          fi
+          xvfb-run -a corepack pnpm test:desktop
+      - name: Smoke-test Electron on macOS or Windows
+        if: runner.os != 'Linux'
+        run: corepack pnpm test:desktop
+      - name: Package the desktop app
+        run: corepack pnpm run ${{ matrix.package-script }}
