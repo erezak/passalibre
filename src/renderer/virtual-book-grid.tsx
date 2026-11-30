@@ -25,6 +25,7 @@ export function VirtualBookGrid({ firstPage, container, restoreScroll, onRestore
   const focusIndex = useRef<number | undefined>(undefined)
   const [viewport, setViewport] = useState<Viewport>()
   const [pages, setPages] = useState(new Map<number, BookPage>())
+  const [focused, setFocused] = useState<{ index: number; book: Book }>()
   const [failed, setFailed] = useState(false)
   const [retry, setRetry] = useState(0)
 
@@ -140,15 +141,24 @@ export function VirtualBookGrid({ firstPage, container, restoreScroll, onRestore
     measure()
   }
 
+  const indices = Array.from({ length: lastIndex - firstIndex }, (_, position) => firstIndex + position)
+  // Keep keyboard focus alive when pointer scrolling moves the active card off-screen.
+  if (focused && focused.index < firstIndex) indices.unshift(focused.index)
+  else if (focused && focused.index >= lastIndex) indices.push(focused.index)
+
   return <>
     {failed && <button className="outline grid-retry" onClick={() => setRetry(value => value + 1)}>Retry loading books</button>}
-    <ul className="book-grid" aria-label="Books" role="list" ref={grid} style={{ height: rows * rowHeight }}>
-      {Array.from({ length: lastIndex - firstIndex }, (_, position) => {
-        const index = firstIndex + position
+    <ul className="book-grid" aria-label="Books" role="list" ref={grid} style={{ height: rows * rowHeight }}
+      onBlur={event => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setFocused(undefined)
+      }}>
+      {indices.map(index => {
         const offset = Math.floor(index / bookPageSize) * bookPageSize
-        const book = (offset === 0 ? firstPage : pages.get(offset))?.books[index - offset]
+        const book = (offset === 0 ? firstPage : pages.get(offset))?.books[index - offset] ??
+          (focused?.index === index ? focused.book : undefined)
         return <li key={book?.id ?? `placeholder-${index}`} data-index={index} aria-posinset={index + 1}
           aria-setsize={firstPage.total} aria-hidden={!book}
+          onFocus={() => { if (book) setFocused({ index, book }) }}
           onKeyDown={event => moveFocus(event, index)}
           style={{
             width: cardWidth, top: Math.floor(index / columns) * rowHeight,

@@ -78,7 +78,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, .divider:focus-
 .grid-retry { margin-top: 12px; }
 .book-tile { width: 100%; display: grid; gap: 3px; padding: 7px; text-align: left; border: 1px solid transparent; background: transparent; color: var(--ink); border-radius: 8px; }
 .book-tile:hover, .book-tile.selected { background: var(--selection); }
-.book-tile.selected { border-color: var(--accent); }
+.app .book-tile.selected { border-color: var(--accent); }
 .book-tile > strong, .book-tile > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .book-tile > span { color: var(--muted); font-size: 12px; }
 .cover { position: relative; display: grid; place-items: center; aspect-ratio: 2 / 3; width: 100%; overflow: hidden; border-radius: 3px 7px 7px 3px; background: #234b3c; color: #fbefd0; box-shadow: 0 3px 8px #10191026; }

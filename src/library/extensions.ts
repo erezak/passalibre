@@ -2,13 +2,14 @@ import { readdir, readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { themeColorNames, type ExtensionCommand, type Theme, type ThemeColors } from '../shared/contracts.js'
 import { inspectEpub } from './epub.js'
+import { loadThemeStyles, type ThemeResources } from './theme-styles.js'
 
 const identifier = /^[a-z0-9]+(?:[.-][a-z0-9]+)*$/
 const hexColor = /^#[0-9a-f]{6}$/i
 const colorNames = new Set<string>(themeColorNames)
 
 type Contribution = { id: string; name: string } & (
-  | ({ kind: 'theme' } & Theme)
+  | ({ kind: 'theme'; resources?: ThemeResources } & Theme)
   | { kind: 'command'; action: ExtensionCommand['action'] }
   | { kind: 'format'; extension: string; inspect: typeof inspectEpub }
 )
@@ -43,12 +44,13 @@ function colors(value: unknown): ThemeColors | undefined {
   return Object.fromEntries(entries)
 }
 
-function contribution(data: Record<string, unknown>, id: string, name: string): Contribution {
+async function contribution(folder: string, extensionId: string, data: Record<string, unknown>, id: string, name: string): Promise<Contribution> {
   const { kind, appearance, accent, action } = data
   if (kind === 'theme' && (appearance === 'light' || appearance === 'dark') &&
       typeof accent === 'string' && hexColor.test(accent)) {
     const palette = colors(data.colors)
-    return { id, name, kind, appearance, accent, ...(palette ? { colors: palette } : {}) }
+    const resources = await loadThemeStyles(folder, extensionId, id, data.stylesheet, data.assets)
+    return { id, name, kind, appearance, accent, ...(palette ? { colors: palette } : {}), resources }
   }
   if (kind === 'command' && (action === 'focus-search' || action === 'clear-search')) {
     return { id, name, kind, action }
@@ -56,22 +58,23 @@ function contribution(data: Record<string, unknown>, id: string, name: string): 
   throw new Error('Unsupported or invalid extension contribution.')
 }
 
-function parseManifest(value: unknown) {
+async function parseManifest(folder: string, value: unknown) {
   const data = record(value)
   if (data.apiVersion !== 1) throw new Error('Unsupported extension API version.')
   const { id, name } = identity(data)
-  if (data.contributions === undefined) return { id, items: [contribution(data, id, name)] }
+  if (data.contributions === undefined) return { id, items: [await contribution(folder, id, data, id, name)] }
   if (data.kind !== undefined || !Array.isArray(data.contributions) || !data.contributions.length ||
       data.contributions.length > 20) {
     throw new Error('Expected one to twenty contributions.')
   }
-  const items = data.contributions.map(value => {
+  const items: Contribution[] = []
+  for (const value of data.contributions) {
     const entry = record(value)
     const child = identity(entry)
     const qualified = `${id}.${child.id}`
     if (qualified.length > 80) throw new Error('Qualified contribution ID exceeds 80 characters.')
-    return contribution(entry, qualified, child.name)
-  })
+    items.push(await contribution(folder, id, entry, qualified, child.name))
+  }
   return { id, items }
 }
 
@@ -85,7 +88,7 @@ export async function loadExtensions(folder: string) {
     const file = join(folder, entry.name)
     try {
       if ((await stat(file)).size > 16_384) throw new Error('Manifest exceeds 16 KiB.')
-      const manifest = parseManifest(JSON.parse(await readFile(file, 'utf8')))
+      const manifest = await parseManifest(folder, JSON.parse(await readFile(file, 'utf8')))
       const contributionIds = manifest.items.map(item => item.id)
       const claims = new Set([manifest.id, ...contributionIds])
       if (new Set(contributionIds).size !== contributionIds.length || [...claims].some(id => ids.has(id))) {
@@ -101,15 +104,17 @@ export async function loadExtensions(folder: string) {
   const themes: Theme[] = []
   const commands: ExtensionCommand[] = []
   const formats = new Map<string, typeof inspectEpub>()
+  const themeResources = new Map<string, ThemeResources>()
   for (const item of registered) {
     if (item.kind === 'theme') {
-      const { kind, ...theme } = item
-      themes.push(theme)
+      const { kind, resources, ...theme } = item
+      themes.push(resources ? { ...theme, hasStylesheet: true } : theme)
+      if (resources) themeResources.set(item.id, resources)
     } else if (item.kind === 'command') {
       commands.push({ id: item.id, label: item.name, action: item.action })
     } else {
       formats.set(item.extension, item.inspect)
     }
   }
-  return { themes, commands, formats, errors }
+  return { themes, commands, formats, themeResources, errors }
 }

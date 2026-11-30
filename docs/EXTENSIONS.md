@@ -26,10 +26,36 @@ Set `appearance` to `light` or `dark` to pick a base palette, and set `accent` t
 | `selection` | Selected rows and tiles |
 | `error` | Error text |
 
-Each override is a six-digit RGB hex color. The renderer maps these roles to the corresponding public CSS custom properties, such as `--bg` and `--button-text`. Check readability, focus visibility and error contrast in both the library and the inspector. The extension contract accepts colors as data. Stylesheets and theme assets are tracked separately in the [roadmap](ROADMAP.md).
+Each override is a six-digit RGB hex color. The renderer maps these roles to the corresponding public CSS custom properties, such as `--bg` and `--button-text`. Check readability, focus visibility and error contrast in both the library and the inspector. The extension contract accepts colors as data. For component rules and bundled images, see Local stylesheets and images below.
 
 ## Commands
 
 The `action` field accepts `focus-search` or `clear-search`. These commands act on the active library tab.
 
 Try [Lamp-lit Library](../examples/plugins/lamp-lit-library.json) for a palette and command in one manifest, or [Copper & Paper](../examples/plugins/copper-theme.json) and [Clear library search](../examples/plugins/clear-search.json) for the original format. To remove a plugin, take its manifest out of the folder and restart.
+
+### Local stylesheets and images
+
+A theme can set `stylesheet` to a local CSS basename and `assets` to a list of local image basenames. Place those files in the direct subdirectory named after the root manifest ID, as in the Lamp-lit Library example.
+
+```text
+extensions/
+  lamp-lit-library.json
+  examples.lamp-lit/
+    lamp-lit.css
+    paper.png
+```
+
+Each rule uses a single component hook from this list.
+
+| Hook | Represents |
+| --- | --- |
+| `.workspace` | Main library surface |
+| `.sidebar` | Left navigation panel |
+| `.inspector` | Book details panel |
+| `.book-tile`, `.book-tile:hover` | A book card and its hover state |
+| `.cover-placeholder` | The fallback cover |
+
+Style files accept decorative declarations for colors, small borders and radii, and image backgrounds. Layout stays under app control. Backgrounds accept a single quoted local filename such as `background-image: url("paper.png");`. Add that name to the manifest's `assets` list. Position accepts `center`, `top`, `right`, `bottom`, or `left`. Repeat accepts `repeat`, `repeat-x`, `repeat-y`, or `no-repeat`. Size accepts `auto`, `contain`, or `cover`.
+
+Use lowercase basenames up to 48 characters before their suffix, with letters, numbers, underscores or hyphens. Stylesheets are UTF-8 up to 32 KiB. A theme may declare up to eight PNG, JPEG or WebP images, each up to 512 KiB and 2048 pixels per side. Symlinks, external URLs, nested rules, imports, and custom properties are rejected. Passalibre compiles the sheet for the selected theme and serves declared files through its offline theme protocol.

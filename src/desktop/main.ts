@@ -5,9 +5,11 @@ import { CoverCache } from './cover-cache.js'
 import { LibraryClient } from './library-client.js'
 import { bookIdPattern, parseBookPageRequest } from '../shared/contracts.js'
 import { rendererScheme, rendererUrl, serveRenderer } from './renderer-protocol.js'
+import { serveTheme, themeScheme } from './theme-protocol.js'
 
 protocol.registerSchemesAsPrivileged([
   { scheme: rendererScheme, privileges: { standard: true, secure: true, corsEnabled: true, supportFetchAPI: true } },
+  { scheme: themeScheme, privileges: { standard: true, secure: true } },
   { scheme: 'passalibre-cover', privileges: { standard: true, secure: true } },
 ])
 
@@ -108,6 +110,7 @@ function registerHandlers(client: LibraryClient) {
     const error = await shell.openPath(join(libraryFolder, 'extensions'))
     if (error) throw new Error('Could not open the extensions folder.')
   })
+  protocol.handle(themeScheme, serveTheme((id, asset) => client.call('themeResource', id, asset)))
   protocol.handle('passalibre-cover', async request => {
     const url = new URL(request.url)
     const id = url.pathname.slice(1)

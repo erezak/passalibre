@@ -33,6 +33,7 @@ export interface Theme {
   appearance: 'light' | 'dark'
   accent: string
   colors?: ThemeColors
+  hasStylesheet?: true
 }
 
 export interface ExtensionCommand {

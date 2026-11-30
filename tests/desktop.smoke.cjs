@@ -1,6 +1,6 @@
 const { test } = require('node:test')
 const { deepEqual, equal, ok } = require('node:assert/strict')
-const { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } = require('node:fs/promises')
+const { copyFile, cp, mkdir, mkdtemp, readFile, rm, writeFile } = require('node:fs/promises')
 const { join, resolve } = require('node:path')
 const { tmpdir } = require('node:os')
 const { DatabaseSync } = require('node:sqlite')
@@ -26,6 +26,7 @@ test('desktop imports, displays, searches, switches theme and retrieves the same
   await mkdir(extensions, { recursive: true })
   await copyFile(join(root, 'examples/plugins/clear-search.json'), join(extensions, 'clear-search.json'))
   await copyFile(join(root, 'examples/plugins/lamp-lit-library.json'), join(extensions, 'lamp-lit-library.json'))
+  await cp(join(root, 'examples/plugins/examples.lamp-lit'), join(extensions, 'examples.lamp-lit'), { recursive: true })
   await writeFile(join(extensions, 'broken.json'), '{')
   const first = join(folder, 'first.epub')
   const second = join(folder, 'second.epub')
@@ -58,7 +59,16 @@ test('desktop imports, displays, searches, switches theme and retrieves the same
       const workspace = document.querySelector('.app')
       return workspace && getComputedStyle(workspace).getPropertyValue('--bg').trim() === '#211c19'
     })
+    const imageUrl = 'passalibre-theme://theme/examples.lamp-lit.theme/assets/paper.png'
+    await page.waitForFunction(url => getComputedStyle(document.querySelector('.sidebar')).backgroundImage.includes(url), imageUrl)
+    equal(await page.evaluate(async url => {
+      const image = new Image()
+      image.src = url
+      await image.decode()
+      return image.naturalWidth
+    }, imageUrl), 8)
     await page.getByLabel('Appearance').selectOption('passalibre.dark')
+    await page.waitForFunction(() => getComputedStyle(document.querySelector('.sidebar')).backgroundImage === 'none')
     await page.locator('[data-theme=dark]').waitFor()
     await page.getByRole('button', { name: 'New tab' }).click()
     await page.getByRole('tab', { name: 'Library 1', selected: true }).waitFor()
@@ -116,7 +126,11 @@ test('native cover grid reaches a distant page and leaves the inspector selectio
     await first.click()
     await page.getByRole('complementary', { name: 'Book details' }).getByRole('heading', { name: 'Volume 0001' }).waitFor()
     ok(await page.locator('.book-grid li').count() < 100)
-    await first.press('End')
+    await page.locator('main.workspace').evaluate(panel => { panel.scrollTop = panel.scrollHeight / 2 })
+    await page.waitForFunction(() => [...document.querySelectorAll('.book-grid li[data-index]')]
+      .some(item => Number(item.dataset.index) >= 400 && item.querySelector('button')))
+    equal(await first.evaluate(element => element === document.activeElement), true)
+    await page.keyboard.press('End')
     const last = page.getByRole('button', { name: /Volume 1000 Ada Grove/ })
     await last.waitFor()
     equal(await last.evaluate(element => element === document.activeElement), true)

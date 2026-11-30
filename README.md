@@ -27,7 +27,7 @@ The library folder lives inside Electron's per-user application data directory. 
 
 ## Install an example extension
 
-Choose **Open extensions folder** in the sidebar, copy a JSON manifest from [examples/plugins](examples/plugins), and restart Passalibre. Copper & Paper appears in Appearance. Clear library search appears as a sidebar command. Remove the manifest and restart to deactivate it.
+Choose **Open extensions folder** in the sidebar, copy a JSON manifest from [examples/plugins](examples/plugins), and restart Passalibre. For the Lamp-lit Library theme, copy both its manifest and sibling asset folder. Copper & Paper appears in Appearance. Clear library search appears as a sidebar command. Remove the manifest and restart to deactivate it.
 
 ## Build and verify
 

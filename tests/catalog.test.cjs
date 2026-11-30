@@ -1,6 +1,6 @@
 const { test } = require('node:test')
 const { deepEqual, equal, match, rejects, ok, throws } = require('node:assert/strict')
-const { copyFile, mkdtemp, mkdir, readdir, readFile, rename, rm, writeFile } = require('node:fs/promises')
+const { copyFile, cp, mkdtemp, mkdir, readdir, readFile, rename, rm, writeFile } = require('node:fs/promises')
 const { join } = require('node:path')
 const { tmpdir } = require('node:os')
 const { DatabaseSync } = require('node:sqlite')
@@ -184,9 +184,10 @@ test('registers declarative multi-contribution plugins and rejects an invalid pa
   }
   await Promise.all([
     copyFile(examplePath, join(extensions, 'lamp.json')),
+    cp(join(__dirname, '../examples/plugins/examples.lamp-lit'), join(extensions, 'examples.lamp-lit'), { recursive: true }),
     writeFile(join(extensions, 'duplicate.json'), JSON.stringify({
       ...example, id: 'examples.duplicate',
-      contributions: [example.contributions[0], example.contributions[0]],
+      contributions: [example.contributions[1], example.contributions[1]],
     })),
     writeFile(join(extensions, 'invalid.json'), JSON.stringify(invalid)),
   ])
@@ -195,6 +196,17 @@ test('registers declarative multi-contribution plugins and rejects an invalid pa
     const state = catalog.workspace()
     const theme = state.themes.find(theme => theme.id === 'examples.lamp-lit.theme')
     equal(theme.colors.bg, '#211c19')
+    equal(theme.hasStylesheet, true)
+    const style = await catalog.themeResource(theme.id)
+    equal(style.mime, 'text/css; charset=utf-8')
+    const rules = Buffer.from(style.bytes).toString()
+    match(rules, /\[data-theme-id="examples\.lamp-lit\.theme"\] \.sidebar/)
+    ok(rules.includes('passalibre-theme://theme/examples.lamp-lit.theme/assets/paper.png'))
+    const paper = await catalog.themeResource(theme.id, 'paper.png')
+    equal(paper.mime, 'image/png')
+    deepEqual(Buffer.from(paper.bytes), await readFile(join(extensions, 'examples.lamp-lit/paper.png')))
+    equal(await catalog.themeResource(theme.id, '../paper.png'), null)
+    equal(await catalog.themeResource('passalibre.light'), null)
     deepEqual(state.commands.map(command => command.id), ['examples.lamp-lit.search'])
     equal(state.extensionErrors.length, 2)
     match(state.extensionErrors[0], /Duplicate extension ID/)
@@ -226,6 +238,43 @@ test('imports a complete public-domain EPUB, searches its author and preserves i
     equal(book.hasCover, false)
     deepEqual(catalog.bookPage('gilman', 0), { books: [book], total: 1 })
     deepEqual(await readFile(await catalog.original(book.id)), await readFile(source))
+  } finally {
+    catalog.close()
+  }
+})
+
+
+test('theme stylesheets reject forbidden rules, files and undeclared images', async t => {
+  const { library } = await workspace(t)
+  const initial = await Catalog.open(library)
+  initial.close()
+  const extensions = join(library, 'extensions')
+  const tex = [
+    ['remote', '.workspace { background-image: url("https://example.invalid/image.png"); }'],
+    ['unknown', '.workspace { background-image: url("not-declared.png"); }'],
+    ['global', '.workspace, body { background-color: black; }'],
+    ['layout', '.workspace { position: fixed; }'],
+    ['at-rule', '@import "extra.css";'],
+    ['comment', '/* unterminated'],
+  ]
+  for (const [name, css] of tex) {
+    const id = `examples.${name}`
+    await mkdir(join(extensions, id))
+    await writeFile(join(extensions, id, 'test.css'), css)
+    await writeFile(join(extensions, `${name}.json`), JSON.stringify({
+      id, name, apiVersion: 1, kind: 'theme', appearance: 'light', accent: '#123456', stylesheet: 'test.css',
+    }))
+  }
+  await writeFile(join(extensions, 'escape.json'), JSON.stringify({
+    id: 'examples.escape', name: 'Escape', apiVersion: 1, kind: 'theme',
+    appearance: 'light', accent: '#123456', stylesheet: '../test.css',
+  }))
+
+  const catalog = await Catalog.open(library)
+  try {
+    const state = catalog.workspace()
+    equal(state.extensionErrors.length, tex.length + 1)
+    deepEqual(state.themes.map(theme => theme.id), ['passalibre.light', 'passalibre.dark'])
   } finally {
     catalog.close()
   }

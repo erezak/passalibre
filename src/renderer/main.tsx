@@ -225,7 +225,8 @@ function App({ api }: { api: DesktopApi }) {
     ...themeStyle, '--sidebar-width': `${leftWidth}px`, '--inspector-width': `${rightWidth}px`, '--accent': theme.accent,
   } as CSSProperties
   return (
-    <div className="app" data-theme={theme.appearance} style={workspaceStyle}>
+    <div className="app" data-theme={theme.appearance} data-theme-id={theme.id} style={workspaceStyle}>
+      {theme.hasStylesheet && <link rel="stylesheet" href={`passalibre-theme://theme/${theme.id}/style.css`} />}
       <header className="toolbar">
         <div className="brand"><img src={icon} alt="" /><span>Passalibre</span></div>
         <div className="search">

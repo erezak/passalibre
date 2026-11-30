@@ -1,0 +1,12 @@
+.sidebar {
+  background-image: url("paper.png");
+  background-repeat: repeat;
+}
+
+.book-tile:hover {
+  border-color: #aa825b;
+}
+
+.cover-placeholder {
+  background-color: #3c2b22;
+}

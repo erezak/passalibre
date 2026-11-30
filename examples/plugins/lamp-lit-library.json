@@ -20,8 +20,17 @@
         "button-text": "#2b221e",
         "selection": "#47342a",
         "error": "#ffb2ac"
-      }
+      },
+      "stylesheet": "lamp-lit.css",
+      "assets": [
+        "paper.png"
+      ]
     },
-    { "id": "search", "name": "Focus library search", "kind": "command", "action": "focus-search" }
+    {
+      "id": "search",
+      "name": "Focus library search",
+      "kind": "command",
+      "action": "focus-search"
+    }
   ]
 }

@@ -251,6 +251,13 @@ test('large workspace grids request bounded pages and keep selection across virt
     tile.click()
     await until(() => equal(document.querySelector('.inspector h2')?.textContent, 'Volume 1'))
 
+    tile.focus()
+    const panel = document.querySelector('main')
+    panel.scrollTop = 25000
+    panel.dispatchEvent(new window.Event('scroll'))
+    await until(() => ok([...document.querySelectorAll('.book-grid li')]
+      .some(item => Number(item.dataset.index) > 300 && item.querySelector('button'))))
+    equal(document.activeElement, tile)
     tile.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'End', bubbles: true }))
     await until(() => equal(document.activeElement.closest('li')?.dataset.index, '999'))
     ok(requested.includes(900))
@@ -316,4 +323,32 @@ test('applies and clears declarative theme colors without resetting the grid', a
   } finally {
     window.close()
   }
+})
+
+test('theme protocol serves only known stylesheet and image routes', async () => {
+  const { serveTheme } = require('../dist/desktop/desktop/theme-protocol.js')
+  const requests = []
+  const handler = serveTheme(async (id, asset) => {
+    requests.push([id, asset])
+    if (id !== 'examples.lamp-lit.theme') return null
+    return { bytes: new Uint8Array([65]), mime: asset ? 'image/png' : 'text/css; charset=utf-8' }
+  })
+  const origin = 'passalibre-theme://theme'
+  const css = await handler(new Request(`${origin}/examples.lamp-lit.theme/style.css`))
+  equal(css.headers.get('Content-Type'), 'text/css; charset=utf-8')
+  equal(css.headers.get('X-Content-Type-Options'), 'nosniff')
+  equal(css.headers.get('Cache-Control'), 'no-store')
+  const image = await handler(new Request(`${origin}/examples.lamp-lit.theme/assets/paper.png`))
+  equal(image.headers.get('Content-Type'), 'image/png')
+  for (const url of [
+    `${origin}/examples.lamp-lit.theme/assets/%2fsecret.png`,
+    `${origin}/examples.lamp-lit.theme/assets/photo.svg`,
+    `${origin}/examples.lamp-lit.theme/style.css?path=other`,
+    'passalibre-theme://other/examples.lamp-lit.theme/style.css',
+  ]) equal((await handler(new Request(url))).status, 404)
+  equal((await handler(new Request(`${origin}/examples.lamp-lit.theme/style.css`, { method: 'POST' }))).status, 404)
+  deepEqual(requests, [
+    ['examples.lamp-lit.theme', undefined],
+    ['examples.lamp-lit.theme', 'paper.png'],
+  ])
 })

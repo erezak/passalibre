@@ -6,6 +6,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { bookIdPattern, bookPageSize, parseBookPageRequest, type Book, type BookPage, type ImportResult, type Workspace } from '../shared/contracts.js'
 import type { Cover } from './epub.js'
 import { loadExtensions } from './extensions.js'
+import { readThemeImage } from './theme-styles.js'
 
 const maxBookBytes = 512 * 1024 * 1024
 const defaultTheme = 'passalibre.light'
@@ -139,6 +140,16 @@ export class Catalog {
   setTheme(id: string) {
     if (!this.extensions.themes.some(theme => theme.id === id)) throw new Error('Unknown theme.')
     this.database.prepare("INSERT OR REPLACE INTO settings VALUES ('theme', ?)").run(id)
+  }
+
+  async themeResource(id: string, asset?: string): Promise<{ bytes: Uint8Array; mime: string } | null> {
+    const resources = this.extensions.themeResources.get(id)
+    if (!resources) return null
+    if (asset === undefined) {
+      return { bytes: new TextEncoder().encode(resources.css), mime: 'text/css; charset=utf-8' }
+    }
+    if (!resources.assets.has(asset)) return null
+    return readThemeImage(resources.directory, asset)
   }
 
   cover(id: string): Cover | undefined {
