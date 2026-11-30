@@ -1,0 +1,50 @@
+name: Desktop Performance
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/performance.yml
+      - benchmarks/desktop.cjs
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  packaged-linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Install locked dependencies
+        run: corepack pnpm install --frozen-lockfile
+      - name: Package Electron
+        run: corepack pnpm package:dir
+      - name: Prepare virtual display
+        run: |
+          if ! command -v xvfb-run >/dev/null || ! command -v xauth >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y xvfb xauth
+          fi
+      - name: Measure four catalog sizes
+        env:
+          PASSALIBRE_TEST_EXECUTABLE: ./release/linux-unpacked/passalibre
+        run: |
+          set -o pipefail
+          xvfb-run -a node benchmarks/desktop.cjs --sizes 500,5000,50000,100000 --samples 3 --json | tee desktop-results.json
+          {
+            echo '## Passalibre packaged Linux'
+            echo
+            echo '```json'
+            cat desktop-results.json
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

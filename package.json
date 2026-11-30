@@ -20,7 +20,8 @@
     "package": "corepack pnpm build && electron-builder --publish never",
     "package:mac": "corepack pnpm build && electron-builder --mac --publish never",
     "package:win": "corepack pnpm build && electron-builder --win --publish never",
-    "benchmark": "corepack pnpm build && node benchmarks/catalog.cjs"
+    "benchmark": "corepack pnpm build && node benchmarks/catalog.cjs",
+    "benchmark:desktop": "node benchmarks/desktop.cjs"
   },
   "build": {
     "appId": "com.booklanelabs.passalibre",

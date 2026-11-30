@@ -52,3 +52,22 @@ jobs:
         run: corepack pnpm test:desktop
       - name: Package the desktop app
         run: corepack pnpm run ${{ matrix.package-script }}
+      - name: Smoke-test the packaged Linux app
+        if: runner.os == 'Linux'
+        env:
+          PASSALIBRE_TEST_EXECUTABLE: ./release/linux-unpacked/passalibre
+        run: xvfb-run -a corepack pnpm test:desktop
+      - name: Smoke-test the packaged macOS app
+        if: runner.os == 'macOS'
+        run: |
+          PASSALIBRE_TEST_EXECUTABLE="$(find release -type f -path '*/Passalibre.app/Contents/MacOS/Passalibre' -print -quit)"
+          test -n "$PASSALIBRE_TEST_EXECUTABLE"
+          export PASSALIBRE_TEST_EXECUTABLE
+          corepack pnpm test:desktop
+      - name: Smoke-test the packaged Windows app
+        if: runner.os == 'Windows'
+        run: |
+          $app = Get-ChildItem release -Recurse -File -Filter 'Passalibre.exe' | Select-Object -First 1
+          if (-not $app) { throw 'Expected a packaged Passalibre executable.' }
+          $env:PASSALIBRE_TEST_EXECUTABLE = $app.FullName
+          corepack pnpm test:desktop

@@ -47,7 +47,7 @@ Use a desktop with an SSD and at least 8 GB of RAM for release validation. The c
 | Theme switch under 200 ms | Measure from theme selection to painted UI in Electron |
 | Import causes no noticeable UI blocking | Interact with a populated workspace during a representative import from the SSD |
 
-End-to-end measurements remain open. Release comparisons should record hardware, OS, packaging mode, fixture characteristics, and commit alongside the measurements.
+The native harness below defines repeatable end-to-end measurements. Release comparisons should record hardware, OS, packaging mode, fixture characteristics, and commit alongside the measurements.
 
 ## Slice 2 full-list baseline
 
@@ -73,4 +73,28 @@ One run on the Linux x64 development executor with Node v24.22.3. Values are p95
 | 50,000 | 186.38 | 3.08 | 3.94 | 25.85 | 24.98 | 12.46 |
 | 100,000 | 238.64 | 4.76 | 6.05 | 37.04 | 36.26 | 18.63 |
 
-Full-list and paged results are from the same run. The renderer only requests visible and adjacent pages, so these durations measure individual catalog round trips. Native paint, IPC transfer, and scroll frame timing remain separate release checks.
+Full-list and paged results are from the same run. The renderer only requests visible and adjacent pages, so these durations measure individual catalog round trips. The native harness covers IPC, the rendered result, and scroll frame timing.
+
+## Native desktop harness
+
+Build the app and run the harness in a graphical session. The default library contains 50,000 books. It measures five warm-profile launches and interactive samples, 120 scroll frame intervals, and a ten-file import batch.
+
+```sh
+corepack pnpm build
+node benchmarks/desktop.cjs
+node benchmarks/desktop.cjs --sizes 500,5000,50000,100000 --samples 3 --json
+```
+
+On headless Linux, use `xvfb-run -a corepack pnpm benchmark:desktop` after the build. The Desktop Performance workflow packages Linux and measures all four catalog tiers. To measure a packaged app, pass its executable with `--executable` or set `PASSALIBRE_TEST_EXECUTABLE`. The harness uses a disposable profile for each library size and removes it at the end. Hosted runners provide repeatable regressions under that runner's constraints. Use the reference desktop and a native graphical session for release comparisons.
+
+| Measurement | What it covers |
+| --- | --- |
+| Warm launch | Playwright launch request through the first visible book card and two animation frames, after one unmeasured launch with the same profile |
+| Search | Filling the search field through the first visible match and two animation frames, including the input debounce, Playwright, IPC and rendering |
+| Tab switch | Clicking between All Books and a searched tab through its first visible card and two animation frames |
+| Theme switch | Selecting the light or dark theme through the changed appearance and two animation frames |
+| Scrolling | Animation frame intervals while moving the cover grid, reported with mean frame rate and the number of intervals over 20 ms |
+| Idle memory | A single snapshot of Electron-reported application process working sets after the first card and a short settling period |
+| Import | Time from clicking Import through successful completion and two animation frames, with animation frame intervals during the interaction |
+
+The harness seeds book metadata, empty managed-file placeholders and small synthetic covers. For import it selects copies of the real sample EPUB through a stubbed native file chooser and exercises the production import path. Frame intervals track animation callbacks. The display, compositor and graphics configuration can affect those measurements. Summed process working sets include shared pages in each process and exclude any process with unavailable Electron metrics. These figures are an estimate of resident memory. Cold operating-system caches and larger representative imports remain part of release validation.

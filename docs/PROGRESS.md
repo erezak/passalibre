@@ -59,3 +59,11 @@ Theme plugins can override a documented set of color roles. Values are parsed as
 Added a complete EPUB 3 edition of Charlotte Perkins Gilman's public-domain story with documented provenance. EPUBCheck 5.2.1 reported zero errors or warnings. The catalog test verifies metadata, author search, and byte-identical managed storage. All 14 local tests passed.
 
 The hosted Desktop CI run for the paged-catalog checkpoint passed native Electron smoke tests and packaging on Linux, macOS, and Windows.
+
+## Slice 6 · Scoped themes and native release checks
+
+Theme manifests can now ship validated decorative stylesheets and declared local raster assets. Rules apply to six stable component hooks within the active theme. The offline protocol serves the compiled sheet and declared files only. The Lamp-lit Library example includes a stylesheet and a small raster texture. Tests exercise valid resources, forbidden CSS, unknown assets, and native stylesheet application and removal.
+
+The virtual grid now retains a focused card while it is outside the mounted viewport. The regression scenario scrolls deep into the list, verifies focus retention, and jumps to the final book by keyboard.
+
+The packaged Linux benchmark covers four catalog sizes. Desktop CI also runs native smoke checks against the built executable on each platform. The [release-readiness report](RELEASE-READINESS.md) records evidence and manual release checks.
