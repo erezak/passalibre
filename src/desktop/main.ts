@@ -5,8 +5,9 @@ import { CoverCache } from './cover-cache.js'
 import { LibraryClient } from './library-client.js'
 import { createOpenLibraryLookup } from './open-library.js'
 import { saveBookCopy } from './save-book-copy.js'
+import { exportSelectedBooks } from './book-export.js'
 import { bookCopyFilename } from '../library/book-storage.js'
-import { bookIdPattern, isBookFormat, parseBookEditRequest, parseBookFormatSelection, parseBookMetadata, parseBookPageRequest, parseTrashIds, type ImportResult } from '../shared/contracts.js'
+import { bookIdPattern, isBookFormat, parseBookEditRequest, parseBookExportRequest, parseBookFormatSelection, parseBookMetadata, parseBookPageRequest, parseTrashIds, type ImportResult } from '../shared/contracts.js'
 import { parseMetadataLookupRequest } from '../shared/metadata-lookup.js'
 import { rendererScheme, rendererUrl, serveRenderer } from './renderer-protocol.js'
 import { serveTheme, themeScheme } from './theme-protocol.js'
@@ -219,6 +220,17 @@ function registerHandlers(client: LibraryClient) {
         throw error
       }
       return true
+    })
+  })
+  handle('export-books', (ids, options) => {
+    const request = parseBookExportRequest(ids, options)
+    return withFilePicker(async owner => {
+      const { canceled, filePaths: [folder] } = await dialog.showOpenDialog(owner, {
+        title: 'Choose a folder for exported books',
+        properties: ['openDirectory', 'createDirectory'],
+      })
+      if (canceled || !folder) return null
+      return exportSelectedBooks(client, request.ids, request.options, folder, libraryFolder)
     })
   })
   handle('open-extensions', async () => {

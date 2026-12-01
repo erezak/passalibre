@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { constants, type BigIntStats } from 'node:fs'
-import { copyFile, link, lstat, open, realpath, stat, unlink, type FileHandle } from 'node:fs/promises'
+import { copyFile, link, lstat, mkdir, open, realpath, stat, unlink, type FileHandle } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path'
 
 const insideLibrary = 'Choose a save location outside the Passalibre library.'
@@ -45,6 +45,35 @@ async function outsideLibrary(parent: string, library: string) {
   }
 }
 
+async function checkedExportDirectory(destination: string, libraryFolder: string) {
+  const path = await realpath(destination)
+  const identity = await stat(path, { bigint: true })
+  if (!identity.isDirectory()) throw new Error('Choose an existing folder for the book copy.')
+  await outsideLibrary(path, await realpath(libraryFolder))
+  return { path, identity }
+}
+
+export async function bookExportDestination(destination: string, libraryFolder: string): Promise<string> {
+  return (await checkedExportDirectory(destination, libraryFolder)).path
+}
+
+export async function createBookExportDirectory(destination: string, leaf: string, libraryFolder: string): Promise<string> {
+  if (!leaf || /[<>:"/\\|?*\u0000-\u001f]|[. ]$/u.test(leaf) || /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(leaf)) {
+    throw new Error('Choose a safe folder name for the book export.')
+  }
+  const parent = await checkedExportDirectory(destination, libraryFolder)
+  const target = join(parent.path, leaf)
+  await mkdir(target, { mode: 0o700 })
+  const freshParent = await checkedExportDirectory(destination, libraryFolder)
+  const created = await lstat(target, { bigint: true })
+  const current = await checkedExportDirectory(target, libraryFolder)
+  if (!sameFile(parent.identity, freshParent.identity) || freshParent.path !== parent.path ||
+      !created.isDirectory() || !sameFile(created, current.identity)) {
+    throw new Error('The destination folder changed while preparing the export. Choose a save location again.')
+  }
+  return current.path
+}
+
 async function copyBytes(source: FileHandle, destination: FileHandle, size: number) {
   const buffer = Buffer.allocUnsafe(256 * 1024)
   for (let remaining = size; remaining > 0;) {
@@ -60,57 +89,37 @@ async function copyBytes(source: FileHandle, destination: FileHandle, size: numb
   }
 }
 
-export async function saveBookCopy(source: string, destination: string, libraryFolder: string): Promise<void> {
+async function saveStagedFile(destination: string, libraryFolder: string, write: (output: FileHandle) => Promise<void>) {
   const name = basename(destination)
   if (!name || name === '.' || name === '..' || (process.platform === 'win32' && name.includes(':'))) {
     throw new Error('Choose a file name for the book copy.')
   }
 
-  const parent = await realpath(dirname(destination))
-  const library = await realpath(libraryFolder)
-  await outsideLibrary(parent, library)
-  const parentDirectory = await stat(parent, { bigint: true })
-  if (!parentDirectory.isDirectory()) throw new Error('Choose an existing folder for the book copy.')
-  const target = join(parent, name)
+  const parent = await checkedExportDirectory(dirname(destination), libraryFolder)
+  const target = join(parent.path, name)
   const existing = await lstat(target).catch((error: NodeJS.ErrnoException) => {
     if (error.code !== 'ENOENT') throw error
   })
   if (existing) throw new Error(existingFile)
 
-  const initial = await lstat(source, { bigint: true })
-  if (!initial.isFile()) throw new Error('The source book must be a regular file.')
-  const input = await open(source, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0))
-  const staged = join(parent, `.passalibre-copy-${randomUUID()}.tmp`)
+  const staged = join(parent.path, `.passalibre-copy-${randomUUID()}.tmp`)
   let stageIdentity: BigIntStats | undefined
   try {
     let written: BigIntStats
+    const output = await open(staged, 'wx', 0o600)
     try {
-      const opened = await input.stat({ bigint: true })
-      if (!opened.isFile() || !sameFile(initial, opened) || opened.size > BigInt(Number.MAX_SAFE_INTEGER)) {
-        throw new Error('The source book must be a regular file.')
-      }
-      const output = await open(staged, 'wx', 0o600)
-      try {
-        stageIdentity = await output.stat({ bigint: true })
-        await copyBytes(input, output, Number(opened.size))
-        const copied = await input.stat({ bigint: true })
-        if (copied.size !== opened.size || copied.mtimeNs !== opened.mtimeNs || copied.ctimeNs !== opened.ctimeNs) {
-          throw new Error('The source book file changed while it was being copied.')
-        }
-        await output.sync()
-        written = await output.stat({ bigint: true })
-      } finally {
-        await output.close()
-      }
+      stageIdentity = await output.stat({ bigint: true })
+      await write(output)
+      await output.sync()
+      written = await output.stat({ bigint: true })
     } finally {
-      await input.close()
+      await output.close()
     }
 
-    const currentParent = await realpath(dirname(destination))
-    if (!sameFile(parentDirectory, await stat(currentParent, { bigint: true })) || currentParent !== parent) {
+    const currentParent = await checkedExportDirectory(dirname(destination), libraryFolder)
+    if (!sameFile(parent.identity, currentParent.identity) || currentParent.path !== parent.path) {
       throw new Error('The destination folder changed while copying. Choose a save location again.')
     }
-    await outsideLibrary(currentParent, await realpath(libraryFolder))
     const completed = await lstat(staged, { bigint: true })
     if (!completed.isFile() || !sameFile(written, completed) || completed.size !== written.size ||
         completed.mtimeNs !== written.mtimeNs) {
@@ -123,4 +132,29 @@ export async function saveBookCopy(source: string, destination: string, libraryF
       if (remaining?.isFile() && sameFile(stageIdentity, remaining)) await unlink(staged).catch(() => {})
     }
   }
+}
+
+export async function saveBookCopy(source: string, destination: string, libraryFolder: string): Promise<void> {
+  await saveStagedFile(destination, libraryFolder, async output => {
+    const initial = await lstat(source, { bigint: true })
+    if (!initial.isFile()) throw new Error('The source book must be a regular file.')
+    const input = await open(source, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0))
+    try {
+      const opened = await input.stat({ bigint: true })
+      if (!opened.isFile() || !sameFile(initial, opened) || opened.size > BigInt(Number.MAX_SAFE_INTEGER)) {
+        throw new Error('The source book must be a regular file.')
+      }
+      await copyBytes(input, output, Number(opened.size))
+      const copied = await input.stat({ bigint: true })
+      if (copied.size !== opened.size || copied.mtimeNs !== opened.mtimeNs || copied.ctimeNs !== opened.ctimeNs) {
+        throw new Error('The source book file changed while it was being copied.')
+      }
+    } finally {
+      await input.close()
+    }
+  })
+}
+
+export async function saveBookSidecar(bytes: Uint8Array, destination: string, libraryFolder: string): Promise<void> {
+  await saveStagedFile(destination, libraryFolder, output => output.writeFile(bytes))
 }

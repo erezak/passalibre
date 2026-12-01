@@ -137,3 +137,7 @@ Use **Manage files** to move a single format or all formats to Trash and restore
 ## Slice 19 · Save a copy
 
 Use **Manage files** to save a byte-for-byte copy of an active EPUB or PDF (EXP-01, EXP-05, EXP-15). The native save dialog suggests a sanitized title-based name. The desktop process validates that the destination is outside the library and publishes without overwriting. The default publication uses an exclusive hard link from a synced stage. Filesystems without hard links use an exclusive copy. A process stop can leave a staging file, and an interruption during the fallback copy can leave an incomplete destination.
+
+## Slice 20 · Export selected books
+
+Choose **Export selected…** while selecting books. Save all active formats, a chosen format, or one preferred format with EPUB first. Choose a flat folder or one folder per book (EXP-02–07, EXP-15). The catalog ID disambiguates file names. Exports protect existing paths and report per-file or per-book issues while continuing with the rest of the selection.

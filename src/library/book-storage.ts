@@ -33,6 +33,10 @@ export function bookCopyFilename(title: string, format: BookFormat) {
   return `${storageLabel(title, 'Untitled')}.${format}`
 }
 
+export function bookExportStem(title: string, recordId: number) {
+  return `${storageLabel(title, 'Untitled')} [${recordId}]`
+}
+
 function isStorageLabel(value: string) {
   const normalized = value.normalize('NFC')
   return normalized !== '' && storageLabel(normalized, '') === normalized

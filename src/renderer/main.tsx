@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react'
 import { createRoot } from 'react-dom/client'
 import { bookPageSize, defaultBookSort, isBookSort, legacyLibraryMessage, maxTrashBatch, themeColorNames,
-  type Book, type BookDetails, type BookFormat, type BookMetadata, type BookPage, type BookSort, type DesktopApi, type ExtensionCommand, type ImportResult, type Theme, type Workspace } from '../shared/contracts'
+  type Book, type BookDetails, type BookExportOptions, type BookFormat, type BookMetadata, type BookPage, type BookSort, type DesktopApi, type ExtensionCommand, type ImportResult, type Theme, type Workspace } from '../shared/contracts'
 import icon from '../../resources/branding/icon.png'
 import './style.css'
 import { MetadataDetails, MetadataEditor } from './metadata-editor'
@@ -74,11 +74,36 @@ function FolderImport({ disabled, pick }: { disabled: boolean; pick: (recursive:
   </div>
 }
 
-function ImportFailures({ failures }: { failures: ImportResult['failures'] }) {
+function OperationFailures({ failures, operation }: { failures: ImportResult['failures']; operation: 'import' | 'export' }) {
   const [open, setOpen] = useState(false)
   return <details className="import-failures" onToggle={event => setOpen(event.currentTarget.open)}>
-    <summary>View import failures</summary>
+    <summary>View {operation} failures</summary>
     {open && <ul>{failures.map(({ name, reason }, index) => <li key={index}>{name} · {reason}</li>)}</ul>}
+  </details>
+}
+
+function ExportSelection({ disabled, start }: {
+  disabled: boolean; start: (options: BookExportOptions) => void
+}) {
+  return <details className="batch-export">
+    <summary>Export selected…</summary>
+    <form onSubmit={event => {
+      event.preventDefault()
+      const values = new FormData(event.currentTarget)
+      start({ format: values.get('format') as BookExportOptions['format'], layout: values.get('layout') as BookExportOptions['layout'] })
+    }}>
+      <label>Formats<select className="outline" name="format" disabled={disabled}>
+        <option value="all">All active formats</option>
+        <option value="preferred">Preferred format (EPUB first)</option>
+        <option value="epub">EPUB only</option>
+        <option value="pdf">PDF only</option>
+      </select></label>
+      <label>Layout<select className="outline" name="layout" disabled={disabled}>
+        <option value="folders">One folder per book</option>
+        <option value="flat">Single folder</option>
+      </select></label>
+      <button className="primary" disabled={disabled}>Choose export folder…</button>
+    </form>
   </details>
 }
 
@@ -269,11 +294,13 @@ function App({ api }: { api: DesktopApi }) {
   const [total, setTotal] = useState(0)
   const [theme, setTheme] = useState(defaultTheme)
   const [busy, setBusy] = useState(false)
+  const [exporting, setExporting] = useState(false)
+  const exportInProgress = useRef(false)
   const [trashOpen, setTrashOpen] = useState(false)
   const [checked, setChecked] = useState<Set<string>>()
   const [trashBusy, setTrashBusy] = useState(false)
   const trashMutation = useRef(false)
-  const [notice, setNotice] = useState<{ tone: 'normal' | 'error'; text: string; failures?: ImportResult['failures'] }>()
+  const [notice, setNotice] = useState<{ tone: 'normal' | 'error'; text: string; failures?: ImportResult['failures']; operation?: 'export' }>()
   const [refresh, setRefresh] = useState(0)
   const pageKey = `${sort}:${query}`
   const page = results?.revision === refresh ? results.pages.get(pageKey) : undefined
@@ -439,7 +466,7 @@ function App({ api }: { api: DesktopApi }) {
   }
 
   async function changeTrash(ids: string[], restore: boolean) {
-    if (busy || trashMutation.current || !ids.length || ids.length > maxTrashBatch) return false
+    if (busy || exportInProgress.current || trashMutation.current || !ids.length || ids.length > maxTrashBatch) return false
     trashMutation.current = true
     setTrashBusy(true)
     try {
@@ -463,6 +490,31 @@ function App({ api }: { api: DesktopApi }) {
     } finally {
       trashMutation.current = false
       setTrashBusy(false)
+    }
+  }
+
+  async function exportBooks(ids: string[], options: BookExportOptions) {
+    if (!ids.length || busy || trashMutation.current || exportInProgress.current) return
+    exportInProgress.current = true
+    setExporting(true)
+    try {
+      const result = await api.exportBooks(ids, options)
+      if (!result) return
+      const { books, files, failures } = result
+      const count = failures.length
+      setNotice({
+        tone: count && !files ? 'error' : 'normal',
+        text: `Saved ${files} ${files === 1 ? 'file' : 'files'} from ${books} ${books === 1 ? 'book' : 'books'}.` +
+          (count ? ` ${count} ${count === 1 ? 'issue' : 'issues'}.` : ''),
+        failures, operation: 'export',
+      })
+    } catch (error) {
+      const message = error instanceof Error && error.message
+        ? error.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '') : ''
+      setNotice({ tone: 'error', text: message || 'Could not export the selected books.' })
+    } finally {
+      exportInProgress.current = false
+      setExporting(false)
     }
   }
 
@@ -531,7 +583,7 @@ function App({ api }: { api: DesktopApi }) {
   }
 
   async function importBooks(recursive?: boolean) {
-    if (trashMutation.current) return
+    if (trashMutation.current || exportInProgress.current) return
     setBusy(true)
     try {
       const result = await (recursive === undefined ? api.importBooks() : api.importFolder(recursive))
@@ -588,7 +640,7 @@ function App({ api }: { api: DesktopApi }) {
   }
 
   const words = total === 1 ? 'book' : 'books'
-  const importFailures = notice?.failures ?? []
+  const operationFailures = notice?.failures ?? []
   const themeStyle = Object.fromEntries(themeColorNames.flatMap(name => {
     const value = theme.colors?.[name]
     return value ? [[`--${name}`, value]] : []
@@ -608,10 +660,10 @@ function App({ api }: { api: DesktopApi }) {
             disabled={!workspace || trashOpen || trashBusy} />
         </div>
         <div className="import-actions">
-          <button className="primary" disabled={busy || !workspace || trashOpen || trashBusy} onClick={() => void importBooks()}>
+          <button className="primary" disabled={busy || exporting || !workspace || trashOpen || trashBusy} onClick={() => void importBooks()}>
             {busy ? 'Importing…' : '+ Import EPUBs'}
           </button>
-          <FolderImport disabled={busy || !workspace || trashOpen || trashBusy} pick={recursive => void importBooks(recursive)} />
+          <FolderImport disabled={busy || exporting || !workspace || trashOpen || trashBusy} pick={recursive => void importBooks(recursive)} />
         </div>
       </header>
       <div className="workarea">
@@ -690,8 +742,10 @@ function App({ api }: { api: DesktopApi }) {
             {checked && <div className="selection-bar">
               <span aria-live="polite">{checked.size} selected{checked.size === maxTrashBatch ? ' · Limit reached' : ''}</span>
               <button className="outline" disabled={!checked.size || trashBusy} onClick={() => setChecked(new Set())}>Clear selection</button>
-              <button className="primary" disabled={!checked.size || busy || trashBusy}
+              <button className="primary" disabled={!checked.size || busy || exporting || trashBusy}
                 onClick={() => void changeTrash([...checked], false)}>Move to Trash</button>
+              <ExportSelection disabled={!checked.size || busy || exporting || trashBusy}
+                start={options => void exportBooks([...checked], options)} />
             </div>}
             {workspace && page && page.total > 0 ? (
               <VirtualBookGrid key={`${activeTab.id}:${view}:${refresh}:${pageKey}`} view={view} firstPage={page} container={panel.current}
@@ -740,9 +794,11 @@ function App({ api }: { api: DesktopApi }) {
           </div>
         )}
       </div>
-      <footer className="status" data-tone={!busy ? notice?.tone : undefined}>
-        <span aria-live="polite">{busy ? 'Importing EPUBs…' : notice?.text ?? (workspace ? 'Local library' : 'Opening library…')}</span>
-        {!busy && importFailures.length > 0 && <ImportFailures failures={importFailures} />}
+      <footer className="status" data-tone={!busy && !exporting ? notice?.tone : undefined}>
+        <span aria-live="polite">{busy ? 'Importing EPUBs…' : exporting ? 'Exporting books…' :
+          notice?.text ?? (workspace ? 'Local library' : 'Opening library…')}</span>
+        {!busy && !exporting && operationFailures.length > 0 &&
+          <OperationFailures failures={operationFailures} operation={notice?.operation ?? 'import'} />}
       </footer>
     </div>
   )

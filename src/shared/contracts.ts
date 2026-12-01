@@ -248,6 +248,27 @@ export interface TrashMutation {
   bookCount: number
 }
 
+export interface BookExportOptions {
+  format: BookFormat | 'all' | 'preferred'
+  layout: 'folders' | 'flat'
+}
+
+export interface BookExportResult {
+  books: number
+  files: number
+  failures: { name: string; reason: string }[]
+}
+
+export function parseBookExportRequest(ids: unknown, options: unknown) {
+  const selected = parseTrashIds(ids)
+  if (!options || typeof options !== 'object') throw new Error('Choose the export formats and layout.')
+  const { format, layout } = options as Record<string, unknown>
+  if ((!isBookFormat(format) && format !== 'all' && format !== 'preferred') || (layout !== 'folders' && layout !== 'flat')) {
+    throw new Error('Choose supported export formats and layout.')
+  }
+  return { ids: selected, options: { format, layout } satisfies BookExportOptions }
+}
+
 export interface DesktopApi {
   workspace(): Promise<Workspace>
   bookPage(query: string, offset: number, sort?: BookSort): Promise<BookPage>
@@ -268,6 +289,7 @@ export interface DesktopApi {
   importFolder(recursive: boolean): Promise<ImportResult | null>
   openBook(id: string, format?: BookFormat): Promise<void>
   saveBookCopy(id: string, format: BookFormat): Promise<boolean>
+  exportBooks(ids: string[], options: BookExportOptions): Promise<BookExportResult | null>
   setTheme(id: string): Promise<void>
   openExtensionsFolder(): Promise<void>
 }

@@ -1,11 +1,11 @@
 const { test } = require('node:test')
 const { deepEqual, equal, rejects } = require('node:assert/strict')
-const { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } = require('node:fs/promises')
+const { mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile } = require('node:fs/promises')
 const { basename, join } = require('node:path')
 const { tmpdir } = require('node:os')
 const { LibraryClient } = require('../dist/desktop/desktop/library-client.js')
 const { createOpenLibraryLookup } = require('../dist/desktop/desktop/open-library.js')
-const { saveBookCopy } = require('../dist/desktop/desktop/save-book-copy.js')
+const { bookExportDestination, createBookExportDirectory, saveBookCopy, saveBookSidecar } = require('../dist/desktop/desktop/save-book-copy.js')
 const { makeEpub } = require('./fixtures.cjs')
 
 test('the desktop library client can send imports, covers and reader requests to the worker', async t => {
@@ -243,4 +243,93 @@ test('save copy falls back on filesystems without links and preserves a destinat
   await rejects(saveBookCopy(source, conflict, library), /already exists/)
   equal(await readFile(conflict, 'utf8'), 'User copy')
   deepEqual((await readdir(downloads)).sort(), ['conflict.epub', 'copy.epub'])
+})
+
+test('prepares an external export directory and rejects unsafe names, aliases, and existing items', async t => {
+  const base = await mkdtemp(join(tmpdir(), 'passalibre-export-dir-'))
+  t.after(() => rm(base, { recursive: true, force: true }))
+  const library = join(base, 'library')
+  const exports = join(base, 'library exports')
+  const libraryAlias = join(base, 'library-alias')
+  const exportsAlias = join(base, 'exports-alias')
+  await Promise.all([mkdir(library), mkdir(exports)])
+  await Promise.all([symlink(library, libraryAlias, 'junction'), symlink(exports, exportsAlias, 'junction')])
+
+  equal(await bookExportDestination(exportsAlias, library), await realpath(exports))
+  await rejects(bookExportDestination(libraryAlias, library), /outside the Passalibre library/)
+  await rejects(createBookExportDirectory(libraryAlias, 'Unsafe', library), /outside the Passalibre library/)
+  for (const name of ['', '..', 'nested/book', 'nested\\book', 'Drive:Book', 'NUL', 'Trailing.']) {
+    await rejects(createBookExportDirectory(exports, name, library), /safe folder name/)
+  }
+  const directory = await createBookExportDirectory(exportsAlias, 'Ada Grove - Élan', library)
+  equal(directory, await realpath(join(exports, 'Ada Grove - Élan')))
+  const userFile = join(directory, 'notes.txt')
+  await writeFile(userFile, 'Private notes')
+  await rejects(createBookExportDirectory(exports, 'Ada Grove - Élan', library), { code: 'EEXIST' })
+  await rejects(bookExportDestination(userFile, library), /Choose an existing folder/)
+  await rejects(createBookExportDirectory(directory, 'notes.txt', library), { code: 'EEXIST' })
+  equal(await readFile(userFile, 'utf8'), 'Private notes')
+  deepEqual((await readdir(exports)).map(name => name.normalize('NFC')), ['Ada Grove - Élan'])
+})
+
+test('saves metadata sidecar bytes through exclusive publication outside the library', async t => {
+  const base = await mkdtemp(join(tmpdir(), 'passalibre-export-sidecar-'))
+  t.after(() => rm(base, { recursive: true, force: true }))
+  const library = join(base, 'library')
+  await mkdir(library)
+  const sidecar = join(base, 'Élan.opf')
+  const bytes = new TextEncoder().encode('<?xml version="1.0" encoding="utf-8"?><title>Élan</title>')
+  await rejects(saveBookSidecar(bytes, join(library, 'book.opf'), library), /outside the Passalibre library/)
+
+  await saveBookSidecar(bytes, sidecar, library)
+  deepEqual(await readFile(sidecar), Buffer.from(bytes))
+  await rejects(saveBookSidecar(new Uint8Array([1, 2, 3]), sidecar, library), /already exists/)
+  deepEqual(await readFile(sidecar), Buffer.from(bytes))
+  deepEqual((await readdir(base)).map(name => name.normalize('NFC')).sort(), ['library', 'Élan.opf'])
+})
+
+test('exports selected active formats, separates same-title records, and reports collisions', async t => {
+  const { exportSelectedBooks } = require('../dist/desktop/desktop/book-export.js')
+  const base = await mkdtemp(join(tmpdir(), 'passalibre-batch-'))
+  const library = join(base, 'library')
+  const flat = join(base, 'flat')
+  const folders = join(base, 'folders')
+  const epub = join(base, 'edition.epub')
+  const pdf = join(base, 'edition.pdf')
+  await Promise.all([mkdir(flat), mkdir(folders), makeEpub(epub), writeFile(pdf, '%PDF-1.4\n%%EOF')])
+  const client = new LibraryClient(library)
+  t.after(async () => {
+    await client.stop()
+    await rm(base, { recursive: true, force: true })
+  })
+  const first = await client.call('createBook', { title: 'Same title', authors: [] })
+  const second = await client.call('createBook', { title: 'Same title', authors: [] })
+  const empty = await client.call('createBook', { title: 'Metadata only', authors: [] })
+  await client.call('attachBookFile', first.id, epub)
+  await client.call('attachBookFile', first.id, pdf)
+  await client.call('attachBookFile', second.id, pdf)
+
+  const existing = join(flat, 'Same title [1].epub')
+  await writeFile(existing, 'Keep existing bytes')
+  const report = await exportSelectedBooks(client, [first.id, second.id, empty.id], { format: 'all', layout: 'flat' }, flat, library)
+  equal(report.books, 2)
+  equal(report.files, 2)
+  deepEqual(report.failures, [
+    { name: 'Same title · EPUB', reason: 'A file already exists at that location. Choose a new file name.' },
+    { name: 'Metadata only', reason: 'No active file matches the export format.' },
+  ])
+  equal(await readFile(existing, 'utf8'), 'Keep existing bytes')
+  deepEqual(await readFile(join(flat, 'Same title [1].pdf')), await readFile(pdf))
+  deepEqual(await readFile(join(flat, 'Same title [2].pdf')), await readFile(pdf))
+
+  const preferred = await exportSelectedBooks(client, [first.id, second.id], { format: 'preferred', layout: 'folders' }, folders, library)
+  deepEqual(preferred, { books: 2, files: 2, failures: [] })
+  deepEqual(await readdir(join(folders, 'Same title [1]')), ['Same title [1].epub'])
+  deepEqual(await readFile(join(folders, 'Same title [1]', 'Same title [1].epub')), await readFile(epub))
+  deepEqual(await readdir(join(folders, 'Same title [2]')), ['Same title [2].pdf'])
+
+  const missing = await exportSelectedBooks(client, [second.id], { format: 'epub', layout: 'flat' }, flat, library)
+  equal(missing.files, 0)
+  equal(missing.failures.length, 1)
+  await rejects(exportSelectedBooks(client, [first.id], { format: 'all', layout: 'folders' }, library, library), /outside/)
 })
