@@ -223,9 +223,28 @@ export interface ImportResult {
   failures: { name: string; reason: string }[]
 }
 
+export const maxTrashBatch = 500
+
+export function parseTrashIds(value: unknown): string[] {
+  if (!Array.isArray(value) || !value.length || value.length > maxTrashBatch) {
+    throw new Error(`Select 1 to ${maxTrashBatch} books.`)
+  }
+  const ids = Array.from(value)
+  if (ids.some(id => typeof id !== 'string' || !bookIdPattern.test(id))) throw new Error('Invalid book ID.')
+  return [...new Set(ids)]
+}
+
+export interface TrashMutation {
+  changed: number
+  bookCount: number
+}
+
 export interface DesktopApi {
   workspace(): Promise<Workspace>
   bookPage(query: string, offset: number, sort?: BookSort): Promise<BookPage>
+  trashPage(offset: number): Promise<BookPage>
+  moveBooksToTrash(ids: string[]): Promise<TrashMutation>
+  restoreBooks(ids: string[]): Promise<TrashMutation>
   bookDetails(id: string): Promise<BookDetails | null>
   editBook(id: string, metadata: BookMetadata): Promise<BookDetails>
   lookupBookMetadata(request: MetadataLookupRequest): Promise<MetadataMatch[]>

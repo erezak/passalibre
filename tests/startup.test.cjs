@@ -29,6 +29,9 @@ test('the compiled preload exposes the IPC bridge without Node module globals', 
   })
   await api.workspace()
   await api.bookPage('Ada Grove', 200, 'title-desc')
+  await api.trashPage(100)
+  await api.moveBooksToTrash(['one', 'two'])
+  await api.restoreBooks(['two'])
   await api.bookDetails('one')
   const metadata = { title: 'New title', authors: ['Grove, Ada'] }
   await api.editBook('one', metadata)
@@ -41,7 +44,8 @@ test('the compiled preload exposes the IPC bridge without Node module globals', 
   await api.removeBookCover('one')
   await api.openBook('one', 'pdf')
   await api.importFolder(true)
-  deepEqual(calls, [['workspace'], ['book-page', 'Ada Grove', 200, 'title-desc'], ['book-details', 'one'],
+  deepEqual(calls, [['workspace'], ['book-page', 'Ada Grove', 200, 'title-desc'], ['trash-page', 100],
+    ['move-books-to-trash', ['one', 'two']], ['restore-books', ['two']], ['book-details', 'one'],
     ['edit-book', 'one', metadata], ['lookup-book-metadata', lookup], ['create-book', metadata],
     ['attach-book-file', 'one'], ['replace-book-file', 'one', 'epub'],
     ['choose-book-cover', 'one'], ['remove-book-cover', 'one'], ['open-book', 'one', 'pdf'], ['import-folder', true]])
@@ -314,6 +318,101 @@ test('an old library shows backup instructions and disables import', async () =>
   try {
     await until(() => match(window.document.querySelector('.status').textContent, /rename the library folder to keep a backup/))
     equal(window.document.querySelector('.import-actions .primary').disabled, true)
+  } finally {
+    window.close()
+  }
+})
+
+test('moves several books to Trash, clears saved selections, and restores through paged Trash', async () => {
+  const sample = (id, title) => ({ id, title, authors: ['Ada Grove'], importedAt: '2024-10-01T00:00:00.000Z', hasCover: false })
+  const books = [sample('1', 'First Shelf'), sample('2', 'Second Shelf')]
+  const trash = Array.from({ length: 100 }, (_, index) => sample(`old-${index}`, `Retired ${index}`))
+  const api = workspaceFixture(books)
+  const pending = Promise.withResolvers()
+  const moves = []
+  const restored = []
+  const offsets = []
+  api.trashPage = async offset => {
+    offsets.push(offset)
+    return { books: trash.slice(offset, offset + 100), total: trash.length }
+  }
+  api.moveBooksToTrash = async ids => {
+    moves.push(Array.from(ids))
+    if (moves.length === 1) return pending.promise
+    trash.unshift(...books.splice(0, books.length))
+    return { changed: ids.length, bookCount: books.length }
+  }
+  api.restoreBooks = async ids => {
+    restored.push(Array.from(ids))
+    for (const id of ids) {
+      const [book] = trash.splice(trash.findIndex(book => book.id === id), 1)
+      books.push(book)
+    }
+    return { changed: ids.length, bookCount: books.length }
+  }
+  const key = 'passalibre.workspace-tabs.v1'
+  const storage = new Map([[key, JSON.stringify({ active: 0,
+    tabs: [{ id: 0, name: 'All Books', query: '', selected: 'missing' }, { id: 1, name: 'Another tab', query: 'Shelf', selected: '1' }],
+    closed: [{ id: 2, name: 'Closed tab', query: '', selected: '2' }],
+  })]])
+  const window = await bootWorkspace(api, storage)
+  const query = selector => window.document.querySelector(selector)
+  const cards = () => [...window.document.querySelectorAll('.book-tile')]
+  const button = name => [...window.document.querySelectorAll('button')].find(item => item.textContent.trim() === name)
+  const status = () => query('.status').textContent
+  try {
+    await until(() => {
+      equal(cards().length, 2)
+      equal(query('.inspector-empty')?.textContent, 'Select a book to see its details.')
+    })
+    button('Select books').click()
+    await until(() => ok(button('Move to Trash')))
+    cards().forEach(card => card.click())
+    await until(() => equal(query('.selection-bar span').textContent, '2 selected'))
+    button('Move to Trash').click()
+    await until(() => equal(button('Move to Trash').disabled, true))
+    button('Move to Trash').click()
+    equal(moves.length, 1)
+    pending.reject(new Error('Temporary problem'))
+    await until(() => {
+      equal(status(), 'Could not move the selected books to Trash.')
+      equal(button('Move to Trash').disabled, false)
+      equal(query('.selection-bar span').textContent, '2 selected')
+    })
+    button('Move to Trash').click()
+    await until(() => {
+      equal(status(), '2 books moved to Trash.')
+      equal(cards().length, 0)
+      const session = JSON.parse(storage.get(key))
+      equal(session.tabs[1].selected, undefined)
+      equal(session.closed[0].selected, undefined)
+    })
+    deepEqual(moves, [['1', '2'], ['1', '2']])
+    button('Trash').click()
+    await until(() => ok(button('Next page')))
+    button('Next page').click()
+    await until(() => equal(query('.trash-pagination span')?.textContent, '101–102 of 102'))
+    equal(button('Next page').disabled, true)
+    for (const box of window.document.querySelectorAll('.trash-books input')) box.click()
+    await until(() => equal(button('Restore selected').disabled, false))
+    button('Restore selected').click()
+    await until(() => {
+      equal(Boolean(button('Next page')), false)
+      equal(query('main h1').textContent, 'Trash')
+      equal(window.document.querySelectorAll('.trash-books li').length, 100)
+    })
+    deepEqual(offsets, [0, 100, 100, 0])
+    for (const box of [...window.document.querySelectorAll('.trash-books input')].slice(0, 2)) box.click()
+    await until(() => equal(button('Restore selected').disabled, false))
+    button('Restore selected').click()
+    await until(() => equal(window.document.querySelectorAll('.trash-books li').length, 98))
+    deepEqual(restored, [['old-98', 'old-99'], ['1', '2']])
+    button('Back to library').click()
+    await until(() => {
+      equal(query('main h1').textContent, 'All Books')
+      ok(cards().some(card => card.textContent.includes('First Shelf')))
+      equal(query('.home-nav small').textContent, '4')
+    })
   } finally {
     window.close()
   }

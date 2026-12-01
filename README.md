@@ -43,6 +43,10 @@ The inspector shows available formats, file size, last modified time, record ID 
 
 Choose **Download metadata…** to look up the selected book in [Open Library](https://openlibrary.org/). Search starts with a stored valid ISBN if available. You can also search by title and author. Select a match, compare the suggested values with the catalog, and choose which fields to apply. ISBN matches can supply edition details such as publisher, publication date, page count and ISBNs. Title and author searches return work-level matches. Search sends the values shown in the lookup form and leaves the book file on your machine.
 
+## Trash and restore books
+
+To remove books from the library view, choose **Select books**, click the books you want, and choose **Move to Trash**. Open **Trash** in the sidebar to select books and restore them. Trash retains the complete records and their files in their managed folders, so moving books there keeps using the same disk space. Importing an EPUB whose only copy is in Trash creates a new active record. Restoring the earlier record keeps both.
+
 ## Store and move a library
 
 The library folder lives inside Electron's per-user application data directory. It contains `catalog.sqlite`, `books/`, and `extensions/`. Quit Passalibre before copying the entire library folder. Book locations are relative to that folder. Treat `books/` as managed storage and keep personal files outside it. The app records startup and import outcomes in `application.log` alongside the library folder.

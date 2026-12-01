@@ -123,3 +123,9 @@ ISBNs have a dedicated field in the inspector and editor. Newly entered ISBN-10 
 **Download metadata…** searches Open Library using the selected ISBN or the title and author in the form. Following Calibre's single-book workflow, the app prefills a valid stored ISBN, displays candidates, and lets the reader choose which suggested changes to apply. Edition matches can supply publication details, ISBNs, page counts and tags. Work matches can supply title, authors and tags. Applying adds tags and identifiers to the existing lists and changes other selected fields on the catalog record. Downloaded covers, descriptions and bulk lookup remain open.
 
 References: [Calibre metadata editing](https://manual.calibre-ebook.com/metadata.html) · [Open Library Books API](https://openlibrary.org/dev/docs/api/books) · [Open Library Search API](https://openlibrary.org/dev/docs/api/search)
+
+## Slice 17 · Recoverable whole-book Trash
+
+Select one or more books in either view and move them to Trash. Restore selected records from the paged Trash view (UI-27, REC-12–13, REC-18–19). A book's UUID, metadata, cover, formats and older file revisions survive the round trip. Trashed records leave active search, counts, and exact EPUB import matching. An EPUB reimported while its previous record is in Trash gets a new active record. Restoring the previous record keeps both.
+
+Schema v7 records the trash timestamp in the catalog. Managed files stay in place. The library can restore whole books across restarts. Format-level trash and permanent removal remain open.

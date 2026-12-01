@@ -398,7 +398,7 @@ test('migrates v3 EPUB records and their fingerprints in place', async t => {
   }
   const migrated = new DatabaseSync(join(library, 'catalog.sqlite'), { readOnly: true })
   try {
-    equal(migrated.prepare('PRAGMA user_version').get().user_version, 6)
+    equal(migrated.prepare('PRAGMA user_version').get().user_version, 7)
   } finally {
     migrated.close()
   }
@@ -419,11 +419,14 @@ test('upgrades v4 records with a PDF and keeps numeric IDs across database maint
   const fixture = new DatabaseSync(join(library, 'catalog.sqlite'))
   try {
     fixture.exec(`
+      DROP INDEX books_title;
+      DROP INDEX books_imported_at;
+      DROP INDEX books_trash;
+      ALTER TABLE books DROP COLUMN trashed_at;
       ALTER TABLE book_formats DROP COLUMN file_revision;
       ALTER TABLE pending_book_files DROP COLUMN replacement;
       DROP TRIGGER books_assign_record_id;
       DROP TABLE book_record_ids;
-      DROP INDEX books_title;
       ALTER TABLE books DROP COLUMN metadata_json;
       ALTER TABLE books DROP COLUMN last_modified;
       ALTER TABLE books DROP COLUMN cover_revision;
@@ -574,6 +577,10 @@ test('upgrades a v5 attachment journal and removes only unindexed attachment lin
   const paths = new Map()
   try {
     database.exec(`
+      DROP INDEX books_title;
+      DROP INDEX books_imported_at;
+      DROP INDEX books_trash;
+      ALTER TABLE books DROP COLUMN trashed_at;
       ALTER TABLE book_formats DROP COLUMN file_revision;
       ALTER TABLE pending_book_files DROP COLUMN replacement;
       PRAGMA user_version = 5;
@@ -774,6 +781,111 @@ test('recovers interrupted replacement links and preserves the active revision a
     deepEqual(await readFile(active), await readFile(next))
   } finally {
     reopened.close()
+  }
+})
+
+test('trashes and restores complete records without changing files, formats, covers, or metadata', async t => {
+  const { library, folder } = await workspace(t)
+  const epub = join(folder, 'edition.epub')
+  const revised = join(folder, 'revised.epub')
+  const pdf = join(folder, 'edition.pdf')
+  await makeEpub(epub)
+  await makeEpub(revised, { title: 'Revised ebook' })
+  await writeFile(pdf, '%PDF-1.7\nAttachment\n%%EOF')
+  const catalog = await Catalog.open(library)
+  let book, empty, oldPath, activePath, pdfPath
+  try {
+    const { imported: [initial] } = await catalog.importBooks([epub])
+    oldPath = await catalog.original(initial.id)
+    await catalog.attachBookFile(initial.id, pdf)
+    await catalog.replaceBookFile(initial.id, 'epub', revised)
+    activePath = await catalog.original(initial.id)
+    pdfPath = await catalog.original(initial.id, 'pdf')
+    book = catalog.editBook(initial.id, { title: 'Book on my shelf', authors: ['Ada Grove'], additional: { tags: ['Shelf'] } })
+    empty = catalog.createBook({ title: 'A placeholder', authors: [] })
+    equal(catalog.workspace().bookCount, 2)
+    equal(catalog.bookPage('shelf', 0).total, 1)
+    throws(() => catalog.moveBooksToTrash([book.id, '../unsafe']), /Invalid book ID/)
+    ok(catalog.bookDetails(book.id))
+    deepEqual(catalog.moveBooksToTrash([book.id, empty.id, book.id]), { changed: 2, bookCount: 0 })
+    deepEqual(catalog.moveBooksToTrash([book.id]), { changed: 0, bookCount: 0 })
+    deepEqual(catalog.bookPage('shelf', 0), { total: 0, books: [] })
+    deepEqual(catalog.books(''), [])
+    equal(catalog.bookDetails(book.id), null)
+    equal(catalog.trashPage(0).total, 2)
+    deepEqual(catalog.trashPage(0).books.map(({ id }) => id), [book.id, empty.id].sort())
+    await rejects(catalog.original(book.id), /no longer in the library/)
+    await rejects(catalog.replaceBookFile(book.id, 'epub', epub), /no longer in the library/)
+    await rejects(catalog.attachBookFile(empty.id, pdf), /no longer in the library/)
+    await rejects(catalog.setBookCover(book.id, null), /no longer in the library/)
+    throws(() => catalog.editBook(book.id, { title: 'Unexpected edit', authors: [] }), /no longer in the library/)
+    deepEqual(Buffer.from(catalog.cover(book.id).bytes), png)
+    deepEqual(await readFile(oldPath), await readFile(epub))
+    deepEqual(await readFile(activePath), await readFile(revised))
+    deepEqual(await readFile(pdfPath), await readFile(pdf))
+  } finally {
+    catalog.close()
+  }
+
+  const reopened = await Catalog.open(library)
+  try {
+    equal(reopened.workspace().bookCount, 0)
+    deepEqual(reopened.restoreBooks([empty.id, book.id]), { changed: 2, bookCount: 2 })
+    deepEqual(reopened.restoreBooks([book.id]), { changed: 0, bookCount: 2 })
+    deepEqual(reopened.bookDetails(book.id), book)
+    deepEqual(reopened.bookDetails(empty.id), empty)
+    deepEqual(reopened.bookPage('shelf', 0), { total: 1, books: [summary(book)] })
+    deepEqual(reopened.trashPage(0), { total: 0, books: [] })
+    equal(await reopened.original(book.id), activePath)
+    equal(await reopened.original(book.id, 'pdf'), pdfPath)
+  } finally {
+    reopened.close()
+  }
+})
+
+test('paginates trash and restores a page while preserving existing active records', async t => {
+  const { library } = await workspace(t)
+  const catalog = await Catalog.open(library)
+  try {
+    const books = Array.from({ length: bookPageSize + 1 }, (_, index) =>
+      catalog.createBook({ title: `Shelf ${index}`, authors: [] }))
+    const ids = books.map(({ id }) => id).sort()
+    const active = catalog.createBook({ title: 'Still on shelf', authors: [] })
+    deepEqual(catalog.moveBooksToTrash(ids), { changed: ids.length, bookCount: 1 })
+    deepEqual(catalog.trashPage(0).books.map(({ id }) => id), ids.slice(0, bookPageSize))
+    deepEqual(catalog.trashPage(bookPageSize), { total: ids.length, books: [summary(books.find(book => book.id === ids.at(-1)))] })
+    throws(() => catalog.trashPage(-1), /Invalid book page offset/)
+    deepEqual(catalog.restoreBooks(ids.slice(0, bookPageSize)), { changed: bookPageSize, bookCount: bookPageSize + 1 })
+    equal(catalog.trashPage(0).total, 1)
+    ok(catalog.bookDetails(active.id))
+  } finally {
+    catalog.close()
+  }
+})
+
+test('reimport during trash creates an active entry and later restore preserves both IDs', async t => {
+  const { library, folder } = await workspace(t)
+  const path = join(folder, 'book.epub')
+  await makeEpub(path)
+  const catalog = await Catalog.open(library)
+  try {
+    const { imported: [first] } = await catalog.importBooks([path])
+    const readOriginal = catalog.original.bind(catalog)
+    catalog.original = async (id, format) => {
+      const original = await readOriginal(id, format)
+      catalog.moveBooksToTrash([id])
+      return original
+    }
+    const result = await catalog.importBooks([path])
+    deepEqual(result.existing, [])
+    deepEqual(result.failures, [])
+    equal(result.imported.length, 1)
+    const second = result.imported[0]
+    ok(first.id !== second.id)
+    deepEqual(catalog.restoreBooks([first.id]), { changed: 1, bookCount: 2 })
+    deepEqual(catalog.books('').map(({ id }) => id).sort(), [first.id, second.id].sort())
+  } finally {
+    catalog.close()
   }
 })
 

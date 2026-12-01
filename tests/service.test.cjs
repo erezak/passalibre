@@ -56,6 +56,11 @@ test('the desktop library client can send imports, covers and reader requests to
   await writeFile(pdf, '%PDF-1.4\n%%EOF\n')
   deepEqual((await client.call('attachBookFile', record.id, pdf)).formats, ['pdf'])
   deepEqual(await readFile(await client.call('original', record.id, 'pdf')), await readFile(pdf))
+  deepEqual(await client.call('moveBooksToTrash', [record.id]), { changed: 1, bookCount: 2 })
+  equal((await client.call('trashPage', 0)).books[0].id, record.id)
+  equal(await client.call('bookDetails', record.id), null)
+  deepEqual(await client.call('restoreBooks', [record.id]), { changed: 1, bookCount: 3 })
+  deepEqual(await readFile(await client.call('original', record.id, 'pdf')), await readFile(pdf))
 })
 
 test('Open Library lookup returns exact ISBN edition data and title searches return work data', async () => {

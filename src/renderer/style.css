@@ -63,7 +63,9 @@ button:focus-visible, input:focus-visible, select:focus-visible, .divider:focus-
 .sidebar { flex: 0 0 var(--sidebar-width); min-width: 0; padding: 22px 13px 16px; display: flex; flex-direction: column; background: var(--panel); overflow: auto; }
 .section-name { display: block; color: var(--muted); font-size: 12px; font-weight: 700; padding: 0 8px; margin-bottom: 8px; }
 .home-nav, .text-button, .sidebar select { width: 100%; text-align: left; color: var(--ink); border-radius: 6px; padding: 7px 8px; }
-.home-nav { display: flex; align-items: center; gap: 8px; border: 1px solid transparent; background: var(--selection); font-weight: 650; }
+.home-nav { display: flex; align-items: center; gap: 8px; border: 1px solid transparent; background: transparent; font-weight: 650; }
+.home-nav:hover, .home-nav[aria-current="page"] { background: var(--selection); }
+.home-nav + .home-nav { margin-top: 4px; }
 .home-nav small { margin-left: auto; color: var(--muted); }
 .text-button { border: 0; background: transparent; }
 .text-button:hover { background: var(--selection); }
@@ -79,6 +81,15 @@ button:focus-visible, input:focus-visible, select:focus-visible, .divider:focus-
 .workspace-heading h1 { font: 700 clamp(26px, 3vw, 40px)/1.12 Georgia, serif; margin: 0 0 5px; }
 .workspace-heading p { margin: 0; color: var(--muted); }
 .view-buttons { display: flex; gap: 7px; }
+.selection-bar, .trash-pagination { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
+.selection-bar span, .trash-pagination span { color: var(--muted); }
+.trash-books { list-style: none; margin: 14px 0; padding: 0; }
+.trash-books li + li { border-top: 1px solid var(--border); }
+.trash-books label { display: grid; align-items: center; grid-template-columns: auto 30px minmax(0, 1fr); gap: 12px; min-height: 56px; padding: 6px; cursor: pointer; }
+.trash-books label:hover { background: var(--selection); }
+.trash-books .cover-placeholder { display: none; }
+.trash-book-details { display: grid; gap: 3px; overflow-wrap: anywhere; }
+.trash-book-details > span { color: var(--muted); }
 .view-mode { display: flex; }
 .view-mode .outline:first-child { border-radius: 7px 0 0 7px; }
 .view-mode .outline:last-child { border-radius: 0 7px 7px 0; margin-left: -1px; }
@@ -90,8 +101,8 @@ button:focus-visible, input:focus-visible, select:focus-visible, .divider:focus-
 .book-tile { width: 100%; display: grid; gap: 3px; padding: 7px; text-align: left; border: 1px solid transparent; background: transparent; color: var(--ink); border-radius: 8px; }
 .book-tile:hover, .book-tile.selected { background: var(--selection); }
 .app .book-tile.selected { border-color: var(--accent); }
-.book-tile > strong, .book-tile > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.book-tile > span { color: var(--muted); font-size: 12px; }
+.book-tile > strong, .book-tile > span:not(.cover) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.book-tile > span:not(.cover) { color: var(--muted); font-size: 12px; }
 .book-list { margin-top: 4px; }
 .book-list-heading, .book-row {
   display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 12px; align-items: center;
@@ -106,6 +117,13 @@ button:focus-visible, input:focus-visible, select:focus-visible, .divider:focus-
 .book-row.selected { border-color: var(--accent); }
 .book-row > strong, .book-row > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .book-row > span { color: var(--muted); }
+.bulk-choice { position: relative; }
+.bulk-choice > .selection-check {
+  display: grid; place-items: center; width: 21px; height: 21px; border: 1px solid var(--accent);
+  border-radius: 5px; background: var(--surface); color: var(--ink); font-size: 14px;
+}
+.book-tile > .selection-check { position: absolute; inset: 12px 12px auto auto; }
+.book-row.bulk-choice { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr) auto; }
 .book-list .book-tile-placeholder { height: 40px; aspect-ratio: auto; margin: 0; }
 .cover { position: relative; display: grid; place-items: center; aspect-ratio: 2 / 3; width: 100%; overflow: hidden; border-radius: 3px 7px 7px 3px; background: #234b3c; color: #fbefd0; box-shadow: 0 3px 8px #10191026; }
 .cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: var(--panel); }

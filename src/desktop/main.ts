@@ -4,7 +4,7 @@ import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, shell } from 'elec
 import { CoverCache } from './cover-cache.js'
 import { LibraryClient } from './library-client.js'
 import { createOpenLibraryLookup } from './open-library.js'
-import { bookIdPattern, isBookFormat, parseBookEditRequest, parseBookMetadata, parseBookPageRequest, type ImportResult } from '../shared/contracts.js'
+import { bookIdPattern, isBookFormat, parseBookEditRequest, parseBookMetadata, parseBookPageRequest, parseTrashIds, type ImportResult } from '../shared/contracts.js'
 import { parseMetadataLookupRequest } from '../shared/metadata-lookup.js'
 import { rendererScheme, rendererUrl, serveRenderer } from './renderer-protocol.js'
 import { serveTheme, themeScheme } from './theme-protocol.js'
@@ -81,6 +81,9 @@ function registerHandlers(client: LibraryClient) {
     const request = parseBookPageRequest(query, offset, sort)
     return client.call('bookPage', request.query, request.offset, request.sort)
   })
+  handle('trash-page', offset => client.call('trashPage', parseBookPageRequest('', offset).offset))
+  handle('move-books-to-trash', ids => client.call('moveBooksToTrash', parseTrashIds(ids)))
+  handle('restore-books', ids => client.call('restoreBooks', parseTrashIds(ids)))
   handle('book-details', id => {
     if (typeof id !== 'string' || !bookIdPattern.test(id)) throw new Error('Invalid book ID.')
     return client.call('bookDetails', id)

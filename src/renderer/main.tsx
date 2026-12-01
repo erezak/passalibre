@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react'
 import { createRoot } from 'react-dom/client'
-import { defaultBookSort, isBookSort, legacyLibraryMessage, themeColorNames,
+import { bookPageSize, defaultBookSort, isBookSort, legacyLibraryMessage, maxTrashBatch, themeColorNames,
   type Book, type BookDetails, type BookFormat, type BookMetadata, type BookPage, type BookSort, type DesktopApi, type ExtensionCommand, type ImportResult, type Theme, type Workspace } from '../shared/contracts'
 import icon from '../../resources/branding/icon.png'
 import './style.css'
@@ -21,12 +21,12 @@ function Cover({ book, compact = false }: { book: Book; compact?: boolean }) {
   const [failedUrl, setFailedUrl] = useState('')
   const url = `passalibre-cover://book/${book.id}${book.coverRevision ? '?v=' + book.coverRevision : ''}`
   return (
-    <div className={`cover${compact ? ' cover-compact' : ''}`} aria-hidden="true">
-      <div className="cover-placeholder"><span /><strong>{book.title}</strong></div>
+    <span className={`cover${compact ? ' cover-compact' : ''}`} aria-hidden="true">
+      <span className="cover-placeholder"><span /><strong>{book.title}</strong></span>
       {book.hasCover && url !== failedUrl && (
         <img key={url} src={url} alt="" loading="lazy" onError={() => setFailedUrl(url)} />
       )}
-    </div>
+    </span>
   )
 }
 
@@ -163,6 +163,70 @@ function InspectorBook({ book, open, save, lookup, attach, replace, changeCover 
   </>
 }
 
+function TrashView({ api, refresh, busy, back, restore }: {
+  api: DesktopApi; refresh: number; busy: boolean; back: () => void; restore: (ids: string[]) => Promise<boolean>
+}) {
+  const [offset, setOffset] = useState(0)
+  const [result, setResult] = useState<{ offset: number; refresh: number; page?: BookPage }>()
+  const [checked, setChecked] = useState<string[]>([])
+  const [retry, setRetry] = useState(0)
+  const current = result?.offset === offset && result.refresh === refresh ? result : undefined
+  const page = current?.page
+
+  useEffect(() => {
+    let active = true
+    void api.trashPage(offset).then(page => {
+      if (!active) return
+      const lastPage = Math.floor(Math.max(0, page.total - 1) / bookPageSize) * bookPageSize
+      if (offset > lastPage) setOffset(lastPage)
+      else setResult({ offset, refresh, page })
+    }).catch(() => { if (active) setResult({ offset, refresh }) })
+    return () => { active = false }
+  }, [api, offset, refresh, retry])
+
+  function navigate(next: number) {
+    setChecked([])
+    setOffset(next)
+  }
+
+  return <main className="workspace" aria-label="Trash">
+    <div className="workspace-heading">
+      <div><h1>Trash</h1><p>{page ? `${page.total} ${page.total === 1 ? 'book' : 'books'}` : 'Restore books to your library'}</p></div>
+      <div className="view-buttons">
+        <button className="primary" disabled={busy || !page || !checked.length} onClick={async () => {
+          if (await restore(checked)) setChecked([])
+        }}>Restore selected</button>
+        <button className="outline" disabled={busy} onClick={back}>Back to library</button>
+      </div>
+    </div>
+    {page ? page.total ? <>
+      {page.total > bookPageSize && <nav className="trash-pagination" aria-label="Trash pages">
+        <button className="outline" disabled={busy || offset === 0} onClick={() => navigate(offset - bookPageSize)}>Previous page</button>
+        <span>{offset + 1}–{offset + page.books.length} of {page.total}</span>
+        <button className="outline" disabled={busy || offset + bookPageSize >= page.total}
+          onClick={() => navigate(offset + bookPageSize)}>Next page</button>
+      </nav>}
+      <ul className="trash-books" aria-label="Books in Trash">
+        {page.books.map(book => <li key={book.id}>
+          <label><input type="checkbox" checked={checked.includes(book.id)} disabled={busy}
+            onChange={event => {
+              const selected = event.currentTarget.checked
+              setChecked(ids => selected ? [...ids, book.id] : ids.filter(id => id !== book.id))
+            }} />
+            {book.hasCover ? <Cover book={book} /> : <span aria-hidden="true" />}
+            <span className="trash-book-details"><strong>{book.title}</strong><span>{book.authors.join(', ') || 'Unknown author'}</span></span>
+          </label>
+        </li>)}
+      </ul>
+    </> : <div className="empty"><h2>Trash is empty</h2></div> : <div className="empty">
+      {current ? <><p>Could not load Trash.</p><button className="outline" onClick={() => {
+        setResult(undefined)
+        setRetry(value => value + 1)
+      }}>Retry</button></> : <p>Loading Trash…</p>}
+    </div>}
+  </main>
+}
+
 function App({ api }: { api: DesktopApi }) {
   const [workspace, setWorkspace] = useState<Workspace>()
   const [results, setResults] = useState<{ revision: number; pages: Map<string, BookPage> }>()
@@ -179,6 +243,10 @@ function App({ api }: { api: DesktopApi }) {
   const [total, setTotal] = useState(0)
   const [theme, setTheme] = useState(defaultTheme)
   const [busy, setBusy] = useState(false)
+  const [trashOpen, setTrashOpen] = useState(false)
+  const [checked, setChecked] = useState<Set<string>>()
+  const [trashBusy, setTrashBusy] = useState(false)
+  const trashMutation = useRef(false)
   const [notice, setNotice] = useState<{ tone: 'normal' | 'error'; text: string; failures?: ImportResult['failures'] }>()
   const [refresh, setRefresh] = useState(0)
   const pageKey = `${sort}:${query}`
@@ -212,7 +280,7 @@ function App({ api }: { api: DesktopApi }) {
   }, [])
 
   useEffect(() => {
-    if (!workspace || page) return
+    if (!workspace || page || trashOpen) return
     let active = true
     const timer = window.setTimeout(() => {
       void loadPage(0).then(result => {
@@ -232,18 +300,22 @@ function App({ api }: { api: DesktopApi }) {
       })
     }, query ? 20 : 0)
     return () => { active = false; window.clearTimeout(timer) }
-  }, [loadPage, page, pageKey, query, refresh, workspace])
+  }, [loadPage, page, pageKey, query, refresh, trashOpen, workspace])
 
   useEffect(() => {
-    if (!selected) return
+    if (!selected || trashOpen) return
     let active = true
     void api.bookDetails(selected).then(details => {
-      if (active) setSelection(details)
+      if (!active) return
+      setSelection(details)
+      if (!details) setSession(current => ({ ...current,
+        tabs: current.tabs.map(tab => tab.id === activeTab.id && tab.selected === selected ? { ...tab, selected: undefined } : tab),
+      }))
     }).catch(() => {
       if (active) setNotice({ tone: 'error', text: 'Could not load book details.' })
     })
     return () => { active = false }
-  }, [api, selected, refresh])
+  }, [activeTab.id, api, selected, refresh, trashOpen])
 
   useEffect(() => {
     const keep = new Set([...session.tabs, ...session.closed].map(tab => tab.id))
@@ -280,6 +352,7 @@ function App({ api }: { api: DesktopApi }) {
 
   function setQuery(value: string) {
     resetActiveScroll()
+    if (checked) setChecked(new Set())
     updateTab({ query: value })
   }
 
@@ -296,10 +369,15 @@ function App({ api }: { api: DesktopApi }) {
   }
 
   function activateTab(id: number) {
+    if (trashMutation.current) return
+    if (id !== activeTab.id) setChecked(undefined)
+    setTrashOpen(false)
     setSession(current => ({ ...current, active: id }))
   }
 
   function applyTabAction(action: (current: TabSession) => TabSession) {
+    if (trashMutation.current) return
+    setChecked(undefined)
     focusTabs.current = true
     setSession(action)
   }
@@ -314,6 +392,52 @@ function App({ api }: { api: DesktopApi }) {
     setCreatingTab(undefined)
     updateTab({ selected: item.id })
     setInspector(true)
+  }
+
+  function openTrash() {
+    if (trashMutation.current) return
+    restoredTab.current = null
+    setChecked(undefined)
+    setTrashOpen(true)
+  }
+
+  function toggleBook(id: string) {
+    if (trashMutation.current) return
+    setChecked(current => {
+      if (!current) return current
+      const next = new Set(current)
+      if (next.delete(id)) return next
+      if (next.size < maxTrashBatch) next.add(id)
+      return next
+    })
+  }
+
+  async function changeTrash(ids: string[], restore: boolean) {
+    if (busy || trashMutation.current || !ids.length || ids.length > maxTrashBatch) return false
+    trashMutation.current = true
+    setTrashBusy(true)
+    try {
+      const { changed } = await (restore ? api.restoreBooks(ids) : api.moveBooksToTrash(ids))
+      if (!restore) {
+        const removed = new Set(ids)
+        const forget = (tab: LibraryTab) => tab.selected && removed.has(tab.selected) ? { ...tab, selected: undefined } : tab
+        setSession(current => ({ ...current, tabs: current.tabs.map(forget), closed: current.closed.map(forget) }))
+        setSelection(current => current && removed.has(current.id) ? null : current)
+        setChecked(undefined)
+      }
+      setTotal(current => current + (restore ? changed : -changed))
+      setRefresh(value => value + 1)
+      const amount = `${changed} ${changed === 1 ? 'book' : 'books'}`
+      const text = restore ? `${amount} restored.` : `${amount} moved to Trash.`
+      setNotice({ tone: 'normal', text })
+      return true
+    } catch {
+      setNotice({ tone: 'error', text: restore ? 'Could not restore the selected books.' : 'Could not move the selected books to Trash.' })
+      return false
+    } finally {
+      trashMutation.current = false
+      setTrashBusy(false)
+    }
   }
 
   async function saveBook(id: string, metadata: BookMetadata) {
@@ -359,6 +483,7 @@ function App({ api }: { api: DesktopApi }) {
   }
 
   async function importBooks(recursive?: boolean) {
+    if (trashMutation.current) return
     setBusy(true)
     try {
       const result = await (recursive === undefined ? api.importBooks() : api.importFolder(recursive))
@@ -431,13 +556,14 @@ function App({ api }: { api: DesktopApi }) {
         <div className="search">
           <span aria-hidden="true">⌕</span>
           <input ref={search} type="search" aria-label="Search library" placeholder="Search library"
-            value={query} maxLength={256} onChange={event => setQuery(event.target.value)} disabled={!workspace} />
+            value={trashOpen ? '' : query} maxLength={256} onChange={event => setQuery(event.target.value)}
+            disabled={!workspace || trashOpen || trashBusy} />
         </div>
         <div className="import-actions">
-          <button className="primary" disabled={busy || !workspace} onClick={() => void importBooks()}>
+          <button className="primary" disabled={busy || !workspace || trashOpen || trashBusy} onClick={() => void importBooks()}>
             {busy ? 'Importing…' : '+ Import EPUBs'}
           </button>
-          <FolderImport disabled={busy || !workspace} pick={recursive => void importBooks(recursive)} />
+          <FolderImport disabled={busy || !workspace || trashOpen || trashBusy} pick={recursive => void importBooks(recursive)} />
         </div>
       </header>
       <div className="workarea">
@@ -445,15 +571,19 @@ function App({ api }: { api: DesktopApi }) {
           <>
             <aside className="sidebar" aria-label="Library navigation">
               <div className="section-name">Library</div>
-              <button className="home-nav" aria-current={activeTab.id === 0 ? 'page' : undefined} onClick={() => activateTab(0)}>
+              <button className="home-nav" aria-current={!trashOpen && activeTab.id === 0 ? 'page' : undefined}
+                disabled={trashBusy} onClick={() => activateTab(0)}>
                 <span aria-hidden="true">▥</span> All Books <small>{total}</small>
               </button>
+              <button className="home-nav" aria-current={trashOpen ? 'page' : undefined}
+                disabled={!workspace || busy || trashBusy} onClick={openTrash}>Trash</button>
               <div className="sidebar-bottom">
                 <label className="section-name" htmlFor="theme">Appearance</label>
                 <select id="theme" value={theme.id} onChange={event => void selectTheme(event.target.value)} disabled={!workspace}>
                   {(workspace?.themes ?? [defaultTheme]).map(item => <option key={item.id} value={item.id}>{item.name} ({item.appearance === 'dark' ? 'Dark' : 'Light'})</option>)}
                 </select>
-                {workspace?.commands.map(command => <button className="text-button" key={command.id} onClick={() => runCommand(command)}>{command.label}</button>)}
+                {workspace?.commands.map(command => <button className="text-button" key={command.id}
+                  disabled={trashOpen || trashBusy} onClick={() => runCommand(command)}>{command.label}</button>)}
                 <button className="text-button" disabled={!workspace} onClick={() => {
                   void api.openExtensionsFolder().catch(() => setNotice({ tone: 'error', text: 'Could not open the extensions folder.' }))
                 }}>Open extensions folder</button>
@@ -466,7 +596,8 @@ function App({ api }: { api: DesktopApi }) {
             <Divider label="Resize library sidebar" size={leftWidth} min={160} max={280} change={setLeftWidth} direction={1} />
           </>
         )}
-        <main className="workspace" aria-label={activeTab.name} ref={panel}
+        {trashOpen ? <TrashView api={api} refresh={refresh} busy={trashBusy} back={() => setTrashOpen(false)}
+          restore={ids => changeTrash(ids, true)} /> : <main className="workspace" aria-label={activeTab.name} ref={panel}
           onScroll={event => {
             if (page?.total && restoredTab.current === activeTab.id) scroll.current[activeTab.id] = event.currentTarget.scrollTop
           }}>
@@ -482,10 +613,12 @@ function App({ api }: { api: DesktopApi }) {
                 <p>{query ? `${page?.total ?? 0} of ${total} ${words}` : `${total} ${words}`}</p>
               </div>
               <div className="view-buttons">
-                <button className="outline" disabled={!workspace} onClick={() => {
+                <button className="outline" disabled={!workspace || !!checked} onClick={() => {
                   setCreatingTab(activeTab.id)
                   setInspector(true)
                 }}>New book</button>
+                <button className="outline" aria-pressed={!!checked} disabled={!workspace || busy || trashBusy || (!checked && !page?.total)}
+                  onClick={() => setChecked(checked ? undefined : new Set())}>{checked ? 'Done selecting' : 'Select books'}</button>
                 <div className="view-mode" role="group" aria-label="Library view">
                   <button className="outline" aria-pressed={view === 'covers'} onClick={() => setView('covers')}>Covers</button>
                   <button className="outline" aria-pressed={view === 'list'} onClick={() => setView('list')}>List</button>
@@ -502,36 +635,46 @@ function App({ api }: { api: DesktopApi }) {
                 {session.closed.length > 0 && <button className="outline" disabled={!hasTabSpace(session)}
                   onClick={() => applyTabAction(restoreTab)}>Reopen closed tab</button>}
                 <button className="outline" aria-pressed={sidebar} onClick={() => setSidebar(value => !value)}>Sidebar</button>
-                <button className="outline" aria-pressed={inspector} onClick={() => setInspector(value => !value)}>Details</button>
+                <button className="outline" aria-pressed={inspector} disabled={!!checked}
+                  onClick={() => setInspector(value => !value)}>Details</button>
               </div>
             </div>
+            {checked && <div className="selection-bar">
+              <span aria-live="polite">{checked.size} selected{checked.size === maxTrashBatch ? ' · Limit reached' : ''}</span>
+              <button className="outline" disabled={!checked.size || trashBusy} onClick={() => setChecked(new Set())}>Clear selection</button>
+              <button className="primary" disabled={!checked.size || busy || trashBusy}
+                onClick={() => void changeTrash([...checked], false)}>Move to Trash</button>
+            </div>}
             {workspace && page && page.total > 0 ? (
               <VirtualBookGrid key={`${activeTab.id}:${view}:${refresh}:${pageKey}`} view={view} firstPage={page} container={panel.current}
                 restoreScroll={scroll.current[activeTab.id] ?? 0} onRestored={() => { restoredTab.current = activeTab.id }}
-                loadPage={loadPage} renderBook={item => (
-                  <button className={`${view === 'list' ? 'book-row' : 'book-tile'}${selected === item.id ? ' selected' : ''}`}
-                    aria-pressed={selected === item.id} onClick={() => selectBook(item)}
-                    onDoubleClick={() => { if (item.formats.length) void openBook(item.id) }}>
+                loadPage={loadPage} renderBook={item => {
+                  const pressed = checked ? checked.has(item.id) : selected === item.id
+                  return <button className={`${view === 'list' ? 'book-row' : 'book-tile'}${pressed ? ' selected' : ''}${checked ? ' bulk-choice' : ''}`}
+                    aria-pressed={pressed} disabled={!!checked && (trashBusy || (!pressed && checked.size === maxTrashBatch))}
+                    onClick={() => checked ? toggleBook(item.id) : selectBook(item)}
+                    onDoubleClick={() => { if (!checked && item.formats.length) void openBook(item.id) }}>
                     {view === 'covers' && <Cover book={item} />}
                     <strong>{item.title}</strong>
                     <span>{item.authors.join(', ') || 'Unknown author'}</span>
+                    {checked && <span aria-hidden="true" className="selection-check">{pressed ? '✓' : ''}</span>}
                   </button>
-                )} />
+                }} />
             ) : (
               <div className="empty">
                 {workspace ? !page && !searchFailed ? <p>Searching library…</p>
                   : !page ? <><p>Search unavailable</p>
                     <button className="outline" onClick={() => setRefresh(value => value + 1)}>Retry search</button></> : <>
                   <img src={icon} alt="" /><h2>{query ? 'No matching books' : 'Your library is empty'}</h2>
-                  <button className="outline" disabled={busy} onClick={query ? () => setQuery('') : () => void importBooks()}>
+                  <button className="outline" disabled={busy || trashBusy} onClick={query ? () => setQuery('') : () => void importBooks()}>
                     {query ? 'Clear search' : 'Import your first EPUB'}
                   </button>
                 </> : <p>{notice ? 'Library unavailable' : 'Opening library…'}</p>}
               </div>
             )}
           </div>
-        </main>
-        {inspector && (
+        </main>}
+        {inspector && !trashOpen && !checked && (
           <div className="inspector-wrap">
             <Divider label="Resize book details" size={rightWidth} min={200} max={340} change={setRightWidth} direction={-1} />
             <aside className="inspector" aria-label="Book details">
