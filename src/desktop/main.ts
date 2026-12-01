@@ -135,6 +135,21 @@ function registerHandlers(client: LibraryClient) {
       return canceled || !file ? null : client.call('attachBookFile', id, file)
     })
   })
+  handle('choose-book-cover', id => {
+    if (typeof id !== 'string' || !bookIdPattern.test(id)) throw new Error('Invalid book ID.')
+    return withFilePicker(async owner => {
+      const { canceled, filePaths: [file] } = await dialog.showOpenDialog(owner, {
+        title: 'Choose a cover image',
+        properties: ['openFile'],
+        filters: [{ name: 'Cover images', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp'] }],
+      })
+      return canceled || !file ? null : client.call('setBookCover', id, file)
+    })
+  })
+  handle('remove-book-cover', id => {
+    if (typeof id !== 'string' || !bookIdPattern.test(id)) throw new Error('Invalid book ID.')
+    return client.call('setBookCover', id, null)
+  })
   handle('open-book', async (id, format) => {
     if (typeof id !== 'string' || !bookIdPattern.test(id)) throw new Error('Invalid book ID.')
     if (format !== undefined && !isBookFormat(format)) throw new Error('Unsupported book format.')
@@ -150,15 +165,18 @@ function registerHandlers(client: LibraryClient) {
   protocol.handle('passalibre-cover', async request => {
     const url = new URL(request.url)
     const id = url.pathname.slice(1)
-    if (request.method !== 'GET' || url.host !== 'book' || !bookIdPattern.test(id) || url.search || url.hash) {
+    const revision = url.search ? Number(url.searchParams.get('v')) : 0
+    if (request.method !== 'GET' || url.host !== 'book' || !bookIdPattern.test(id) || url.hash ||
+      !Number.isSafeInteger(revision) || revision < 0 || (url.search && url.search !== `?v=${revision}`)) {
       return new Response(null, { status: 404 })
     }
     try {
-      let cover = covers.get(id)
+      const key = `${id}:${revision}`
+      let cover = covers.get(key)
       if (!cover) {
-        cover = await client.call('cover', id)
+        cover = await client.call('cover', id, revision)
         if (!cover) return new Response(null, { status: 404 })
-        covers.set(id, cover)
+        covers.set(key, cover)
       }
       return new Response(new Uint8Array(cover.bytes), {
         headers: { 'Content-Type': cover.mime, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store' },

@@ -10,6 +10,10 @@ const { Catalog, bookStoragePath } = require('../dist/desktop/library/catalog.js
 const { bookPageSize, maxBookPageOffset, maxBookQueryLength } = require('../dist/desktop/shared/contracts.js')
 const { makeEpub, png } = require('./fixtures.cjs')
 
+function summary({ additional, lastModified, recordId, formatSizes, ...book }) {
+  return book
+}
+
 async function workspace(t) {
   const folder = await mkdtemp(join(await realpath(tmpdir()), 'passalibre-test-'))
   t.after(() => rm(folder, { force: true, recursive: true }))
@@ -71,7 +75,7 @@ test('paginates catalog results by title and date added and reports the matching
   try {
     seed.exec('DROP INDEX books_imported_at')
     const insert = seed.prepare(
-      'INSERT INTO books VALUES (?, ?, ?, ?, ?, NULL, NULL, ?)',
+      'INSERT INTO books (id, title, authors_json, search_text, imported_at, cover, cover_mime, storage_path) VALUES (?, ?, ?, ?, ?, NULL, NULL, ?)',
     )
     for (let index = ids.length - 1; index >= 0; index--) {
       const author = index % 2 === 0 ? 'Élan' : 'Lark'
@@ -152,15 +156,15 @@ test('edits catalog metadata and search results while preserving the managed EPU
       const fingerprint = database.prepare("SELECT byte_length, sha256 FROM book_formats WHERE format = 'epub' AND book_id = ?")
       const identity = fingerprint.get(book.id)
       ok(identity)
-      deepEqual(catalog.bookPage('old author', 0), { books: [book], total: 1 })
+      deepEqual(catalog.bookPage('old author', 0), { books: [summary(book)], total: 1 })
       equal(catalog.workspace().bookCount, 1)
 
       const metadata = { title: 'Renamed Book', authors: ['Naomi Élan', 'Ada Grove'] }
       saved = catalog.editBook(book.id, metadata)
-      deepEqual(saved, { ...book, ...metadata })
+      deepEqual(summary(saved), { ...book, ...metadata })
       deepEqual(catalog.bookPage('old author', 0), { books: [], total: 0 })
-      deepEqual(catalog.bookPage('e\u0301lan', 0, 'added-desc'), { books: [saved], total: 1 })
-      deepEqual(catalog.books('renamed'), [saved])
+      deepEqual(catalog.bookPage('e\u0301lan', 0, 'added-desc'), { books: [summary(saved)], total: 1 })
+      deepEqual(catalog.books('renamed'), [summary(saved)])
       deepEqual(catalog.bookDetails(book.id), saved)
       equal(catalog.workspace().bookCount, 1)
       equal(await catalog.original(book.id), path)
@@ -168,7 +172,7 @@ test('edits catalog metadata and search results while preserving the managed EPU
       deepEqual(Buffer.from(catalog.cover(book.id).bytes), png)
       deepEqual(await readFile(path), await readFile(source))
       deepEqual(fingerprint.get(book.id), identity)
-      deepEqual(await catalog.importBooks([source]), { imported: [], existing: [saved], failures: [] })
+      deepEqual(await catalog.importBooks([source]), { imported: [], existing: [summary(saved)], failures: [] })
       throws(() => catalog.editBook(randomUUID(), metadata), /no longer in the library/)
     } finally {
       database.close()
@@ -182,6 +186,110 @@ test('edits catalog metadata and search results while preserving the managed EPU
     deepEqual(reopened.bookDetails(saved.id), saved)
   } finally {
     reopened.close()
+  }
+})
+
+test('imports, edits and clears standard fields without changing managed books or record IDs', async t => {
+  const { folder, library } = await workspace(t)
+  const source = join(folder, 'edition.epub')
+  await makeEpub(source, { title: 'Zebra Tales', metadata: `
+    <dc:language>pt-BR</dc:language><dc:language>invalid!</dc:language>
+    <dc:publisher>Walnut Press</dc:publisher><dc:date>2020-02-29</dc:date>
+    <dc:subject>Folklore</dc:subject><dc:subject>Adventure</dc:subject>
+    <dc:description>&lt;p&gt;An &lt;em&gt;illustrated&lt;/em&gt; edition.&lt;/p&gt;</dc:description>
+    <dc:identifier>urn:isbn:9780140328721</dc:identifier><dc:rights>CC-BY-4.0</dc:rights>
+    <dc:type>Book</dc:type><meta name="calibre:book_producer" content="Booklane"/>
+    <meta name="calibre:title_sort" content="A Zebra Tale"/><meta name="calibre:author_sort" content="Grove, Ada"/>
+    <meta name="calibre:rating" content="3.5"/><meta name="calibre:pages" content="225"/>
+    <meta property="belongs-to-collection" id="series">Woodland</meta>
+    <meta property="collection-type" refines="#series">series</meta>
+    <meta property="group-position" refines="#series">2.5</meta>` })
+  const catalog = await Catalog.open(library)
+  let saved
+  try {
+    const result = await catalog.importBooks([source])
+    deepEqual(result.failures, [])
+    const [book] = result.imported
+    const details = catalog.bookDetails(book.id)
+    ok(!Object.hasOwn(book, 'additional'))
+    deepEqual(details.additional, {
+      titleSort: 'A Zebra Tale', authorSort: 'Grove, Ada', publisher: 'Walnut Press',
+      series: 'Woodland', seriesIndex: 2.5, tags: ['Folklore', 'Adventure'], languages: ['en', 'pt-BR'],
+      publicationDate: '2020-02-29', rating: 3.5, comments: '<p>An <em>illustrated</em> edition.</p>',
+      commentsFormat: 'html', pages: 225, rights: 'CC-BY-4.0', publicationType: 'Book', bookProducer: 'Booklane',
+      identifiers: [
+        { type: 'uuid', value: '6738bf84-49aa-425e-90b0-e0b7d0be510f' },
+        { type: 'isbn', value: '9780140328721' },
+      ],
+    })
+    const otherSource = join(folder, 'beryl.epub')
+    await makeEpub(otherSource, { title: 'Beryl', metadata: '<dc:description>A <b>bold</b> &amp; brave book.</dc:description>' })
+    const { imported: [other] } = await catalog.importBooks([otherSource])
+    equal(catalog.bookDetails(other.id).additional.comments, 'A <b>bold</b> &amp; brave book.')
+    deepEqual(catalog.bookPage('', 0).books.map(({ id }) => id), [book.id, other.id])
+    deepEqual(catalog.bookPage('walnut press', 0).books, [book])
+    deepEqual(catalog.bookPage('ISBN:9780140328721', 0).books, [book])
+    const passthrough = catalog.editBook(book.id, { title: book.title, authors: book.authors })
+    deepEqual(passthrough.additional, details.additional)
+
+    saved = catalog.editBook(book.id, {
+      title: book.title, authors: ['Naomi Élan'], importedAt: '2019-03-01',
+      additional: {
+        publicationDate: '1999-10', rating: 0,
+        identifiers: [{ type: 'ISBN', value: '9780140328721' }, { type: 'doi', value: '10.1000/example' }],
+      },
+    })
+    equal(saved.recordId, details.recordId)
+    equal(saved.importedAt, '2019-03-01T00:00:00.000Z')
+    ok(saved.lastModified >= details.lastModified)
+    deepEqual(saved.additional, {
+      publicationDate: '1999-10', rating: 0,
+      identifiers: [{ type: 'isbn', value: '9780140328721' }, { type: 'doi', value: '10.1000/example' }],
+    })
+    deepEqual(catalog.bookPage('', 0).books.map(({ id }) => id), [other.id, book.id])
+    deepEqual(catalog.bookPage('', 0, 'added-asc').books.map(({ id }) => id), [book.id, other.id])
+    deepEqual(catalog.bookPage('walnut press', 0).books, [])
+    deepEqual(catalog.bookPage('10.1000/example', 0).books, [summary(saved)])
+    throws(() => catalog.editBook(book.id, { ...saved, additional: { publicationDate: '2019-02-29' } }), /publication date/)
+    throws(() => catalog.editBook(book.id, { ...saved, additional: { rating: 6 } }), /between 0 and 5/)
+    throws(() => catalog.editBook(book.id, { ...saved, additional: { identifiers: [{ type: '', value: '1' }] } }), /type:value/)
+    deepEqual(await readFile(await catalog.original(book.id)), await readFile(source))
+  } finally {
+    catalog.close()
+  }
+  const reopened = await Catalog.open(library)
+  try {
+    deepEqual(reopened.bookDetails(saved.id), saved)
+  } finally {
+    reopened.close()
+  }
+})
+
+test('replaces and removes the catalog cover without changing the embedded cover', async t => {
+  const { folder, library } = await workspace(t)
+  const source = join(folder, 'book.epub')
+  const coverFile = join(folder, 'cover.gif')
+  const gif = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64')
+  await makeEpub(source)
+  await writeFile(coverFile, gif)
+  const catalog = await Catalog.open(library)
+  try {
+    const { imported: [book] } = await catalog.importBooks([source])
+    await rejects(catalog.setBookCover(book.id, source), /Select a PNG/)
+    equal(catalog.cover(book.id, 0).mime, 'image/png')
+    const updated = await catalog.setBookCover(book.id, coverFile)
+    equal(updated.coverRevision, 1)
+    equal(catalog.cover(book.id, 0), undefined)
+    equal(catalog.cover(book.id, updated.coverRevision).mime, 'image/gif')
+    deepEqual(Buffer.from(catalog.cover(book.id).bytes), gif)
+    const removed = await catalog.setBookCover(book.id, null)
+    equal(removed.coverRevision, 2)
+    equal(removed.hasCover, false)
+    equal(catalog.cover(book.id), undefined)
+    deepEqual(await readFile(await catalog.original(book.id)), await readFile(source))
+    deepEqual(await catalog.importBooks([source]), { imported: [], existing: [summary(removed)], failures: [] })
+  } finally {
+    catalog.close()
   }
 })
 
@@ -274,21 +382,84 @@ test('migrates v3 EPUB records and their fingerprints in place', async t => {
   const catalog = await Catalog.open(library)
   try {
     const book = catalog.bookDetails(id)
-    deepEqual(book, {
+    deepEqual(summary(book), {
       id, title: 'Edited Title', authors: ['Edited Author'], importedAt: '2026-12-01', hasCover: true, formats: ['epub'],
     })
+    equal(book.recordId, 1)
+    equal(book.lastModified, book.importedAt)
+    deepEqual(book.additional, {})
+    deepEqual(book.formatSizes, { epub: bytes.length })
     equal(await catalog.original(id), original)
     deepEqual(await readFile(original), bytes)
-    deepEqual(await catalog.importBooks([source]), { imported: [], existing: [book], failures: [] })
+    deepEqual(await catalog.importBooks([source]), { imported: [], existing: [summary(book)], failures: [] })
     equal(Buffer.compare(Buffer.from(catalog.cover(id).bytes), png), 0)
   } finally {
     catalog.close()
   }
   const migrated = new DatabaseSync(join(library, 'catalog.sqlite'), { readOnly: true })
   try {
-    equal(migrated.prepare('PRAGMA user_version').get().user_version, 4)
+    equal(migrated.prepare('PRAGMA user_version').get().user_version, 5)
   } finally {
     migrated.close()
+  }
+})
+
+test('upgrades v4 records with a PDF and keeps numeric IDs across database maintenance', async t => {
+  const { library, folder } = await workspace(t)
+  const pdf = join(folder, 'source.pdf')
+  const bytes = Buffer.from('%PDF-1.7\n%%EOF\n')
+  await writeFile(pdf, bytes)
+  const initial = await Catalog.open(library)
+  const book = initial.createBook({ title: 'V4 entry', authors: ['Ada Grove'] })
+  await initial.attachBookFile(book.id, pdf)
+  initial.setTheme('passalibre.dark')
+  const expectedPath = await initial.original(book.id, 'pdf')
+  initial.close()
+
+  const fixture = new DatabaseSync(join(library, 'catalog.sqlite'))
+  try {
+    fixture.exec(`
+      DROP TRIGGER books_assign_record_id;
+      DROP TABLE book_record_ids;
+      DROP INDEX books_title;
+      ALTER TABLE books DROP COLUMN metadata_json;
+      ALTER TABLE books DROP COLUMN last_modified;
+      ALTER TABLE books DROP COLUMN cover_revision;
+      CREATE INDEX books_title ON books(title COLLATE NOCASE, id);
+      PRAGMA user_version = 4;
+    `)
+  } finally {
+    fixture.close()
+  }
+
+  const migrated = await Catalog.open(library)
+  let saved
+  try {
+    const details = migrated.bookDetails(book.id)
+    equal(details.recordId, 1)
+    equal(details.lastModified, details.importedAt)
+    deepEqual(details.formatSizes, { pdf: bytes.length })
+    equal(migrated.workspace().themeId, 'passalibre.dark')
+    equal(await migrated.original(book.id, 'pdf'), expectedPath)
+    deepEqual(await readFile(expectedPath), bytes)
+    saved = migrated.editBook(book.id, { title: 'V5 entry', authors: [] })
+    equal(saved.recordId, details.recordId)
+    equal(migrated.createBook({ title: 'New entry', authors: [] }).recordId, 2)
+  } finally {
+    migrated.close()
+  }
+
+  const maintenance = new DatabaseSync(join(library, 'catalog.sqlite'))
+  try {
+    maintenance.exec('VACUUM')
+  } finally {
+    maintenance.close()
+  }
+  const reopened = await Catalog.open(library)
+  try {
+    deepEqual(reopened.bookDetails(book.id), saved)
+  } finally {
+    reopened.close()
   }
 })
 
@@ -307,7 +478,7 @@ test('persists metadata-only records and attaches EPUB and PDF in the same stabl
     deepEqual(first.bookPage('shelf', 0).books, [])
     book = first.createBook({ title: ' Shelf Title ', authors: [' Ada Grove '] })
     deepEqual(book.formats, [])
-    deepEqual(first.bookPage('shelf', 0).books, [book])
+    deepEqual(first.bookPage('shelf', 0).books, [summary(book)])
     equal(first.workspace().bookCount, 1)
     await rejects(first.original(book.id), /does not have/)
   } finally {
@@ -319,7 +490,8 @@ test('persists metadata-only records and attaches EPUB and PDF in the same stabl
     deepEqual(catalog.bookDetails(book.id), book)
     const renamed = catalog.editBook(book.id, { title: 'Renamed Shelf', authors: ['Another Author'] })
     const withPdf = await catalog.attachBookFile(book.id, pdf)
-    deepEqual(withPdf, { ...renamed, formats: ['pdf'] })
+    deepEqual(summary(withPdf), { ...summary(renamed), formats: ['pdf'] })
+    deepEqual(withPdf.formatSizes, { pdf: pdfBytes.length })
     const pdfPath = await catalog.original(book.id)
     equal(pdfPath, join(library, 'books', 'Ada Grove', `Shelf Title [${book.id}]`, 'book.pdf'))
     deepEqual(await readFile(pdfPath), pdfBytes)
@@ -327,14 +499,15 @@ test('persists metadata-only records and attaches EPUB and PDF in the same stabl
     await rejects(catalog.original(book.id, '../pdf'), /Unsupported/)
     await rejects(catalog.attachBookFile(book.id, pdf), /already has a PDF/)
     const both = await catalog.attachBookFile(book.id, epub)
-    deepEqual(both, { ...renamed, formats: ['epub', 'pdf'], hasCover: true })
+    deepEqual(summary(both), { ...summary(renamed), formats: ['epub', 'pdf'], hasCover: true, coverRevision: 1 })
+    deepEqual(both.formatSizes, { epub: epubBytes.length, pdf: pdfBytes.length })
     const epubPath = await catalog.original(book.id)
     equal(epubPath, join(dirname(pdfPath), 'book.epub'))
     equal(await catalog.original(book.id, 'pdf'), pdfPath)
     deepEqual(await readFile(epubPath), epubBytes)
     deepEqual(await readFile(epub), epubBytes)
     deepEqual(await readFile(pdf), pdfBytes)
-    deepEqual(await catalog.importBooks([epub]), { imported: [], existing: [both], failures: [] })
+    deepEqual(await catalog.importBooks([epub]), { imported: [], existing: [summary(both)], failures: [] })
     if (process.platform !== 'win32') {
       await rm(pdfPath)
       await symlink(pdf, pdfPath, 'file')
@@ -776,7 +949,7 @@ test('imports a complete public-domain EPUB, searches its author and preserves i
     equal(book.title, 'The Yellow Wallpaper')
     deepEqual(book.authors, ['Charlotte Perkins Gilman'])
     equal(book.hasCover, false)
-    deepEqual(catalog.bookPage('gilman', 0), { books: [book], total: 1 })
+    deepEqual(catalog.bookPage('gilman', 0), { books: [summary(book)], total: 1 })
     deepEqual(await readFile(await catalog.original(book.id)), await readFile(source))
   } finally {
     catalog.close()

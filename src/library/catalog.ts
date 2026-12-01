@@ -3,9 +3,9 @@ import { constants, linkSync, renameSync } from 'node:fs'
 import { chmod, copyFile, lstat, mkdir, open, opendir, realpath, rm, type FileHandle } from 'node:fs/promises'
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { bookIdPattern, bookPageSize, isBookFormat, legacyLibraryMessage, parseBookEditRequest, parseBookMetadata, parseBookPageRequest, type Book, type BookFormat, type BookMetadata, type BookPage, type BookSort, type ImportResult, type Workspace } from '../shared/contracts.js'
+import { bookIdPattern, bookPageSize, isBookFormat, legacyLibraryMessage, parseBookEditRequest, parseBookMetadata, parseBookPageRequest, type Book, type BookDetails, type BookFormat, type BookMetadata, type BookPage, type BookSort, type ImportResult, type Workspace } from '../shared/contracts.js'
 import { bookStoragePath, isStoppedProcess, managedBookPath, reconcilePendingCopies, removeEmptyBookFolder, removeInterruptedBook, removeUnindexedFile, requireDirectory, stagedBookPath } from './book-storage.js'
-import { inspectEpub, type Cover } from './epub.js'
+import { inspectEpub, readCoverImage, type Cover } from './epub.js'
 import { loadExtensions } from './extensions.js'
 import { readThemeImage } from './theme-styles.js'
 
@@ -14,12 +14,13 @@ export { bookStoragePath } from './book-storage.js'
 const maxBookBytes = 512 * 1024 * 1024
 const defaultTheme = 'passalibre.light'
 const bookProjection = `
-  id, title, authors_json, imported_at, cover IS NOT NULL AS has_cover,
+  id, title, authors_json, imported_at, cover IS NOT NULL AS has_cover, cover_revision,
   (SELECT json_group_array(format ORDER BY format) FROM book_formats WHERE book_id = books.id) AS formats_json
 `
+const canonicalTitle = "COALESCE(json_extract(metadata_json, '$.titleSort'), title) COLLATE NOCASE"
 const bookOrders: Record<BookSort, string> = {
-  'title-asc': 'ORDER BY title COLLATE NOCASE, id',
-  'title-desc': 'ORDER BY title COLLATE NOCASE DESC, id DESC',
+  'title-asc': `ORDER BY ${canonicalTitle}, id`,
+  'title-desc': `ORDER BY ${canonicalTitle} DESC, id DESC`,
   'added-asc': 'ORDER BY imported_at, id',
   'added-desc': 'ORDER BY imported_at DESC, id DESC',
 }
@@ -55,10 +56,19 @@ interface BookRow {
   authors_json: string
   imported_at: string
   has_cover: number
+  cover_revision: number
   formats_json: string
 }
 
 const searchKey = (text: string) => text.normalize('NFKC').toLowerCase()
+
+function bookSearchText({ title, authors, additional = {} }: BookMetadata) {
+  const { titleSort, authorSort, series, publisher, tags = [], languages = [], identifiers = [],
+    bookProducer, rights, publicationType } = additional
+  return searchKey([title, ...authors, titleSort, authorSort, series, publisher, ...tags, ...languages,
+    ...identifiers.flatMap(({ type, value }) => [value, `${type}:${value}`]),
+    bookProducer, rights, publicationType].filter(Boolean).join('\n'))
+}
 
 async function fingerprint(file: FileHandle, format: BookFormat = 'epub') {
   const hash = createHash('sha256')
@@ -79,6 +89,7 @@ function bookFromRow(row: BookRow): Book {
     importedAt: row.imported_at,
     hasCover: Boolean(row.has_cover),
     formats: JSON.parse(row.formats_json),
+    ...(row.cover_revision ? { coverRevision: row.cover_revision } : {}),
   }
 }
 
@@ -103,7 +114,7 @@ export class Catalog {
       database.exec('BEGIN IMMEDIATE')
       const version = Number(database.prepare('PRAGMA user_version').get()?.user_version)
       if (version === 1 || version === 2) throw new Error(legacyLibraryMessage)
-      if (version !== 0 && version !== 3 && version !== 4) throw new Error('This library requires a newer version of Passalibre.')
+      if (![0, 3, 4, 5].includes(version)) throw new Error('This library requires a newer version of Passalibre.')
       requireDirectory(booksFolder, true)
       if (version === 0) database.exec(`
         CREATE TABLE books (
@@ -131,6 +142,22 @@ export class Catalog {
         INSERT INTO book_formats SELECT book_id, 'epub', byte_length, sha256 FROM book_fingerprints;
         DROP TABLE book_fingerprints;
         PRAGMA user_version = 4;
+      `)
+      if (version < 5) database.exec(`
+        ALTER TABLE books ADD COLUMN metadata_json TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(metadata_json));
+        ALTER TABLE books ADD COLUMN last_modified TEXT;
+        ALTER TABLE books ADD COLUMN cover_revision INTEGER NOT NULL DEFAULT 0;
+        DROP INDEX IF EXISTS books_title;
+        CREATE INDEX books_title ON books(${canonicalTitle}, id);
+        CREATE TABLE book_record_ids (
+          record_id INTEGER PRIMARY KEY AUTOINCREMENT,
+          book_id TEXT NOT NULL UNIQUE REFERENCES books(id) ON DELETE CASCADE
+        ) STRICT;
+        INSERT INTO book_record_ids (book_id) SELECT id FROM books ORDER BY rowid;
+        CREATE TRIGGER books_assign_record_id AFTER INSERT ON books BEGIN
+          INSERT INTO book_record_ids (book_id) VALUES (new.id);
+        END;
+        PRAGMA user_version = 5;
       `)
       database.exec('CREATE INDEX IF NOT EXISTS books_imported_at ON books(imported_at, id)')
       const pendingFiles = database.prepare('SELECT * FROM pending_book_files').all() as unknown as PendingBookFile[]
@@ -201,35 +228,55 @@ export class Catalog {
     return { books: (rows as unknown as BookRow[]).map(bookFromRow), total }
   }
 
-  bookDetails(id: string): Book | null {
+  bookDetails(id: string): BookDetails | null {
     if (!bookIdPattern.test(id)) throw new Error('Invalid book ID.')
-    const row = this.database.prepare(`SELECT ${bookProjection} FROM books WHERE id = ?`).get(id)
-    return row ? bookFromRow(row as unknown as BookRow) : null
+    const row = this.database.prepare(`
+      SELECT ${bookProjection}, metadata_json,
+        COALESCE(last_modified, imported_at) AS modified,
+        (SELECT record_id FROM book_record_ids WHERE book_id = books.id) AS record_id,
+        (SELECT json_group_object(format, byte_length) FROM book_formats WHERE book_id = books.id) AS sizes
+      FROM books WHERE id = ?
+    `).get(id)
+    if (!row) return null
+    return {
+      ...bookFromRow(row as unknown as BookRow),
+      additional: JSON.parse(String(row.metadata_json)),
+      lastModified: String(row.modified),
+      recordId: Number(row.record_id),
+      formatSizes: JSON.parse(String(row.sizes)),
+    }
   }
 
-  createBook(metadata: BookMetadata): Book {
-    const { title, authors } = parseBookMetadata(metadata)
+  createBook(metadata: BookMetadata): BookDetails {
+    const parsed = parseBookMetadata(metadata)
+    const { title, authors, additional = {} } = parsed
     const id = randomUUID()
-    const importedAt = new Date().toISOString()
+    const now = new Date().toISOString()
     this.database.prepare(`
-      INSERT INTO books (id, title, authors_json, search_text, imported_at, storage_path)
-      VALUES (?, ?, ?, ?, ?, ?)
-    `).run(id, title, JSON.stringify(authors), searchKey([title, ...authors].join('\n')), importedAt,
-      bookStoragePath(id, title, authors[0]))
+      INSERT INTO books (id, title, authors_json, search_text, imported_at, storage_path, metadata_json, last_modified)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(id, title, JSON.stringify(authors), bookSearchText(parsed), parsed.importedAt ?? now,
+      bookStoragePath(id, title, authors[0]), JSON.stringify(additional), now)
     this.bookCount = undefined
     this.matchingCount = undefined
-    return { id, title, authors, importedAt, hasCover: false, formats: [] }
+    return this.bookDetails(id)!
   }
 
-  editBook(id: string, metadata: BookMetadata): Book {
-    const { id: bookId, metadata: { title, authors } } = parseBookEditRequest(id, metadata)
-    const row = this.database.prepare(`
-      UPDATE books SET title = ?, authors_json = ?, search_text = ? WHERE id = ?
-      RETURNING ${bookProjection}
-    `).get(title, JSON.stringify(authors), searchKey([title, ...authors].join('\n')), bookId)
-    if (!row) throw new Error('This book is no longer in the library.')
+  editBook(id: string, metadata: BookMetadata): BookDetails {
+    const { metadata: parsed } = parseBookEditRequest(id, metadata)
+    const book = this.transaction(() => {
+      const previous = this.bookDetails(id)
+      if (!previous) throw new Error('This book is no longer in the library.')
+      const additional = parsed.additional ?? previous.additional
+      this.database.prepare(`
+        UPDATE books SET title = ?, authors_json = ?, search_text = ?, imported_at = ?,
+          metadata_json = ?, last_modified = ? WHERE id = ?
+      `).run(parsed.title, JSON.stringify(parsed.authors), bookSearchText({ ...parsed, additional }),
+        parsed.importedAt ?? previous.importedAt, JSON.stringify(additional), new Date().toISOString(), id)
+      return this.bookDetails(id)!
+    })
     this.matchingCount = undefined
-    return bookFromRow(row as unknown as BookRow)
+    return book
   }
 
   workspace(): Workspace {
@@ -254,10 +301,25 @@ export class Catalog {
     return readThemeImage(resources.directory, asset)
   }
 
-  cover(id: string): Cover | undefined {
-    const row = this.database.prepare('SELECT cover, cover_mime FROM books WHERE id = ?').get(id)
+  cover(id: string, revision?: number): Cover | undefined {
+    const row = this.database.prepare(`
+      SELECT cover, cover_mime FROM books WHERE id = ? AND (? IS NULL OR cover_revision = ?)
+    `).get(id, revision ?? null, revision ?? null)
     if (!row?.cover) return undefined
     return { bytes: row.cover, mime: row.cover_mime } as Cover
+  }
+
+  async setBookCover(id: string, source: string | null): Promise<BookDetails> {
+    if (!bookIdPattern.test(id)) throw new Error('Invalid book ID.')
+    const cover = source === null ? undefined : await readCoverImage(source)
+    return this.transaction(() => {
+      const mutation = this.database.prepare(`
+        UPDATE books SET cover = ?, cover_mime = ?, cover_revision = cover_revision + 1, last_modified = ?
+        WHERE id = ?
+      `).run(cover?.bytes ?? null, cover?.mime ?? null, new Date().toISOString(), id)
+      if (!mutation.changes) throw new Error('This book is no longer in the library.')
+      return this.bookDetails(id)!
+    })
   }
 
   async original(id: string, format?: BookFormat): Promise<string> {
@@ -278,7 +340,7 @@ export class Catalog {
     throw new Error(`The managed ${selected.toUpperCase()} file is unavailable.`)
   }
 
-  async attachBookFile(id: string, source: string): Promise<Book> {
+  async attachBookFile(id: string, source: string): Promise<BookDetails> {
     if (!bookIdPattern.test(id)) throw new Error('Invalid book ID.')
     const format = extname(source).slice(1).toLowerCase()
     if (!isBookFormat(format)) throw new Error('Select an EPUB or PDF file.')
@@ -305,8 +367,10 @@ export class Catalog {
           throw error
         }
         this.database.prepare('INSERT INTO book_formats VALUES (?, ?, ?, ?)').run(id, format, byteLength, sha256)
+        this.database.prepare('UPDATE books SET last_modified = ? WHERE id = ?').run(new Date().toISOString(), id)
         if (cover) this.database.prepare(`
-          UPDATE books SET cover = ?, cover_mime = ? WHERE id = ? AND cover IS NULL
+          UPDATE books SET cover = ?, cover_mime = ?, cover_revision = cover_revision + 1
+          WHERE id = ? AND cover IS NULL
         `).run(cover.bytes, cover.mime, id)
         this.clearPendingFile(stageId)
         return this.bookDetails(id)!
@@ -496,7 +560,7 @@ export class Catalog {
         let existing = this.findFingerprint(byteLength, sha256, invalid)
         if (!existing) {
           parsed ??= await inspect(pending, basename(file, extname(file)).slice(0, 500))
-          const { title, authors, cover } = parsed
+          const { title, authors, cover, metadata: additional = {} } = parsed
           if (!placement) {
             placement = managedBookPath(this.booksFolder, id, bookStoragePath(id, title, authors[0]), 'new')
             // Record ownership of this new directory before moving the EPUB into it.
@@ -512,15 +576,15 @@ export class Catalog {
             renameSync(pending, managed)
             moved = true
             this.database.prepare(`
-              INSERT INTO books (id, title, authors_json, search_text, imported_at, cover, cover_mime, storage_path)
-              VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+              INSERT INTO books (id, title, authors_json, search_text, imported_at, cover, cover_mime, storage_path, metadata_json)
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             `).run(
-              id, title, JSON.stringify(authors), searchKey([title, ...authors].join('\n')), importedAt,
-              cover?.bytes ?? null, cover?.mime ?? null, storagePath,
+              id, title, JSON.stringify(authors), bookSearchText({ title, authors, additional }), importedAt,
+              cover?.bytes ?? null, cover?.mime ?? null, storagePath, JSON.stringify(additional),
             )
             this.database.prepare('INSERT INTO book_formats VALUES (?, ?, ?, ?)').run(id, 'epub', byteLength, sha256)
             this.database.prepare('DELETE FROM pending_books WHERE id = ?').run(id)
-            return this.bookDetails(id)!
+            return bookFromRow(this.database.prepare(`SELECT ${bookProjection} FROM books WHERE id = ?`).get(id) as unknown as BookRow)
           })
           if (inserted) {
             committed = true

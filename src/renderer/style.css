@@ -122,17 +122,28 @@ button:focus-visible, input:focus-visible, select:focus-visible, .divider:focus-
 .inspector h2 { margin: 0 0 5px; font: 700 24px/1.18 Georgia, serif; overflow-wrap: anywhere; }
 .inspector p { color: var(--muted); margin: 0; overflow-wrap: anywhere; }
 .inspector dl { margin: 22px 0; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); padding: 9px 0; }
-.inspector dl > div { display: flex; justify-content: space-between; gap: 8px; }
+.inspector dl > div { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 8px; padding: 3px 0; }
 .inspector dt { color: var(--muted); }
-.inspector dd { margin: 0; }
+.inspector dd { margin: 0; overflow-wrap: anywhere; }
 .inspector .primary { width: 100%; }
-.inspector-actions, .metadata-editor, .metadata-editor label { display: grid; gap: 8px; }
-.metadata-editor input, .metadata-editor textarea {
+.inspector-actions, .metadata-editor, .metadata-editor fieldset, .metadata-editor label { display: grid; gap: 8px; }
+.inspector-actions { margin-top: 14px; }
+.cover-actions summary, .metadata-editor summary { cursor: pointer; }
+.cover-actions button { width: 100%; margin-top: 6px; }
+.metadata-editor fieldset { min-width: 0; padding: 0; border: 0; margin: 0; }
+.metadata-editor details > label { margin-top: 8px; }
+.metadata-editor input, .metadata-editor textarea, .metadata-editor select {
   min-width: 0; width: 100%; padding: 6px; border: 1px solid var(--border); border-radius: 5px;
   background: var(--surface); color: var(--ink); font: inherit;
 }
 .metadata-editor textarea { resize: vertical; }
 .metadata-editor .metadata-error { color: var(--error); }
+.metadata-actions { position: sticky; bottom: 0; display: grid; grid-template-columns: 1fr auto; gap: 6px; padding: 8px 0; background: var(--panel); }
+.comments-section h3 { margin: 0 0 6px; font-size: 1em; }
+.book-comments { overflow-wrap: anywhere; }
+.book-comments p + p { margin-top: 8px; }
+.book-comments pre { white-space: pre-wrap; }
+.plain-comments { white-space: pre-wrap; }
 .status { min-height: 27px; max-height: 90px; overflow: auto; border-top: 1px solid var(--border); padding: 5px 25px; color: var(--muted); font-size: 12px; background: var(--surface); overflow-wrap: anywhere; }
 .status[data-tone="error"] { color: var(--error); }
 .import-failures { margin-top: 3px; }

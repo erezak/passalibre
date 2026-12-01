@@ -8,6 +8,7 @@ export type BookSort = typeof bookSorts[number]
 export const defaultBookSort: BookSort = 'title-asc'
 export const maxBookMetadataLength = 500
 export const maxBookAuthors = 50
+export const maxBookCommentsLength = 20_000
 export type BookFormat = 'epub' | 'pdf'
 
 export function isBookFormat(value: unknown): value is BookFormat {
@@ -30,11 +31,117 @@ export function parseBookPageRequest(query: unknown, offset: unknown, sort: unkn
 export interface BookMetadata {
   title: string
   authors: string[]
+  importedAt?: string
+  additional?: AdditionalBookMetadata
+}
+
+export const bookTextFields = {
+  titleSort: 'Title sort', authorSort: 'Author sort', publisher: 'Publisher', series: 'Series',
+  bookProducer: 'Book producer', rights: 'Rights', publicationType: 'Publication type',
+} as const
+
+export interface AdditionalBookMetadata extends Partial<Record<keyof typeof bookTextFields, string>> {
+  seriesIndex?: number
+  publicationDate?: string
+  tags?: string[]
+  languages?: string[]
+  rating?: number
+  comments?: string
+  commentsFormat?: 'text' | 'html'
+  identifiers?: { type: string; value: string }[]
+  pages?: number
+}
+
+function record(value: unknown): Record<string, unknown> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid book metadata.')
+  return value as Record<string, unknown>
+}
+
+function optionalText(value: unknown, label: string, limit = maxBookMetadataLength) {
+  if (value === undefined) return undefined
+  if (typeof value !== 'string' || value.length > limit) throw new Error(`${label} must be at most ${limit} characters.`)
+  return value.trim() || undefined
+}
+
+function validDate(value: string) {
+  const timestamp = Date.parse(value + 'T00:00:00.000Z')
+  return Number.isFinite(timestamp) && new Date(timestamp).toISOString().slice(0, 10) === value
+}
+
+export function parseAdditionalBookMetadata(value: unknown): AdditionalBookMetadata {
+  const input = record(value)
+  const result: AdditionalBookMetadata = {}
+  for (const key of Object.keys(bookTextFields) as (keyof typeof bookTextFields)[]) {
+    const text = optionalText(input[key], bookTextFields[key])
+    if (text) result[key] = text
+  }
+  const publicationDate = optionalText(input.publicationDate, 'Publication date')
+  if (publicationDate) {
+    const expanded = publicationDate.length === 4 ? publicationDate + '-01-01'
+      : publicationDate.length === 7 ? publicationDate + '-01' : publicationDate
+    if (!/^\d{4}(?:-\d{2}(?:-\d{2})?)?$/.test(publicationDate) || !validDate(expanded)) {
+      throw new Error('Enter a publication date as YYYY, YYYY-MM or YYYY-MM-DD.')
+    }
+    result.publicationDate = publicationDate
+  }
+  const { seriesIndex, rating, pages, commentsFormat } = input
+  if (seriesIndex !== undefined) {
+    if (typeof seriesIndex !== 'number' || !Number.isFinite(seriesIndex)) throw new Error('Enter a valid series index.')
+    result.seriesIndex = seriesIndex
+  }
+  if (rating !== undefined) {
+    if (typeof rating !== 'number' || !Number.isFinite(rating) || rating < 0 || rating > 5) {
+      throw new Error('Enter a rating between 0 and 5.')
+    }
+    result.rating = rating
+  }
+  if (pages !== undefined) {
+    if (typeof pages !== 'number' || !Number.isSafeInteger(pages) || pages < 1) throw new Error('Enter a positive page count.')
+    result.pages = pages
+  }
+  for (const [key, label] of [['tags', 'tags'], ['languages', 'language codes']] as const) {
+    const values = input[key]
+    if (values === undefined) continue
+    if (!Array.isArray(values) || values.length > maxBookAuthors) throw new Error(`Enter up to ${maxBookAuthors} ${label}.`)
+    const cleaned = Array.from(values, item => {
+      const text = optionalText(item, label)
+      if (key === 'languages' && text && !/^[a-z]{2,3}(?:-[a-z0-9]{1,8})*$/i.test(text)) {
+        throw new Error('Enter language codes such as en, fra or pt-BR.')
+      }
+      return text
+    }).filter((item): item is string => Boolean(item))
+    if (cleaned.length) result[key] = [...new Map(cleaned.map(item => [item.toLowerCase(), item])).values()]
+  }
+  if (input.identifiers !== undefined) {
+    if (!Array.isArray(input.identifiers) || input.identifiers.length > maxBookAuthors) {
+      throw new Error(`Enter up to ${maxBookAuthors} identifiers.`)
+    }
+    const identifiers = Array.from(input.identifiers, identifier => {
+      const entry = record(identifier)
+      const type = optionalText(entry.type, 'Identifier type')?.toLowerCase()
+      const text = optionalText(entry.value, 'Identifier value')
+      if (!type || !/^[a-z][a-z0-9._-]*$/.test(type) || !text) {
+        throw new Error('Enter each identifier as type:value, such as isbn:9780140328721.')
+      }
+      return { type, value: text }
+    })
+    const unique = new Set(identifiers.map(({ type, value }) => JSON.stringify([type, value])))
+    if (unique.size !== identifiers.length) throw new Error('Remove duplicate identifiers.')
+    if (identifiers.length) result.identifiers = identifiers
+  }
+  const comments = optionalText(input.comments, 'Comments', maxBookCommentsLength)
+  if (commentsFormat !== undefined && commentsFormat !== 'text' && commentsFormat !== 'html') {
+    throw new Error('Invalid comments format.')
+  }
+  if (comments) {
+    result.comments = comments
+    result.commentsFormat = commentsFormat ?? 'text'
+  }
+  return result
 }
 
 export function parseBookMetadata(value: unknown): BookMetadata {
-  if (!value || typeof value !== 'object') throw new Error('Enter a book title and authors.')
-  const { title, authors } = value as { title?: unknown; authors?: unknown }
+  const { title, authors, importedAt, additional } = record(value)
   if (typeof title !== 'string' || !title.trim() || title.length > maxBookMetadataLength) {
     throw new Error(`Enter a title from 1 to ${maxBookMetadataLength} characters.`)
   }
@@ -43,7 +150,18 @@ export function parseBookMetadata(value: unknown): BookMetadata {
   )) {
     throw new Error(`Enter up to ${maxBookAuthors} authors with at most ${maxBookMetadataLength} characters each.`)
   }
-  return { title: title.trim(), authors: authors.map(author => author.trim()) }
+  const metadata: BookMetadata = { title: title.trim(), authors: authors.map(author => author.trim()) }
+  if (importedAt !== undefined) {
+    if (typeof importedAt !== 'string') throw new Error('Enter a valid date added.')
+    const timestamp = /^\d{4}-\d{2}-\d{2}$/.test(importedAt) ? importedAt + 'T00:00:00.000Z' : importedAt
+    if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(timestamp) ||
+        !Number.isFinite(Date.parse(timestamp)) || new Date(timestamp).toISOString() !== timestamp) {
+      throw new Error('Enter a valid date added.')
+    }
+    metadata.importedAt = timestamp
+  }
+  if (additional !== undefined) metadata.additional = parseAdditionalBookMetadata(additional)
+  return metadata
 }
 
 export function parseBookEditRequest(id: unknown, metadata: unknown) {
@@ -51,11 +169,19 @@ export function parseBookEditRequest(id: unknown, metadata: unknown) {
   return { id, metadata: parseBookMetadata(metadata) }
 }
 
-export interface Book extends BookMetadata {
+export interface Book extends Pick<BookMetadata, 'title' | 'authors'> {
   id: string
   importedAt: string
   hasCover: boolean
   formats: BookFormat[]
+  coverRevision?: number
+}
+
+export interface BookDetails extends Book {
+  additional: AdditionalBookMetadata
+  lastModified: string
+  recordId: number
+  formatSizes: Partial<Record<BookFormat, number>>
 }
 
 export interface BookPage {
@@ -98,10 +224,12 @@ export interface ImportResult {
 export interface DesktopApi {
   workspace(): Promise<Workspace>
   bookPage(query: string, offset: number, sort?: BookSort): Promise<BookPage>
-  bookDetails(id: string): Promise<Book | null>
-  editBook(id: string, metadata: BookMetadata): Promise<Book>
-  createBook(metadata: BookMetadata): Promise<Book>
-  attachBookFile(id: string): Promise<Book | null>
+  bookDetails(id: string): Promise<BookDetails | null>
+  editBook(id: string, metadata: BookMetadata): Promise<BookDetails>
+  createBook(metadata: BookMetadata): Promise<BookDetails>
+  attachBookFile(id: string): Promise<BookDetails | null>
+  chooseBookCover(id: string): Promise<BookDetails | null>
+  removeBookCover(id: string): Promise<BookDetails>
   importBooks(): Promise<ImportResult>
   importFolder(recursive: boolean): Promise<ImportResult | null>
   openBook(id: string, format?: BookFormat): Promise<void>

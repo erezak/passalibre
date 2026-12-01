@@ -24,7 +24,10 @@ test('the desktop library client can send imports, covers and reader requests to
   const [book] = page.books
   equal(page.total, 1)
   equal(book.id, imported[0].id)
-  deepEqual(await client.call('bookDetails', book.id), imported[0])
+  const details = await client.call('bookDetails', book.id)
+  equal(details.id, imported[0].id)
+  deepEqual(details.additional.languages, ['en'])
+  equal(details.formatSizes.epub, (await readFile(file)).length)
   equal(await client.call('bookDetails', '00000000-0000-4000-a000-000000000000'), null)
   await rejects(client.call('bookDetails', '../other.epub'), /Invalid book ID/)
   await rejects(client.call('bookPage', 'Ada', -1), /Invalid book page offset/)

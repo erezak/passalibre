@@ -101,3 +101,11 @@ The shared application icon uses a transparent canvas around the rounded book ar
 ## Slice 13 · Metadata-only records and file attachments
 
 Create a book without a format, then attach an EPUB or PDF from the inspector (IMP-20, IMP-21, REC-01, REC-02). Each attached file has its own stored fingerprint and can be opened in the system reader. Catalog v4 promotes existing EPUB fingerprints to format rows through an in-app transaction. The record IDs, paths, covers, metadata, and EPUB bytes are retained.
+
+## Slice 14 · Standard book metadata
+
+Create and edit individual records with the standard fields in MET-01–23, plus page count, producer, rights and publication type. Comments support plain text and a restricted HTML preview. The inspector displays file size, formats, last modified, a stable numeric record ID and the library UUID. Choose or remove a local cover through native controls (COV-03, COV-07). The imported file stays byte-for-byte intact.
+
+New EPUB imports read common Dublin Core, EPUB and Calibre metadata. Schema v5 upgrades existing folder-based libraries in place. Its migration preserves the existing metadata and uses the date added as the initial last-modified fallback. Extra fields from existing EPUBs are populated on new imports only. Reimporting identical bytes still reuses the existing record.
+
+Bulk metadata workflows, automated sort name and page count generation, custom columns and metadata download remain open.

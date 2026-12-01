@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent, type PointerEvent } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react'
 import { createRoot } from 'react-dom/client'
-import { defaultBookSort, isBookSort, legacyLibraryMessage, maxBookAuthors, maxBookMetadataLength, parseBookMetadata, themeColorNames,
-  type Book, type BookFormat, type BookMetadata, type BookPage, type BookSort, type DesktopApi, type ExtensionCommand, type ImportResult, type Theme, type Workspace } from '../shared/contracts'
+import { defaultBookSort, isBookSort, legacyLibraryMessage, themeColorNames,
+  type Book, type BookDetails, type BookFormat, type BookMetadata, type BookPage, type BookSort, type DesktopApi, type ExtensionCommand, type ImportResult, type Theme, type Workspace } from '../shared/contracts'
 import icon from '../../resources/branding/icon.png'
 import './style.css'
+import { MetadataDetails, MetadataEditor } from './metadata-editor'
 import { VirtualBookGrid } from './virtual-book-grid'
 import { WorkspaceTabBar } from './workspace-tab-bar'
 import { addTab, closeTab, hasTabSpace, loadTabSession, moveTab, restoreTab, saveTabSession, type LibraryTab, type LibraryView, type TabSession } from './workspace-tabs'
@@ -16,12 +17,13 @@ const defaultTheme: Theme = { id: 'passalibre.light', name: 'Parchment', appeara
 const cachedSearches = 8
 
 function Cover({ book, compact = false }: { book: Book; compact?: boolean }) {
-  const [failed, setFailed] = useState(false)
+  const [failedUrl, setFailedUrl] = useState('')
+  const url = `passalibre-cover://book/${book.id}${book.coverRevision ? '?v=' + book.coverRevision : ''}`
   return (
     <div className={`cover${compact ? ' cover-compact' : ''}`} aria-hidden="true">
       <div className="cover-placeholder"><span /><strong>{book.title}</strong></div>
-      {book.hasCover && !failed && (
-        <img src={`passalibre-cover://book/${book.id}`} alt="" loading="lazy" onError={() => setFailed(true)} />
+      {book.hasCover && url !== failedUrl && (
+        <img key={url} src={url} alt="" loading="lazy" onError={() => setFailedUrl(url)} />
       )}
     </div>
   )
@@ -79,60 +81,14 @@ function ImportFailures({ failures }: { failures: ImportResult['failures'] }) {
   </details>
 }
 
-function MetadataEditor({ book, close, save }: {
-  book?: Book; close: () => void; save: (metadata: BookMetadata) => Promise<void>
-}) {
-  const [draft, setDraft] = useState({ title: book?.title ?? '', authors: book?.authors.join('\n') ?? '' })
-  const [problem, setProblem] = useState('')
-  const [saving, setSaving] = useState(false)
-
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (saving) return
-    let metadata: BookMetadata
-    try {
-      const authors = book && draft.authors === book.authors.join('\n')
-        ? book.authors : draft.authors.split(/\r?\n/).map(name => name.trim()).filter(Boolean)
-      metadata = parseBookMetadata({ title: draft.title, authors })
-    } catch (error) {
-      setProblem((error as Error).message)
-      return
-    }
-    setProblem('')
-    setSaving(true)
-    try {
-      await save(metadata)
-      close()
-    } catch {
-      setProblem('Could not save book details. Try again.')
-    } finally {
-      setSaving(false)
-    }
-  }
-
-  return <form className="metadata-editor" onSubmit={submit} onKeyDown={event => {
-    if (event.key === 'Escape' && !saving) {
-      event.preventDefault()
-      close()
-    }
-  }}>
-    <h2>{book ? 'Edit details' : 'New book'}</h2>
-    <label>Title<input autoFocus value={draft.title} maxLength={maxBookMetadataLength} disabled={saving} dir="auto"
-      onChange={event => setDraft({ ...draft, title: event.target.value })} /></label>
-    <label>Authors (one per line)<textarea rows={4} value={draft.authors} disabled={saving} dir="auto"
-      maxLength={maxBookAuthors * (maxBookMetadataLength + 1)}
-      onChange={event => setDraft({ ...draft, authors: event.target.value })} /></label>
-    {problem && <p className="metadata-error" role="alert">{problem}</p>}
-    <button className="primary" disabled={saving}>{saving ? 'Saving…' : book ? 'Save details' : 'Create book'}</button>
-    <button type="button" className="outline" disabled={saving} onClick={close}>Cancel</button>
-  </form>
-}
-
-function InspectorBook({ book, open, save, attach }: {
-  book: Book; open: (format: BookFormat) => void; save: (metadata: BookMetadata) => Promise<void>; attach: () => Promise<void>
+function InspectorBook({ book, open, save, attach, changeCover }: {
+  book: BookDetails; open: (format: BookFormat) => void; save: (metadata: BookMetadata) => Promise<void>; attach: () => Promise<void>
+  changeCover: (remove: boolean) => Promise<void>
 }) {
   const [editing, setEditing] = useState(false)
   const [attaching, setAttaching] = useState(false)
+  const [changingCover, setChangingCover] = useState(false)
+  const unavailable = attaching || changingCover
   const editButton = useRef<HTMLButtonElement>(null)
   const returnFocus = useRef(false)
 
@@ -148,23 +104,32 @@ function InspectorBook({ book, open, save, attach }: {
     setEditing(false)
   }} />
 
+  async function updateCover(remove: boolean) {
+    setChangingCover(true)
+    try { await changeCover(remove) } finally { setChangingCover(false) }
+  }
+
   return <>
     <Cover book={book} compact />
     <h2>{book.title}</h2>
     <p>{book.authors.join(', ') || 'Unknown author'}</p>
-    <dl><div><dt>Formats</dt><dd>{book.formats.map(format => format.toUpperCase()).join(', ') || 'No files attached'}</dd></div>
-      <div><dt>Imported</dt><dd>{new Date(book.importedAt).toLocaleDateString()}</dd></div></dl>
     <div className="inspector-actions">
       {book.formats.map(format => <button key={format} className="primary" onClick={() => open(format)}>
         {book.formats.length === 1 ? 'Open in reader' : `Open ${format.toUpperCase()}`}
       </button>)}
-      {book.formats.length < 2 && <button className="outline" disabled={attaching} onClick={async () => {
+      {book.formats.length < 2 && <button className="outline" disabled={unavailable} onClick={async () => {
         if (attaching) return
         setAttaching(true)
         try { await attach() } finally { setAttaching(false) }
       }}>{attaching ? 'Attaching…' : 'Attach file…'}</button>}
-      <button className="outline" ref={editButton} disabled={attaching} onClick={() => setEditing(true)}>Edit details</button>
+      <button className="outline" ref={editButton} disabled={unavailable} onClick={() => setEditing(true)}>Edit details</button>
+      <details className="cover-actions">
+        <summary>Cover options</summary>
+        <button className="outline" disabled={unavailable} onClick={() => void updateCover(false)}>Choose cover…</button>
+        {book.hasCover && <button className="outline" disabled={unavailable} onClick={() => void updateCover(true)}>Remove cover</button>}
+      </details>
     </div>
+    <MetadataDetails book={book} />
   </>
 }
 
@@ -189,7 +154,7 @@ function App({ api }: { api: DesktopApi }) {
   const pageKey = `${sort}:${query}`
   const page = results?.revision === refresh ? results.pages.get(pageKey) : undefined
   const searchFailed = failedSearch?.key === pageKey && failedSearch.revision === refresh
-  const [selection, setSelection] = useState<Book | null>(null)
+  const [selection, setSelection] = useState<BookDetails | null>(null)
   const [sidebar, setSidebar] = useState(true)
   const [inspector, setInspector] = useState(true)
   const [creatingTab, setCreatingTab] = useState<number>()
@@ -317,7 +282,6 @@ function App({ api }: { api: DesktopApi }) {
 
   function selectBook(item: Book) {
     setCreatingTab(undefined)
-    setSelection(item)
     updateTab({ selected: item.id })
     setInspector(true)
   }
@@ -348,6 +312,19 @@ function App({ api }: { api: DesktopApi }) {
       const message = error && typeof error === 'object' && 'message' in error && typeof error.message === 'string'
         ? error.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '') : ''
       setNotice({ tone: 'error', text: message || 'Could not attach the book file.' })
+    }
+  }
+
+  async function changeCover(id: string, remove: boolean) {
+    try {
+      const updated = await (remove ? api.removeBookCover(id) : api.chooseBookCover(id))
+      if (!updated) return
+      setSelection(current => current?.id === id ? updated : current)
+      setRefresh(value => value + 1)
+      setNotice({ tone: 'normal', text: remove ? 'Book cover removed.' : 'Book cover updated.' })
+    } catch {
+      setNotice({ tone: 'error', text: remove ? 'Could not remove the cover.' :
+        'Could not use this cover. Choose a PNG, JPEG, GIF or WebP image up to 8 MiB.' })
     }
   }
 
@@ -423,7 +400,7 @@ function App({ api }: { api: DesktopApi }) {
         <div className="brand"><img src={icon} alt="" /><span>Passalibre</span></div>
         <div className="search">
           <span aria-hidden="true">⌕</span>
-          <input ref={search} type="search" aria-label="Search library" placeholder="Search titles or authors"
+          <input ref={search} type="search" aria-label="Search library" placeholder="Search library"
             value={query} maxLength={256} onChange={event => setQuery(event.target.value)} disabled={!workspace} />
         </div>
         <div className="import-actions">
@@ -532,8 +509,8 @@ function App({ api }: { api: DesktopApi }) {
                 close={() => setCreatingTab(current => current === activeTab.id ? undefined : current)} />
                 : book ? <InspectorBook key={`${activeTab.id}:${book.id}`} book={book}
                   open={format => void openBook(book.id, format)} save={metadata => saveBook(book.id, metadata)}
-                  attach={() => attachFile(book.id)} />
-                : <p className="inspector-empty">Select a book to see its details.</p>}
+                  attach={() => attachFile(book.id)} changeCover={remove => changeCover(book.id, remove)} />
+                : <p className="inspector-empty">{selected ? 'Loading book details…' : 'Select a book to see its details.'}</p>}
             </aside>
           </div>
         )}

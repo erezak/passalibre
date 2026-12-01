@@ -24,9 +24,9 @@ These are entry points in the current Passalibre build. Treat them as partial wh
 | Browse managed book folders | LIB-12 | New libraries group each book under its first listed author and a title folder with a stable ID. The path is fixed at import. |
 | Import a directory | IMP-03, IMP-04 | Native folder picker with optional recursion for EPUBs. Imports valid books, reports failures by relative path, and leaves sources in place. More input formats remain open. |
 | Reimport an EPUB | IMP-18 (partial) | Reuses a record with identical file bytes in the current library. Title-and-author matching and merge decisions remain open. |
-| Read metadata and covers on import | IMP-13–15, MET-01, MET-03, MET-10, MET-19, COV-01 | Reads EPUB titles, authors, and supported raster covers, with a filename fallback for title. Records import date. |
-| Search and browse | SRC-01, SRC-03, SRC-04, SRC-14, UI-01, UI-02, UI-19, UI-23, UI-29, UI-32 | Title and author substring search, a compact title and author list, a cover grid, a collapsible inspector, keyboard navigation, and result counts. |
-| Edit book details | MED-02, MET-01, MET-03 | Update the title and ordered authors from the inspector. Edits persist and refresh search while preserving the managed EPUB. Other metadata fields and bulk editing remain open. |
+| Read metadata and covers on import | IMP-13–15, COV-01 | Reads EPUB Dublin Core fields, supported Calibre OPF fields and EPUB refinements, and raster covers. Missing titles fall back to the filename. |
+| Search and browse | SRC-01, SRC-03, SRC-04, SRC-14, UI-01, UI-02, UI-19, UI-23, UI-29, UI-32 | Substring search includes title, authors, sort names, publisher, series, tags, languages, and identifiers. Browse in a compact list or a cover grid with a collapsible inspector. |
+| Edit book details | MED-02, MED-07, MET-01–23, COV-03, COV-07 | The individual editor handles the standard fields, including multiple typed IDs, fractional series positions, dates, ratings and HTML comments. Set or remove the catalog cover. The inspector shows derived formats, file sizes, last modified, record ID and UUID. |
 | Sort library results | UI-08 | Sort by title or date added in either direction, including across filtered pages. Each tab saves its own sort order. |
 | Create and attach files | IMP-20, IMP-21, REC-01, REC-02 | Create a record with a title and authors. Attach one EPUB and one PDF to the same stable book folder and open either in its system reader. |
 | Inspect and open a book | REC-03, DET-01, DET-02, DET-04, DET-09, FNT-06 | Inspect title, authors, cover, format, and import date. Hand an EPUB to the operating system's default reader. The integrated reader remains open under RDR. |
@@ -42,7 +42,7 @@ Start with local workflows that build on the existing store. Finish each work sl
 | Order | Work slice | Starting inventory IDs | Acceptance |
 | --- | --- | --- | --- |
 | 1 | Folder import | IMP-03, IMP-04 | Implemented for EPUBs. Catalog tests cover traversal depth, mixed results, symlinks, and byte-for-byte copies. Desktop smoke tests cover the native picker routes. |
-| 2 | Edit book metadata | MED-02, MET-01, MET-03 | Implemented for title and authors. Catalog tests cover search invalidation, persistence and byte-exact originals. |
+| 2 | Edit book metadata | MED-02, MET-01–23 | Standard fields available for individual records. Bulk editing, ISBN checksum feedback, sort-name generation, custom columns, page count computation, and advanced metadata workflows remain open. |
 | 3 | Sort library results | UI-08 | Implemented for title and date added. Tests cover filtering, stable page boundaries, and restoring each tab's choice. |
 | 4 | Expand the record and file model | IMP-20–22, REC-01, REC-02 | Metadata-only records and EPUB/PDF attachments are implemented. Current libraries keep their record IDs and original bytes. Replacing an existing format (IMP-22) remains open. |
 | 5 | Manage books safely | UI-27, REC-12–14, REC-16, REC-18–20 | Select multiple records or choose a format, move them to recoverable trash, and restore them with metadata and files intact. |

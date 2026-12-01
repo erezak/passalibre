@@ -34,11 +34,13 @@ test('the compiled preload exposes the IPC bridge without Node module globals', 
   await api.editBook('one', metadata)
   await api.createBook(metadata)
   await api.attachBookFile('one')
+  await api.chooseBookCover('one')
+  await api.removeBookCover('one')
   await api.openBook('one', 'pdf')
   await api.importFolder(true)
   deepEqual(calls, [['workspace'], ['book-page', 'Ada Grove', 200, 'title-desc'], ['book-details', 'one'],
     ['edit-book', 'one', metadata], ['create-book', metadata], ['attach-book-file', 'one'],
-    ['open-book', 'one', 'pdf'], ['import-folder', true]])
+    ['choose-book-cover', 'one'], ['remove-book-cover', 'one'], ['open-book', 'one', 'pdf'], ['import-folder', true]])
 })
 
 test('the workspace origin serves the built page and its assets with strict MIME types', async () => {
@@ -120,7 +122,7 @@ function workspaceFixture(books = []) {
     },
     async bookDetails(id) {
       const book = books.find(book => book.id === id)
-      return book ? withFormats(book) : null
+      return book ? { additional: {}, lastModified: book.importedAt, recordId: 1, formatSizes: {}, ...withFormats(book) } : null
     },
   }
 }
@@ -133,6 +135,33 @@ test('the production renderer mounts All Books without a global React', async ()
     const importButton = [...window.document.querySelectorAll('button')].find(button =>
       button.textContent.includes('Import EPUBs'))
     ok(importButton && !importButton.disabled)
+  } finally {
+    window.close()
+  }
+})
+
+test('rich metadata comments keep formatting and discard active markup', async () => {
+  const fixture = workspaceFixture([{
+    id: '1', title: 'The Folio', authors: [], importedAt: '2024-10-01T00:00:00.000Z', hasCover: false,
+    additional: { commentsFormat: 'html', comments: '<p onclick="alert(1)"><strong>First</strong><br>' +
+      '<a href="https://example.invalid/">Second</a><script>Third</script>' +
+      '<img src="https://example.invalid/image"><svg><text>Fourth</text></svg></p>' },
+  }])
+  const window = await bootWorkspace(fixture)
+  try {
+    const book = await until(() => {
+      const button = window.document.querySelector('.book-tile')
+      ok(button)
+      return button
+    })
+    book.click()
+    await until(() => {
+      const comments = window.document.querySelector('.book-comments')
+      equal(comments?.textContent, 'FirstSecond')
+      equal(comments.querySelector('strong')?.textContent, 'First')
+      ok(comments.querySelector('br'))
+      equal(comments.querySelector('script, [onclick], a, img, svg'), null)
+    })
   } finally {
     window.close()
   }

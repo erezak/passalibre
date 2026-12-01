@@ -29,9 +29,15 @@ Choose **New book** to create a catalog entry without a file. In its details, ch
 
 Choose **Covers** for the cover grid or **List** for a compact title and author view. Click a book to see its details or double-click to open it in your EPUB reader. In List, use Up and Down to move between books and Home or End to jump to the first or last result. Changing layout starts at the top of the current results.
 
-Choose a sort order by title or date added in the workspace toolbar. Sorting applies to the entire result set and each tab remembers its own choice. To correct a book's title or authors, select it and choose **Edit details**. Enter one author per line. The changes apply to the catalog and search. The managed EPUB stays byte-for-byte intact.
+Choose a sort order by title or date added in the workspace toolbar. An explicit title sort takes precedence over the display title. Sorting applies to the entire result set and each tab remembers its own choice.
 
 Use the arrow keys, Home, and End to move among tabs. Delete closes a focused secondary tab.
+
+## Edit book metadata
+
+Select a book and choose **Edit details**. Edit title, authors and their sort values, series and series index, publisher, dates, rating, tags, languages, identifiers and comments. Enter one author, tag, language code or identifier per line. Use `type:value` for identifiers, for example `isbn:9780140328721`. Publication dates can include just the year or month if the full date is unknown. Comments support plain text and formatted HTML with a preview. Page count, book producer, rights and publication type are under **Additional fields**.
+
+The inspector shows available formats, file size, last modified time, record ID and UUID. To change the catalog cover, open **Cover options** and choose a local PNG, JPEG, WebP or GIF. New EPUB imports fill in supported embedded metadata. Edits apply to the catalog and keep the managed book files byte-for-byte intact.
 
 ## Store and move a library
 

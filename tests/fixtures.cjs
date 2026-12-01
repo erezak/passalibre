@@ -43,7 +43,7 @@ function zip(entries) {
 }
 
 async function makeEpub(file, { title = 'The Evergreen Door', authors = ['Ada Grove'], coverHref = 'cover%20art.png',
-  version = 3, extra = {}, prefix = '' } = {}) {
+  version = 3, extra = {}, prefix = '', metadata = '' } = {}) {
   const creators = authors.map(author => `<dc:creator>${author}</dc:creator>`).join('')
   const oldCover = version === 2 ? '<meta name="cover" content="cover"/>' : ''
   const coverProperty = version === 3 ? 'properties="cover-image"' : ''
@@ -68,7 +68,7 @@ async function makeEpub(file, { title = 'The Evergreen Door', authors = ['Ada Gr
         <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
           <dc:identifier id="id">urn:uuid:6738bf84-49aa-425e-90b0-e0b7d0be510f</dc:identifier>
           <dc:title>${title}</dc:title><dc:language>en</dc:language>${creators}${oldCover}
-          ${modified}
+          ${modified}${metadata}
         </metadata>
         <manifest>
           <item id="chapter" href="chapter.xhtml" media-type="application/xhtml+xml"/>
