@@ -34,12 +34,13 @@ test('the compiled preload exposes the IPC bridge without Node module globals', 
   await api.editBook('one', metadata)
   await api.createBook(metadata)
   await api.attachBookFile('one')
+  await api.replaceBookFile('one', 'epub')
   await api.chooseBookCover('one')
   await api.removeBookCover('one')
   await api.openBook('one', 'pdf')
   await api.importFolder(true)
   deepEqual(calls, [['workspace'], ['book-page', 'Ada Grove', 200, 'title-desc'], ['book-details', 'one'],
-    ['edit-book', 'one', metadata], ['create-book', metadata], ['attach-book-file', 'one'],
+    ['edit-book', 'one', metadata], ['create-book', metadata], ['attach-book-file', 'one'], ['replace-book-file', 'one', 'epub'],
     ['choose-book-cover', 'one'], ['remove-book-cover', 'one'], ['open-book', 'one', 'pdf'], ['import-folder', true]])
 })
 
@@ -162,6 +163,66 @@ test('rich metadata comments keep formatting and discard active markup', async (
       ok(comments.querySelector('br'))
       equal(comments.querySelector('script, [onclick], a, img, svg'), null)
     })
+  } finally {
+    window.close()
+  }
+})
+
+test('the inspector replaces a selected format and recovers from cancelled and failed attempts', async () => {
+  const book = {
+    id: '1', title: 'The Folio', authors: ['Ada Grove'], importedAt: '2024-10-01T00:00:00.000Z',
+    hasCover: true, coverRevision: 1, formats: ['epub', 'pdf'],
+  }
+  const api = workspaceFixture([book])
+  const requests = []
+  const cancelled = Promise.withResolvers()
+  api.replaceBookFile = async (...args) => {
+    requests.push(args)
+    if (requests.length === 1) return cancelled.promise
+    if (requests.length === 2) throw new Error("Error invoking remote method 'replace-book-file': Error: Invalid PDF.")
+    return api.bookDetails(book.id)
+  }
+  const window = await bootWorkspace(api)
+  const query = selector => window.document.querySelector(selector)
+  const action = name => [...window.document.querySelectorAll('.inspector button')]
+    .find(button => button.textContent.trim() === name)
+  try {
+    const tile = await until(() => {
+      const tile = query('.book-tile')
+      ok(tile)
+      return tile
+    })
+    tile.click()
+    const menu = await until(() => {
+      const menu = [...window.document.querySelectorAll('.inspector summary')]
+        .find(summary => summary.textContent === 'Manage files')
+      ok(menu)
+      return menu
+    })
+    menu.click()
+    ok(action('Replace EPUB…'))
+    ok(action('Open PDF'))
+    action('Replace PDF…').click()
+    await until(() => {
+      equal(requests.length, 1)
+      equal(action('Replacing…')?.disabled, true)
+    })
+    cancelled.resolve(null)
+    await until(() => equal(action('Replace PDF…')?.disabled, false))
+    equal(query('.status').dataset.tone, undefined)
+
+    action('Replace PDF…').click()
+    await until(() => {
+      equal(query('.status').textContent, 'Invalid PDF.')
+      equal(action('Replace PDF…')?.disabled, false)
+    })
+    equal(query('.status').dataset.tone, 'error')
+
+    action('Replace PDF…').click()
+    await until(() => equal(query('.status').textContent, 'PDF file replaced.'))
+    deepEqual(requests, [['1', 'pdf'], ['1', 'pdf'], ['1', 'pdf']])
+    equal(query('.inspector h2').textContent, book.title)
+    equal(query('.inspector img').getAttribute('src'), 'passalibre-cover://book/1?v=1')
   } finally {
     window.close()
   }

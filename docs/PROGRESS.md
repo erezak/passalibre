@@ -109,3 +109,9 @@ Create and edit individual records with the standard fields in MET-01–23, plus
 New EPUB imports read common Dublin Core, EPUB and Calibre metadata. Schema v5 upgrades existing folder-based libraries in place. Its migration preserves the existing metadata and uses the date added as the initial last-modified fallback. Extra fields from existing EPUBs are populated on new imports only. Reimporting identical bytes still reuses the existing record.
 
 Bulk metadata workflows, automated sort name and page count generation, custom columns and metadata download remain open.
+
+## Slice 15 · Replace an existing format
+
+Use **Manage files** to replace an attached EPUB or PDF (IMP-22). The app validates the selected file and activates it on the same record. Catalog metadata, cover, paths of the other formats, and the selected source file are preserved. The new file size and last modified time appear in the inspector. EPUB duplicate detection uses the active copy.
+
+Schema v6 adds active file revisions and upgrades existing libraries in place. The staged file and journal let startup clean up a replacement interrupted before commit. Superseded copies remain in the managed book folder. The app has no revision browser or restore control in this slice.

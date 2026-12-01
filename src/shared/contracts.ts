@@ -228,6 +228,7 @@ export interface DesktopApi {
   editBook(id: string, metadata: BookMetadata): Promise<BookDetails>
   createBook(metadata: BookMetadata): Promise<BookDetails>
   attachBookFile(id: string): Promise<BookDetails | null>
+  replaceBookFile(id: string, format: BookFormat): Promise<BookDetails | null>
   chooseBookCover(id: string): Promise<BookDetails | null>
   removeBookCover(id: string): Promise<BookDetails>
   importBooks(): Promise<ImportResult>

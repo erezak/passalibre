@@ -398,7 +398,7 @@ test('migrates v3 EPUB records and their fingerprints in place', async t => {
   }
   const migrated = new DatabaseSync(join(library, 'catalog.sqlite'), { readOnly: true })
   try {
-    equal(migrated.prepare('PRAGMA user_version').get().user_version, 5)
+    equal(migrated.prepare('PRAGMA user_version').get().user_version, 6)
   } finally {
     migrated.close()
   }
@@ -419,6 +419,8 @@ test('upgrades v4 records with a PDF and keeps numeric IDs across database maint
   const fixture = new DatabaseSync(join(library, 'catalog.sqlite'))
   try {
     fixture.exec(`
+      ALTER TABLE book_formats DROP COLUMN file_revision;
+      ALTER TABLE pending_book_files DROP COLUMN replacement;
       DROP TRIGGER books_assign_record_id;
       DROP TABLE book_record_ids;
       DROP INDEX books_title;
@@ -442,7 +444,7 @@ test('upgrades v4 records with a PDF and keeps numeric IDs across database maint
     equal(migrated.workspace().themeId, 'passalibre.dark')
     equal(await migrated.original(book.id, 'pdf'), expectedPath)
     deepEqual(await readFile(expectedPath), bytes)
-    saved = migrated.editBook(book.id, { title: 'V5 entry', authors: [] })
+    saved = migrated.editBook(book.id, { title: 'Upgraded entry', authors: [] })
     equal(saved.recordId, details.recordId)
     equal(migrated.createBook({ title: 'New entry', authors: [] }).recordId, 2)
   } finally {
@@ -555,7 +557,7 @@ test('rejects invalid attachments and preserves unrelated files at managed desti
   }
 })
 
-test('recovers an unindexed hard-linked attachment without removing indexed or unrelated files', async t => {
+test('upgrades a v5 attachment journal and removes only unindexed attachment links', async t => {
   const { library, folder } = await workspace(t)
   const pdf = join(folder, 'edition.pdf')
   await writeFile(pdf, '%PDF-1.7\n%%EOF')
@@ -571,7 +573,12 @@ test('recovers an unindexed hard-linked attachment without removing indexed or u
   const database = new DatabaseSync(join(library, 'catalog.sqlite'))
   const paths = new Map()
   try {
-    const insert = database.prepare('INSERT INTO pending_book_files VALUES (?, ?, ?, ?, ?)')
+    database.exec(`
+      ALTER TABLE book_formats DROP COLUMN file_revision;
+      ALTER TABLE pending_book_files DROP COLUMN replacement;
+      PRAGMA user_version = 5;
+    `)
+    const insert = database.prepare('INSERT INTO pending_book_files (stage_id, process_id, book_id, format, storage_path) VALUES (?, ?, ?, ?, ?)')
     for (const book of [interrupted, unrelated, indexed]) {
       const stageId = randomUUID()
       const marker = bookStoragePath(book.id, book.title, book.authors[0])
@@ -600,6 +607,173 @@ test('recovers an unindexed hard-linked attachment without removing indexed or u
     deepEqual((await catalog.attachBookFile(interrupted.id, pdf)).formats, ['pdf'])
   } finally {
     catalog.close()
+  }
+})
+
+test('replaces EPUB and PDF independently while retaining prior files and catalog metadata', async t => {
+  const { library, folder } = await workspace(t)
+  const oldEpub = join(folder, 'first.epub')
+  const newEpub = join(folder, 'second.EPUB')
+  const oldPdf = join(folder, 'first.pdf')
+  const newPdf = join(folder, 'second.pdf')
+  const broken = join(folder, 'broken.epub')
+  await makeEpub(oldEpub, { title: 'First edition' })
+  await makeEpub(newEpub, { title: 'Second edition', authors: ['Another Writer'] })
+  await writeFile(oldPdf, '%PDF-1.4\n%%EOF')
+  await writeFile(newPdf, '%PDF-1.7\nA replacement file\n%%EOF')
+  await writeFile(broken, 'Not an EPUB')
+  const catalog = await Catalog.open(library)
+  let saved
+  try {
+    const { imported: [book] } = await catalog.importBooks([oldEpub])
+    await rejects(catalog.replaceBookFile(book.id, 'pdf', newPdf), /does not have a PDF/)
+    await catalog.attachBookFile(book.id, oldPdf)
+    const before = catalog.editBook(book.id, { title: 'My edition', authors: ['Ada Grove'], additional: { series: 'Shelf' } })
+    const oldPaths = { epub: await catalog.original(book.id), pdf: await catalog.original(book.id, 'pdf') }
+    await rejects(catalog.replaceBookFile(book.id, 'epub', newPdf), /replacement EPUB/)
+    await rejects(catalog.replaceBookFile(book.id, 'epub', broken))
+    deepEqual(catalog.bookDetails(book.id), before)
+    equal(await catalog.original(book.id), oldPaths.epub)
+
+    const afterEpub = await catalog.replaceBookFile(book.id, 'epub', newEpub)
+    const epubPath = await catalog.original(book.id)
+    equal(dirname(epubPath), dirname(oldPaths.epub))
+    match(basename(epubPath), /^book\.[a-f0-9-]{36}\.epub$/)
+    equal(await catalog.original(book.id, 'pdf'), oldPaths.pdf)
+    deepEqual(await readFile(epubPath), await readFile(newEpub))
+    equal(afterEpub.formatSizes.epub, (await readFile(newEpub)).length)
+    saved = await catalog.replaceBookFile(book.id, 'pdf', newPdf)
+    const pdfPath = await catalog.original(book.id, 'pdf')
+    equal(dirname(pdfPath), dirname(oldPaths.pdf))
+    deepEqual(await readFile(pdfPath), await readFile(newPdf))
+    deepEqual(await readFile(oldPaths.epub), await readFile(oldEpub))
+    deepEqual(await readFile(oldPaths.pdf), await readFile(oldPdf))
+    deepEqual(Buffer.from(catalog.cover(book.id).bytes), png)
+    deepEqual(saved, { ...before, lastModified: saved.lastModified, formatSizes: {
+      epub: (await readFile(newEpub)).length, pdf: (await readFile(newPdf)).length,
+    } })
+    ok(saved.lastModified >= before.lastModified)
+    deepEqual((await catalog.importBooks([newEpub])).existing, [summary(saved)])
+    const reimport = await catalog.importBooks([oldEpub])
+    equal(reimport.imported.length, 1)
+    ok(reimport.imported[0].id !== book.id)
+  } finally {
+    catalog.close()
+  }
+  const reopened = await Catalog.open(library)
+  try {
+    deepEqual(reopened.bookDetails(saved.id), saved)
+    deepEqual(await readFile(await reopened.original(saved.id)), await readFile(newEpub))
+    deepEqual(await readFile(await reopened.original(saved.id, 'pdf')), await readFile(newPdf))
+  } finally {
+    reopened.close()
+  }
+})
+
+test('rejects a concurrent replacement of the same active revision', async t => {
+  const { library, folder } = await workspace(t)
+  const initial = join(folder, 'initial.pdf')
+  const first = join(folder, 'first.pdf')
+  const second = join(folder, 'second.pdf')
+  await Promise.all([initial, first, second].map(path => writeFile(path, `%PDF-1.4\n${basename(path)}\n%%EOF`)))
+  const catalog = await Catalog.open(library)
+  const other = await Catalog.open(library)
+  try {
+    const book = catalog.createBook({ title: 'PDF', authors: [] })
+    await catalog.attachBookFile(book.id, initial)
+    const original = await catalog.original(book.id, 'pdf')
+    const results = await Promise.allSettled([
+      catalog.replaceBookFile(book.id, 'pdf', first), other.replaceBookFile(book.id, 'pdf', second),
+    ])
+    equal(results.filter(result => result.status === 'fulfilled').length, 1)
+    match(results.find(result => result.status === 'rejected').reason.message, /file has changed/)
+    const active = await other.original(book.id, 'pdf')
+    const winner = results[0].status === 'fulfilled' ? first : second
+    deepEqual(await readFile(active), await readFile(winner))
+    deepEqual(await readFile(original), await readFile(initial))
+    deepEqual((await readdir(dirname(original))).sort(), [basename(original), basename(active)].sort())
+    deepEqual(await readdir(join(library, 'books')), ['Unknown Author'])
+  } finally {
+    other.close()
+    catalog.close()
+  }
+})
+
+test('deduplication retries when an EPUB is replaced during file verification', async t => {
+  const { library, folder } = await workspace(t)
+  const first = join(folder, 'first.epub')
+  const second = join(folder, 'second.epub')
+  await makeEpub(first, { title: 'First edition' })
+  await makeEpub(second, { title: 'Second edition' })
+  const catalog = await Catalog.open(library)
+  const other = await Catalog.open(library)
+  try {
+    const { imported: [book] } = await catalog.importBooks([first])
+    const readOriginal = catalog.original.bind(catalog)
+    catalog.original = async (id, format) => {
+      const previous = await readOriginal(id, format)
+      await other.replaceBookFile(id, 'epub', second)
+      return previous
+    }
+    const result = await catalog.importBooks([first])
+    deepEqual(result.existing, [])
+    deepEqual(result.failures, [])
+    equal(result.imported.length, 1)
+    ok(result.imported[0].id !== book.id)
+  } finally {
+    other.close()
+    catalog.close()
+  }
+})
+
+test('recovers interrupted replacement links and preserves the active revision and unrelated bytes', async t => {
+  const { library, folder } = await workspace(t)
+  const pdf = join(folder, 'edition.pdf')
+  const next = join(folder, 'next.pdf')
+  await writeFile(pdf, '%PDF-1.4\nOriginal\n%%EOF')
+  await writeFile(next, '%PDF-1.5\nNext\n%%EOF')
+  const initial = await Catalog.open(library)
+  const book = initial.createBook({ title: 'On the shelf', authors: ['Author'] })
+  await initial.attachBookFile(book.id, pdf)
+  const original = await initial.original(book.id, 'pdf')
+  await initial.replaceBookFile(book.id, 'pdf', next)
+  const active = await initial.original(book.id, 'pdf')
+  initial.close()
+  const stopped = spawnSync(process.execPath, ['-e', ''])
+  equal(stopped.status, 0)
+  const books = join(library, 'books')
+  const storagePath = bookStoragePath(book.id, book.title, book.authors[0])
+  const database = new DatabaseSync(join(library, 'catalog.sqlite'))
+  const abandoned = new Map()
+  try {
+    const journal = database.prepare(`
+      INSERT INTO pending_book_files (stage_id, process_id, book_id, format, storage_path, replacement)
+      VALUES (?, ?, ?, 'pdf', ?, 1)
+    `)
+    for (const state of ['staged', 'linked', 'unrelated', 'active']) {
+      const revision = state === 'active' ? basename(active).split('.')[1] : randomUUID()
+      const staged = join(books, `${revision}.${stopped.pid}.pending`)
+      const candidate = join(dirname(active), `book.${revision}.pdf`)
+      abandoned.set(state, { staged, candidate })
+      if (state === 'active') await link(active, staged)
+      else await writeFile(staged, 'Pending bytes')
+      if (state === 'linked') await link(staged, candidate)
+      if (state === 'unrelated') await writeFile(candidate, 'Unrelated bytes')
+      journal.run(revision, stopped.pid, book.id, storagePath)
+    }
+  } finally {
+    database.close()
+  }
+  const reopened = await Catalog.open(library)
+  try {
+    for (const { staged } of abandoned.values()) await rejects(readFile(staged), { code: 'ENOENT' })
+    for (const state of ['staged', 'linked']) await rejects(readFile(abandoned.get(state).candidate), { code: 'ENOENT' })
+    equal(await readFile(abandoned.get('unrelated').candidate, 'utf8'), 'Unrelated bytes')
+    deepEqual(await readFile(original), await readFile(pdf))
+    equal(await reopened.original(book.id, 'pdf'), active)
+    deepEqual(await readFile(active), await readFile(next))
+  } finally {
+    reopened.close()
   }
 })
 

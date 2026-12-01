@@ -81,14 +81,16 @@ function ImportFailures({ failures }: { failures: ImportResult['failures'] }) {
   </details>
 }
 
-function InspectorBook({ book, open, save, attach, changeCover }: {
+function InspectorBook({ book, open, save, attach, replace, changeCover }: {
   book: BookDetails; open: (format: BookFormat) => void; save: (metadata: BookMetadata) => Promise<void>; attach: () => Promise<void>
+  replace: (format: BookFormat) => Promise<void>
   changeCover: (remove: boolean) => Promise<void>
 }) {
   const [editing, setEditing] = useState(false)
   const [attaching, setAttaching] = useState(false)
+  const [replacing, setReplacing] = useState<BookFormat>()
   const [changingCover, setChangingCover] = useState(false)
-  const unavailable = attaching || changingCover
+  const unavailable = attaching || replacing !== undefined || changingCover
   const editButton = useRef<HTMLButtonElement>(null)
   const returnFocus = useRef(false)
 
@@ -109,12 +111,17 @@ function InspectorBook({ book, open, save, attach, changeCover }: {
     try { await changeCover(remove) } finally { setChangingCover(false) }
   }
 
+  async function replaceFormat(format: BookFormat) {
+    setReplacing(format)
+    try { await replace(format) } finally { setReplacing(undefined) }
+  }
+
   return <>
     <Cover book={book} compact />
     <h2>{book.title}</h2>
     <p>{book.authors.join(', ') || 'Unknown author'}</p>
     <div className="inspector-actions">
-      {book.formats.map(format => <button key={format} className="primary" onClick={() => open(format)}>
+      {book.formats.map(format => <button key={format} className="primary" disabled={replacing !== undefined} onClick={() => open(format)}>
         {book.formats.length === 1 ? 'Open in reader' : `Open ${format.toUpperCase()}`}
       </button>)}
       {book.formats.length < 2 && <button className="outline" disabled={unavailable} onClick={async () => {
@@ -123,7 +130,14 @@ function InspectorBook({ book, open, save, attach, changeCover }: {
         try { await attach() } finally { setAttaching(false) }
       }}>{attaching ? 'Attaching…' : 'Attach file…'}</button>}
       <button className="outline" ref={editButton} disabled={unavailable} onClick={() => setEditing(true)}>Edit details</button>
-      <details className="cover-actions">
+      {book.formats.length > 0 && <details className="inspector-options">
+        <summary>Manage files</summary>
+        {book.formats.map(format => <button key={format} className="outline" disabled={unavailable}
+          onClick={() => void replaceFormat(format)}>
+          {replacing === format ? 'Replacing…' : `Replace ${format.toUpperCase()}…`}
+        </button>)}
+      </details>}
+      <details className="inspector-options">
         <summary>Cover options</summary>
         <button className="outline" disabled={unavailable} onClick={() => void updateCover(false)}>Choose cover…</button>
         {book.hasCover && <button className="outline" disabled={unavailable} onClick={() => void updateCover(true)}>Remove cover</button>}
@@ -301,17 +315,17 @@ function App({ api }: { api: DesktopApi }) {
     setNotice({ tone: 'normal', text: 'Book record created.' })
   }
 
-  async function attachFile(id: string) {
+  async function updateBookFile(id: string, format?: BookFormat) {
     try {
-      const updated = await api.attachBookFile(id)
+      const updated = await (format ? api.replaceBookFile(id, format) : api.attachBookFile(id))
       if (!updated) return
       setSelection(current => current?.id === updated.id ? updated : current)
       setRefresh(value => value + 1)
-      setNotice({ tone: 'normal', text: 'Book file attached.' })
+      setNotice({ tone: 'normal', text: format ? `${format.toUpperCase()} file replaced.` : 'Book file attached.' })
     } catch (error) {
       const message = error && typeof error === 'object' && 'message' in error && typeof error.message === 'string'
         ? error.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '') : ''
-      setNotice({ tone: 'error', text: message || 'Could not attach the book file.' })
+      setNotice({ tone: 'error', text: message || (format ? 'Could not replace the book file.' : 'Could not attach the book file.') })
     }
   }
 
@@ -509,7 +523,8 @@ function App({ api }: { api: DesktopApi }) {
                 close={() => setCreatingTab(current => current === activeTab.id ? undefined : current)} />
                 : book ? <InspectorBook key={`${activeTab.id}:${book.id}`} book={book}
                   open={format => void openBook(book.id, format)} save={metadata => saveBook(book.id, metadata)}
-                  attach={() => attachFile(book.id)} changeCover={remove => changeCover(book.id, remove)} />
+                  attach={() => updateBookFile(book.id)} replace={format => updateBookFile(book.id, format)}
+                  changeCover={remove => changeCover(book.id, remove)} />
                 : <p className="inspector-empty">{selected ? 'Loading book details…' : 'Select a book to see its details.'}</p>}
             </aside>
           </div>

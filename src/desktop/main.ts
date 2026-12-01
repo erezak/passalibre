@@ -1,5 +1,5 @@
 import { appendFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, shell } from 'electron'
 import { CoverCache } from './cover-cache.js'
 import { LibraryClient } from './library-client.js'
@@ -133,6 +133,29 @@ function registerHandlers(client: LibraryClient) {
         filters: [{ name: 'Book files', extensions: ['epub', 'pdf'] }],
       })
       return canceled || !file ? null : client.call('attachBookFile', id, file)
+    })
+  })
+  handle('replace-book-file', (id, format) => {
+    if (typeof id !== 'string' || !bookIdPattern.test(id)) throw new Error('Invalid book ID.')
+    if (!isBookFormat(format)) throw new Error('Unsupported book format.')
+    const label = format.toUpperCase()
+    return withFilePicker(async owner => {
+      const { canceled, filePaths: [file] } = await dialog.showOpenDialog(owner, {
+        title: `Choose a replacement ${label}`,
+        properties: ['openFile'],
+        filters: [{ name: `${label} files`, extensions: [format] }],
+      })
+      if (canceled || !file) return null
+      const { response } = await dialog.showMessageBox(owner, {
+        type: 'question',
+        title: 'Replace book file',
+        message: `Replace the attached ${label} with ${basename(file)}?`,
+        detail: 'Your book details and cover will be kept. The previous file will be kept in this book’s library folder.',
+        buttons: ['Cancel', `Replace ${label}`],
+        cancelId: 0,
+        defaultId: 0,
+      })
+      return response === 1 ? client.call('replaceBookFile', id, format, file) : null
     })
   })
   handle('choose-book-cover', id => {

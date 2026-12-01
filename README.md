@@ -21,6 +21,8 @@ Importing the exact same EPUB again reuses its existing library entry, even when
 
 Choose **New book** to create a catalog entry without a file. In its details, choose **Attach file…** to add an EPUB or PDF. A record holds one file of each format. If both are present, choose **Open EPUB** or **Open PDF** to use the corresponding system reader. Attachments use the library's existing managed folder and require a filesystem that supports hard links.
 
+Open **Manage files** in a book's details to replace an attached EPUB or PDF. Select the new file and confirm the replacement. The catalog keeps the book's cover and metadata, and the reader opens the new file. Replacement requires hard-link support. Previous copies stay in the managed book folder and continue to use disk space.
+
 **Appearance** switches between Parchment (Light) and Evergreen (Dark). **Sidebar** and **Details** in the workspace toolbar toggle the two panes. Drag their dividers or use the arrow keys when a divider is focused.
 
 ## Use workspace tabs

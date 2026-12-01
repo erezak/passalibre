@@ -1,7 +1,7 @@
 const { test } = require('node:test')
 const { deepEqual, equal, match, ok } = require('node:assert/strict')
 const { copyFile, cp, mkdir, mkdtemp, readFile, realpath, rm, writeFile } = require('node:fs/promises')
-const { join, relative, resolve, sep } = require('node:path')
+const { dirname, join, relative, resolve, sep } = require('node:path')
 const { tmpdir } = require('node:os')
 const { DatabaseSync } = require('node:sqlite')
 const { _electron: electron } = require('playwright-core')
@@ -18,7 +18,18 @@ function launchDesktop(profile) {
   return electron.launch({ executablePath, args, timeout: 20_000 })
 }
 
-test('desktop imports, displays, searches, switches theme and retrieves the same EPUB after restart', { timeout: 90_000 }, async t => {
+async function captureNextOpen(app) {
+  await app.evaluate(({ shell }) => {
+    globalThis.passalibreOpened = new Promise(resolveOpened => {
+      shell.openPath = async file => {
+        resolveOpened(file)
+        return ''
+      }
+    })
+  })
+}
+
+test('desktop imports, edits, reopens and replaces an EPUB', { timeout: 90_000 }, async t => {
   const folder = await mkdtemp(join(tmpdir(), 'passalibre-desktop-'))
   t.after(() => rm(folder, { recursive: true, force: true }))
   const profile = join(folder, 'profile')
@@ -121,17 +132,11 @@ test('desktop imports, displays, searches, switches theme and retrieves the same
     await reopened.getByRole('heading', { name: 'No matching books' }).waitFor()
     await reopened.getByRole('searchbox').fill('Élan')
     await reopened.getByRole('button', { name: /The Revised Door Grove, Ada, Naomi Élan/ }).waitFor()
-    await app.evaluate(({ shell }) => {
-      globalThis.passalibreOpened = new Promise(resolveOpened => {
-        shell.openPath = async file => {
-          resolveOpened(file)
-          return ''
-        }
-      })
-    })
+    await captureNextOpen(app)
     await reopened.getByRole('button', { name: 'Open in reader' }).click()
     const managed = await app.evaluate(() => globalThis.passalibreOpened)
-    deepEqual(await readFile(managed), await readFile(first))
+    const originalBytes = await readFile(first)
+    deepEqual(await readFile(managed), originalBytes)
     const booksFolder = await realpath(join(profile, 'library', 'books'))
     match(relative(booksFolder, managed).split(sep).join('/'),
       /^Ada Grove\/The Evergreen Door \[[0-9a-f-]{36}\]\/book\.epub$/)
@@ -149,9 +154,47 @@ test('desktop imports, displays, searches, switches theme and retrieves the same
       return image.naturalWidth
     })
     equal(replacement, 1)
+    deepEqual(await readFile(managed), originalBytes)
+
+    const replacementEpub = join(folder, 'replacement.epub')
+    await makeEpub(replacementEpub, { title: 'Replacement embedded title', authors: ['Replacement author'] })
+    const coverUrl = await details.locator('.cover img').getAttribute('src')
+    await app.evaluate(({ dialog }, file) => {
+      const responses = [0, 1]
+      dialog.showOpenDialog = async (_, options) => {
+        globalThis.passalibreReplacementFilter = options.filters
+        return { canceled: false, filePaths: [file] }
+      }
+      dialog.showMessageBox = async (_, options) => {
+        globalThis.passalibreReplacementConfirmation = options
+        return { response: responses.shift() }
+      }
+    }, replacementEpub)
+    await details.getByText('Manage files', { exact: true }).click()
+    const replaceEpub = details.getByRole('button', { name: 'Replace EPUB…' })
+    await replaceEpub.click()
+    await captureNextOpen(app)
+    await details.getByRole('button', { name: 'Open in reader' }).click()
+    const unchanged = await app.evaluate(() => globalThis.passalibreOpened)
+    deepEqual(await readFile(unchanged), originalBytes)
+    await replaceEpub.click()
+    await reopened.getByText('EPUB file replaced.', { exact: true }).waitFor()
+    deepEqual(await app.evaluate(() => globalThis.passalibreReplacementFilter), [{ name: 'EPUB files', extensions: ['epub'] }])
+    const confirmation = await app.evaluate(() => globalThis.passalibreReplacementConfirmation)
+    equal(confirmation.buttons[confirmation.cancelId], 'Cancel')
+    equal(confirmation.defaultId, confirmation.cancelId)
+    match(confirmation.message, /replacement\.epub/)
+    await details.getByRole('heading', { name: 'The Revised Door' }).waitFor()
+    await details.getByText('4.5 / 5', { exact: true }).waitFor()
+    equal(await details.locator('.cover img').getAttribute('src'), coverUrl)
+    await captureNextOpen(app)
+    await details.getByRole('button', { name: 'Open in reader' }).click()
+    const openedReplacement = await app.evaluate(() => globalThis.passalibreOpened)
+    equal(dirname(openedReplacement), dirname(managed))
+    deepEqual(await readFile(openedReplacement), await readFile(replacementEpub))
+    deepEqual(await readFile(first), originalBytes)
     await details.getByRole('button', { name: 'Remove cover' }).click()
     await details.locator('.cover img').waitFor({ state: 'detached' })
-    deepEqual(await readFile(managed), await readFile(first))
 
     const secondFormat = join(folder, 'attachment.pdf')
     await writeFile(secondFormat, '%PDF-1.4\n%%EOF\n')
@@ -168,14 +211,10 @@ test('desktop imports, displays, searches, switches theme and retrieves the same
     await details.getByRole('button', { name: 'Open in reader' }).waitFor()
     await details.getByRole('button', { name: 'Attach file…' }).click()
     await details.getByRole('button', { name: 'Open EPUB' }).waitFor()
-    await app.evaluate(({ shell }) => {
-      globalThis.passalibreOpened = new Promise(resolveOpened => {
-        shell.openPath = async file => {
-          resolveOpened(file)
-          return ''
-        }
-      })
-    })
+    await details.getByText('Manage files', { exact: true }).click()
+    await details.getByRole('button', { name: 'Replace EPUB…' }).waitFor()
+    await details.getByRole('button', { name: 'Replace PDF…' }).waitFor()
+    await captureNextOpen(app)
     await details.getByRole('button', { name: 'Open PDF' }).click()
     const managedPdf = await app.evaluate(() => globalThis.passalibreOpened)
     match(relative(booksFolder, managedPdf).split(sep).join('/'), /^Unknown Author\/Book record only \[[0-9a-f-]{36}\]\/book\.pdf$/)

@@ -128,8 +128,8 @@ button:focus-visible, input:focus-visible, select:focus-visible, .divider:focus-
 .inspector .primary { width: 100%; }
 .inspector-actions, .metadata-editor, .metadata-editor fieldset, .metadata-editor label { display: grid; gap: 8px; }
 .inspector-actions { margin-top: 14px; }
-.cover-actions summary, .metadata-editor summary { cursor: pointer; }
-.cover-actions button { width: 100%; margin-top: 6px; }
+.inspector-options summary, .metadata-editor summary { cursor: pointer; }
+.inspector-options button { width: 100%; margin-top: 6px; }
 .metadata-editor fieldset { min-width: 0; padding: 0; border: 0; margin: 0; }
 .metadata-editor details > label { margin-top: 8px; }
 .metadata-editor input, .metadata-editor textarea, .metadata-editor select {

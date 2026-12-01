@@ -1,6 +1,6 @@
 import { lstatSync, mkdirSync, readdirSync, realpathSync, rmdirSync, unlinkSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
-import { bookIdPattern, type BookFormat } from '../shared/contracts.js'
+import { bookIdPattern, isBookFormat, type BookFormat } from '../shared/contracts.js'
 
 const managedFilename = 'book.epub'
 const labelBytes = 64
@@ -58,10 +58,14 @@ export function managedBookPath(
   storagePath: string,
   mode: 'existing' | 'new' | 'ensure' = 'existing',
   format: BookFormat = 'epub',
+  revision: string | null = null,
 ) {
   const [author, title, file, ...extra] = storagePath.split('/')
   if (extra.length || file !== managedFilename || bookFolderId(title) !== id || !isStorageLabel(author)) {
     throw new Error('Invalid managed EPUB path.')
+  }
+  if (!isBookFormat(format) || (revision !== null && !bookIdPattern.test(revision))) {
+    throw new Error('Invalid managed book file.')
   }
   requireDirectory(booksFolder)
   const authorFolder = join(booksFolder, author)
@@ -72,7 +76,7 @@ export function managedBookPath(
   else requireDirectory(bookFolder, mode === 'ensure')
   const actualBook = mode === 'existing' ? bookFolder : realpathSync.native(bookFolder)
   return {
-    file: join(actualBook, `book.${format}`),
+    file: join(actualBook, revision ? `book.${revision}.${format}` : `book.${format}`),
     storagePath: `${basename(actualAuthor)}/${basename(actualBook)}/${file}`,
   }
 }
@@ -100,9 +104,10 @@ export function removeUnindexedFile(
   storagePath: string,
   format: BookFormat,
   staged: string,
+  revision: string | null = null,
 ) {
   try {
-    const { file } = managedBookPath(booksFolder, id, storagePath, 'existing', format)
+    const { file } = managedBookPath(booksFolder, id, storagePath, 'existing', format, revision)
     const source = lstatSync(staged, { throwIfNoEntry: false, bigint: true })
     const target = lstatSync(file, { throwIfNoEntry: false, bigint: true })
     if (source?.isFile() && target?.isFile() && source.ino === target.ino && source.dev === target.dev) {

@@ -1,7 +1,7 @@
 import { parentPort, workerData } from 'node:worker_threads'
 import { Catalog } from './catalog.js'
 
-export type Calls = Pick<Catalog, 'workspace' | 'bookPage' | 'bookDetails' | 'editBook' | 'createBook' | 'attachBookFile' | 'importBooks' | 'importFolder' | 'original' | 'cover' | 'setBookCover' | 'setTheme' | 'themeResource'>
+export type Calls = Pick<Catalog, 'workspace' | 'bookPage' | 'bookDetails' | 'editBook' | 'createBook' | 'attachBookFile' | 'replaceBookFile' | 'importBooks' | 'importFolder' | 'original' | 'cover' | 'setBookCover' | 'setTheme' | 'themeResource'>
 type Request = { [Key in keyof Calls]: { id: number; method: Key; args: Parameters<Calls[Key]> } }[keyof Calls]
 
 const port = parentPort
@@ -26,12 +26,14 @@ port.on('message', async (request: Request) => {
       case 'original': result = await service.original(...request.args); break
       case 'importBooks':
       case 'attachBookFile':
+      case 'replaceBookFile':
       case 'importFolder': {
         const batch = imports.then(async () => {
           switch (request.method) {
             case 'importBooks': return service.importBooks(...request.args)
             case 'importFolder': return service.importFolder(...request.args)
             case 'attachBookFile': return service.attachBookFile(...request.args)
+            case 'replaceBookFile': return service.replaceBookFile(...request.args)
           }
         })
         imports = batch.then(() => {}, () => {})

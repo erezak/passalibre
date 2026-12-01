@@ -56,7 +56,7 @@ async function seedCatalog(folder, size) {
     const insert = database.prepare(
       'INSERT INTO books (id, title, authors_json, search_text, imported_at, cover, cover_mime, storage_path) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
     )
-    const fingerprint = database.prepare("INSERT INTO book_formats VALUES (?, 'epub', 0, ?)")
+    const fingerprint = database.prepare("INSERT INTO book_formats (book_id, format, byte_length, sha256) VALUES (?, 'epub', 0, ?)")
     writeTransaction(database, () => {
       for (let index = 0; index < size; index++) {
         const id = bookId(index)
