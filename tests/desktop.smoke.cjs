@@ -123,6 +123,34 @@ test('desktop imports, displays, searches, switches theme and retrieves the same
     const booksFolder = await realpath(join(profile, 'library', 'books'))
     match(relative(booksFolder, managed).split(sep).join('/'),
       /^Ada Grove\/The Evergreen Door \[[0-9a-f-]{36}\]\/book\.epub$/)
+
+    const secondFormat = join(folder, 'attachment.pdf')
+    await writeFile(secondFormat, '%PDF-1.4\n%%EOF\n')
+    await reopened.getByRole('button', { name: 'New book', exact: true }).click()
+    await details.getByLabel('Title', { exact: true }).fill('Book record only')
+    await details.getByRole('button', { name: 'Create book' }).click()
+    await details.getByRole('heading', { name: 'Book record only' }).waitFor()
+    await details.getByText('No files attached').waitFor()
+    equal(await details.getByRole('button', { name: 'Open in reader' }).count(), 0)
+    await app.evaluate(({ dialog }, files) => {
+      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [files.shift()] })
+    }, [first, secondFormat])
+    await details.getByRole('button', { name: 'Attach file…' }).click()
+    await details.getByRole('button', { name: 'Open in reader' }).waitFor()
+    await details.getByRole('button', { name: 'Attach file…' }).click()
+    await details.getByRole('button', { name: 'Open EPUB' }).waitFor()
+    await app.evaluate(({ shell }) => {
+      globalThis.passalibreOpened = new Promise(resolveOpened => {
+        shell.openPath = async file => {
+          resolveOpened(file)
+          return ''
+        }
+      })
+    })
+    await details.getByRole('button', { name: 'Open PDF' }).click()
+    const managedPdf = await app.evaluate(() => globalThis.passalibreOpened)
+    match(relative(booksFolder, managedPdf).split(sep).join('/'), /^Unknown Author\/Book record only \[[0-9a-f-]{36}\]\/book\.pdf$/)
+    deepEqual(await readFile(managedPdf), await readFile(secondFormat))
   } finally {
     await app.close()
   }

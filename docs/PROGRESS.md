@@ -97,3 +97,7 @@ The app sets the Passalibre Dock icon on macOS and uses the packaged app's taskb
 Running the bare Electron development binary still showed Electron in the macOS system menu bar. The development launcher now builds and runs a local Passalibre app bundle whose native metadata carries the Passalibre name. The launcher selects the previous development profile by default and accepts an explicit profile override.
 
 The shared application icon uses a transparent canvas around the rounded book artwork. The desktop window, Dock, and packaged application use the updated asset.
+
+## Slice 13 · Metadata-only records and file attachments
+
+Create a book without a format, then attach an EPUB or PDF from the inspector (IMP-20, IMP-21, REC-01, REC-02). Each attached file has its own stored fingerprint and can be opened in the system reader. Catalog v4 promotes existing EPUB fingerprints to format rows through an in-app transaction. The record IDs, paths, covers, metadata, and EPUB bytes are retained.

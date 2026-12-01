@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent, type PointerEvent } from 'react'
 import { createRoot } from 'react-dom/client'
 import { defaultBookSort, isBookSort, legacyLibraryMessage, maxBookAuthors, maxBookMetadataLength, parseBookMetadata, themeColorNames,
-  type Book, type BookMetadata, type BookPage, type BookSort, type DesktopApi, type ExtensionCommand, type ImportResult, type Theme, type Workspace } from '../shared/contracts'
+  type Book, type BookFormat, type BookMetadata, type BookPage, type BookSort, type DesktopApi, type ExtensionCommand, type ImportResult, type Theme, type Workspace } from '../shared/contracts'
 import icon from '../../resources/branding/icon.png'
 import './style.css'
 import { VirtualBookGrid } from './virtual-book-grid'
@@ -79,32 +79,19 @@ function ImportFailures({ failures }: { failures: ImportResult['failures'] }) {
   </details>
 }
 
-function InspectorBook({ book, open, save }: { book: Book; open: () => void; save: (metadata: BookMetadata) => Promise<void> }) {
-  const [draft, setDraft] = useState<{ title: string; authors: string }>()
+function MetadataEditor({ book, close, save }: {
+  book?: Book; close: () => void; save: (metadata: BookMetadata) => Promise<void>
+}) {
+  const [draft, setDraft] = useState({ title: book?.title ?? '', authors: book?.authors.join('\n') ?? '' })
   const [problem, setProblem] = useState('')
   const [saving, setSaving] = useState(false)
-  const editButton = useRef<HTMLButtonElement>(null)
-  const returnFocus = useRef(false)
-
-  useLayoutEffect(() => {
-    if (!draft && returnFocus.current) {
-      returnFocus.current = false
-      editButton.current?.focus()
-    }
-  }, [draft])
-
-  function closeEditor() {
-    returnFocus.current = true
-    setDraft(undefined)
-    setProblem('')
-  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!draft || saving) return
+    if (saving) return
     let metadata: BookMetadata
     try {
-      const authors = draft.authors === book.authors.join('\n')
+      const authors = book && draft.authors === book.authors.join('\n')
         ? book.authors : draft.authors.split(/\r?\n/).map(name => name.trim()).filter(Boolean)
       metadata = parseBookMetadata({ title: draft.title, authors })
     } catch (error) {
@@ -115,7 +102,7 @@ function InspectorBook({ book, open, save }: { book: Book; open: () => void; sav
     setSaving(true)
     try {
       await save(metadata)
-      closeEditor()
+      close()
     } catch {
       setProblem('Could not save book details. Try again.')
     } finally {
@@ -123,32 +110,60 @@ function InspectorBook({ book, open, save }: { book: Book; open: () => void; sav
     }
   }
 
-  if (draft) return <form className="metadata-editor" onSubmit={submit} onKeyDown={event => {
+  return <form className="metadata-editor" onSubmit={submit} onKeyDown={event => {
     if (event.key === 'Escape' && !saving) {
       event.preventDefault()
-      closeEditor()
+      close()
     }
   }}>
-    <h2>Edit details</h2>
+    <h2>{book ? 'Edit details' : 'New book'}</h2>
     <label>Title<input autoFocus value={draft.title} maxLength={maxBookMetadataLength} disabled={saving} dir="auto"
       onChange={event => setDraft({ ...draft, title: event.target.value })} /></label>
     <label>Authors (one per line)<textarea rows={4} value={draft.authors} disabled={saving} dir="auto"
       maxLength={maxBookAuthors * (maxBookMetadataLength + 1)}
       onChange={event => setDraft({ ...draft, authors: event.target.value })} /></label>
     {problem && <p className="metadata-error" role="alert">{problem}</p>}
-    <button className="primary" disabled={saving}>{saving ? 'Saving…' : 'Save details'}</button>
-    <button type="button" className="outline" disabled={saving} onClick={closeEditor}>Cancel</button>
+    <button className="primary" disabled={saving}>{saving ? 'Saving…' : book ? 'Save details' : 'Create book'}</button>
+    <button type="button" className="outline" disabled={saving} onClick={close}>Cancel</button>
   </form>
+}
+
+function InspectorBook({ book, open, save, attach }: {
+  book: Book; open: (format: BookFormat) => void; save: (metadata: BookMetadata) => Promise<void>; attach: () => Promise<void>
+}) {
+  const [editing, setEditing] = useState(false)
+  const [attaching, setAttaching] = useState(false)
+  const editButton = useRef<HTMLButtonElement>(null)
+  const returnFocus = useRef(false)
+
+  useLayoutEffect(() => {
+    if (!editing && returnFocus.current) {
+      returnFocus.current = false
+      editButton.current?.focus()
+    }
+  }, [editing])
+
+  if (editing) return <MetadataEditor book={book} save={save} close={() => {
+    returnFocus.current = true
+    setEditing(false)
+  }} />
 
   return <>
     <Cover book={book} compact />
     <h2>{book.title}</h2>
     <p>{book.authors.join(', ') || 'Unknown author'}</p>
-    <dl><div><dt>Format</dt><dd>EPUB</dd></div>
+    <dl><div><dt>Formats</dt><dd>{book.formats.map(format => format.toUpperCase()).join(', ') || 'No files attached'}</dd></div>
       <div><dt>Imported</dt><dd>{new Date(book.importedAt).toLocaleDateString()}</dd></div></dl>
     <div className="inspector-actions">
-      <button className="primary" onClick={open}>Open in reader</button>
-      <button className="outline" ref={editButton} onClick={() => setDraft({ title: book.title, authors: book.authors.join('\n') })}>Edit details</button>
+      {book.formats.map(format => <button key={format} className="primary" onClick={() => open(format)}>
+        {book.formats.length === 1 ? 'Open in reader' : `Open ${format.toUpperCase()}`}
+      </button>)}
+      {book.formats.length < 2 && <button className="outline" disabled={attaching} onClick={async () => {
+        if (attaching) return
+        setAttaching(true)
+        try { await attach() } finally { setAttaching(false) }
+      }}>{attaching ? 'Attaching…' : 'Attach file…'}</button>}
+      <button className="outline" ref={editButton} disabled={attaching} onClick={() => setEditing(true)}>Edit details</button>
     </div>
   </>
 }
@@ -177,6 +192,7 @@ function App({ api }: { api: DesktopApi }) {
   const [selection, setSelection] = useState<Book | null>(null)
   const [sidebar, setSidebar] = useState(true)
   const [inspector, setInspector] = useState(true)
+  const [creatingTab, setCreatingTab] = useState<number>()
   const [leftWidth, setLeftWidth] = useState(214)
   const [rightWidth, setRightWidth] = useState(282)
   const search = useRef<HTMLInputElement>(null)
@@ -300,6 +316,7 @@ function App({ api }: { api: DesktopApi }) {
   }
 
   function selectBook(item: Book) {
+    setCreatingTab(undefined)
     setSelection(item)
     updateTab({ selected: item.id })
     setInspector(true)
@@ -310,6 +327,28 @@ function App({ api }: { api: DesktopApi }) {
     setSelection(current => current?.id === saved.id ? saved : current)
     setRefresh(value => value + 1)
     setNotice({ tone: 'normal', text: 'Book details saved.' })
+  }
+
+  async function createBook(metadata: BookMetadata) {
+    const created = await api.createBook(metadata)
+    updateTab({ query: '', selected: created.id })
+    setRefresh(value => value + 1)
+    setTotal(total => total + 1)
+    setNotice({ tone: 'normal', text: 'Book record created.' })
+  }
+
+  async function attachFile(id: string) {
+    try {
+      const updated = await api.attachBookFile(id)
+      if (!updated) return
+      setSelection(current => current?.id === updated.id ? updated : current)
+      setRefresh(value => value + 1)
+      setNotice({ tone: 'normal', text: 'Book file attached.' })
+    } catch (error) {
+      const message = error && typeof error === 'object' && 'message' in error && typeof error.message === 'string'
+        ? error.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '') : ''
+      setNotice({ tone: 'error', text: message || 'Could not attach the book file.' })
+    }
   }
 
   async function importBooks(recursive?: boolean) {
@@ -360,11 +399,11 @@ function App({ api }: { api: DesktopApi }) {
     search.current?.focus()
   }
 
-  async function openBook(id: string) {
+  async function openBook(id: string, format?: BookFormat) {
     try {
-      await api.openBook(id)
+      await api.openBook(id, format)
     } catch {
-      setNotice({ tone: 'error', text: 'Could not open this EPUB. Check the managed file and your default EPUB reader.' })
+      setNotice({ tone: 'error', text: 'Could not open the book file. Check the file and your default reader.' })
     }
   }
 
@@ -436,6 +475,10 @@ function App({ api }: { api: DesktopApi }) {
                 <p>{query ? `${page?.total ?? 0} of ${total} ${words}` : `${total} ${words}`}</p>
               </div>
               <div className="view-buttons">
+                <button className="outline" disabled={!workspace} onClick={() => {
+                  setCreatingTab(activeTab.id)
+                  setInspector(true)
+                }}>New book</button>
                 <div className="view-mode" role="group" aria-label="Library view">
                   <button className="outline" aria-pressed={view === 'covers'} onClick={() => setView('covers')}>Covers</button>
                   <button className="outline" aria-pressed={view === 'list'} onClick={() => setView('list')}>List</button>
@@ -461,7 +504,7 @@ function App({ api }: { api: DesktopApi }) {
                 loadPage={loadPage} renderBook={item => (
                   <button className={`${view === 'list' ? 'book-row' : 'book-tile'}${selected === item.id ? ' selected' : ''}`}
                     aria-pressed={selected === item.id} onClick={() => selectBook(item)}
-                    onDoubleClick={() => void openBook(item.id)}>
+                    onDoubleClick={() => { if (item.formats.length) void openBook(item.id) }}>
                     {view === 'covers' && <Cover book={item} />}
                     <strong>{item.title}</strong>
                     <span>{item.authors.join(', ') || 'Unknown author'}</span>
@@ -485,8 +528,11 @@ function App({ api }: { api: DesktopApi }) {
           <div className="inspector-wrap">
             <Divider label="Resize book details" size={rightWidth} min={200} max={340} change={setRightWidth} direction={-1} />
             <aside className="inspector" aria-label="Book details">
-              {book ? <InspectorBook key={`${activeTab.id}:${book.id}`} book={book}
-                open={() => void openBook(book.id)} save={metadata => saveBook(book.id, metadata)} />
+              {creatingTab === activeTab.id ? <MetadataEditor key={activeTab.id} save={createBook}
+                close={() => setCreatingTab(current => current === activeTab.id ? undefined : current)} />
+                : book ? <InspectorBook key={`${activeTab.id}:${book.id}`} book={book}
+                  open={format => void openBook(book.id, format)} save={metadata => saveBook(book.id, metadata)}
+                  attach={() => attachFile(book.id)} />
                 : <p className="inspector-empty">Select a book to see its details.</p>}
             </aside>
           </div>

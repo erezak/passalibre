@@ -1,11 +1,11 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { constants, renameSync } from 'node:fs'
+import { constants, linkSync, renameSync } from 'node:fs'
 import { chmod, copyFile, lstat, mkdir, open, opendir, realpath, rm, type FileHandle } from 'node:fs/promises'
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { bookIdPattern, bookPageSize, legacyLibraryMessage, parseBookEditRequest, parseBookPageRequest, type Book, type BookMetadata, type BookPage, type BookSort, type ImportResult, type Workspace } from '../shared/contracts.js'
-import { bookStoragePath, managedBookPath, reconcilePendingCopies, removeEmptyBookFolder, removeInterruptedBook, requireDirectory } from './book-storage.js'
-import type { Cover } from './epub.js'
+import { bookIdPattern, bookPageSize, isBookFormat, legacyLibraryMessage, parseBookEditRequest, parseBookMetadata, parseBookPageRequest, type Book, type BookFormat, type BookMetadata, type BookPage, type BookSort, type ImportResult, type Workspace } from '../shared/contracts.js'
+import { bookStoragePath, isStoppedProcess, managedBookPath, reconcilePendingCopies, removeEmptyBookFolder, removeInterruptedBook, removeUnindexedFile, requireDirectory, stagedBookPath } from './book-storage.js'
+import { inspectEpub, type Cover } from './epub.js'
 import { loadExtensions } from './extensions.js'
 import { readThemeImage } from './theme-styles.js'
 
@@ -13,21 +13,41 @@ export { bookStoragePath } from './book-storage.js'
 
 const maxBookBytes = 512 * 1024 * 1024
 const defaultTheme = 'passalibre.light'
-const bookProjection = 'id, title, authors_json, imported_at, cover IS NOT NULL AS has_cover'
+const bookProjection = `
+  id, title, authors_json, imported_at, cover IS NOT NULL AS has_cover,
+  (SELECT json_group_array(format ORDER BY format) FROM book_formats WHERE book_id = books.id) AS formats_json
+`
 const bookOrders: Record<BookSort, string> = {
   'title-asc': 'ORDER BY title COLLATE NOCASE, id',
   'title-desc': 'ORDER BY title COLLATE NOCASE DESC, id DESC',
   'added-asc': 'ORDER BY imported_at, id',
   'added-desc': 'ORDER BY imported_at DESC, id DESC',
 }
-const fingerprintSchema = `
-  CREATE TABLE book_fingerprints (
-    book_id TEXT PRIMARY KEY REFERENCES books(id) ON DELETE CASCADE,
+const formatsSchema = `
+  CREATE TABLE book_formats (
+    book_id TEXT NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+    format TEXT NOT NULL CHECK (format IN ('epub', 'pdf')),
     byte_length INTEGER NOT NULL,
-    sha256 TEXT NOT NULL
+    sha256 TEXT NOT NULL,
+    PRIMARY KEY (book_id, format)
   ) STRICT;
-  CREATE INDEX book_fingerprints_content ON book_fingerprints(byte_length, sha256);
+  CREATE INDEX book_formats_content ON book_formats(format, byte_length, sha256);
+  CREATE TABLE pending_book_files (
+    stage_id TEXT PRIMARY KEY,
+    process_id INTEGER NOT NULL,
+    book_id TEXT NOT NULL,
+    format TEXT NOT NULL CHECK (format IN ('epub', 'pdf')),
+    storage_path TEXT NOT NULL
+  ) STRICT;
 `
+
+interface PendingBookFile {
+  stage_id: string
+  process_id: number
+  book_id: string
+  format: BookFormat
+  storage_path: string
+}
 
 interface BookRow {
   id: string
@@ -35,16 +55,17 @@ interface BookRow {
   authors_json: string
   imported_at: string
   has_cover: number
+  formats_json: string
 }
 
 const searchKey = (text: string) => text.normalize('NFKC').toLowerCase()
 
-async function fingerprint(file: FileHandle) {
+async function fingerprint(file: FileHandle, format: BookFormat = 'epub') {
   const hash = createHash('sha256')
   let byteLength = 0
   for await (const chunk of file.createReadStream({ autoClose: false })) {
     byteLength += chunk.length
-    if (byteLength > maxBookBytes) throw new Error('The copied EPUB exceeds 512 MiB.')
+    if (byteLength > maxBookBytes) throw new Error(`The copied ${format.toUpperCase()} exceeds 512 MiB.`)
     hash.update(chunk)
   }
   return { byteLength, sha256: hash.digest('hex') }
@@ -57,6 +78,7 @@ function bookFromRow(row: BookRow): Book {
     authors: JSON.parse(row.authors_json),
     importedAt: row.imported_at,
     hasCover: Boolean(row.has_cover),
+    formats: JSON.parse(row.formats_json),
   }
 }
 
@@ -81,7 +103,7 @@ export class Catalog {
       database.exec('BEGIN IMMEDIATE')
       const version = Number(database.prepare('PRAGMA user_version').get()?.user_version)
       if (version === 1 || version === 2) throw new Error(legacyLibraryMessage)
-      if (version !== 0 && version !== 3) throw new Error('This library requires a newer version of Passalibre.')
+      if (version !== 0 && version !== 3 && version !== 4) throw new Error('This library requires a newer version of Passalibre.')
       requireDirectory(booksFolder, true)
       if (version === 0) database.exec(`
         CREATE TABLE books (
@@ -96,15 +118,31 @@ export class Catalog {
         ) STRICT;
         CREATE INDEX books_title ON books(title COLLATE NOCASE, id);
         CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
-        ${fingerprintSchema}
+        ${formatsSchema}
         CREATE TABLE pending_books (
           id TEXT PRIMARY KEY,
           process_id INTEGER NOT NULL,
           storage_path TEXT NOT NULL
         ) STRICT;
-        PRAGMA user_version = 3;
+        PRAGMA user_version = 4;
+      `)
+      if (version === 3) database.exec(`
+        ${formatsSchema}
+        INSERT INTO book_formats SELECT book_id, 'epub', byte_length, sha256 FROM book_fingerprints;
+        DROP TABLE book_fingerprints;
+        PRAGMA user_version = 4;
       `)
       database.exec('CREATE INDEX IF NOT EXISTS books_imported_at ON books(imported_at, id)')
+      const pendingFiles = database.prepare('SELECT * FROM pending_book_files').all() as unknown as PendingBookFile[]
+      const clearFile = database.prepare('DELETE FROM pending_book_files WHERE stage_id = ?')
+      for (const pending of pendingFiles) {
+        if (!isStoppedProcess(pending.process_id)) continue
+        const staged = stagedBookPath(booksFolder, pending.stage_id, pending.process_id)
+        const indexed = database.prepare('SELECT 1 FROM book_formats WHERE book_id = ? AND format = ?')
+          .get(pending.book_id, pending.format)
+        if (!indexed) removeUnindexedFile(booksFolder, pending.book_id, pending.storage_path, pending.format, staged)
+        clearFile.run(pending.stage_id)
+      }
       reconcilePendingCopies(booksFolder)
       const abandoned = database.prepare(`
         SELECT id, process_id, storage_path FROM pending_books
@@ -169,6 +207,20 @@ export class Catalog {
     return row ? bookFromRow(row as unknown as BookRow) : null
   }
 
+  createBook(metadata: BookMetadata): Book {
+    const { title, authors } = parseBookMetadata(metadata)
+    const id = randomUUID()
+    const importedAt = new Date().toISOString()
+    this.database.prepare(`
+      INSERT INTO books (id, title, authors_json, search_text, imported_at, storage_path)
+      VALUES (?, ?, ?, ?, ?, ?)
+    `).run(id, title, JSON.stringify(authors), searchKey([title, ...authors].join('\n')), importedAt,
+      bookStoragePath(id, title, authors[0]))
+    this.bookCount = undefined
+    this.matchingCount = undefined
+    return { id, title, authors, importedAt, hasCover: false, formats: [] }
+  }
+
   editBook(id: string, metadata: BookMetadata): Book {
     const { id: bookId, metadata: { title, authors } } = parseBookEditRequest(id, metadata)
     const row = this.database.prepare(`
@@ -208,13 +260,127 @@ export class Catalog {
     return { bytes: row.cover, mime: row.cover_mime } as Cover
   }
 
-  async original(id: string): Promise<string> {
-    const storagePath = bookIdPattern.test(id) &&
-      this.database.prepare('SELECT storage_path FROM books WHERE id = ?').get(id)?.storage_path
-    if (typeof storagePath !== 'string') throw new Error('This book is no longer in the library.')
-    const { file } = managedBookPath(this.booksFolder, id, storagePath)
-    if (!(await lstat(file)).isFile()) throw new Error('The managed EPUB file is unavailable.')
-    return file
+  async original(id: string, format?: BookFormat): Promise<string> {
+    if (!bookIdPattern.test(id)) throw new Error('Invalid book ID.')
+    if (format !== undefined && !isBookFormat(format)) throw new Error('Unsupported book file format.')
+    const row = this.database.prepare('SELECT storage_path FROM books WHERE id = ?').get(id)
+    if (!row) throw new Error('This book is no longer in the library.')
+    const { format: selected } = this.database.prepare(`
+      SELECT format FROM book_formats WHERE book_id = ? AND (? IS NULL OR format = ?) ORDER BY format LIMIT 1
+    `).get(id, format ?? null, format ?? null) ?? {}
+    if (!isBookFormat(selected)) throw new Error('This book does not have the requested file.')
+    const { file } = managedBookPath(this.booksFolder, id, String(row.storage_path), 'existing', selected)
+    try {
+      if ((await lstat(file)).isFile()) return file
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+    }
+    throw new Error(`The managed ${selected.toUpperCase()} file is unavailable.`)
+  }
+
+  async attachBookFile(id: string, source: string): Promise<Book> {
+    if (!bookIdPattern.test(id)) throw new Error('Invalid book ID.')
+    const format = extname(source).slice(1).toLowerCase()
+    if (!isBookFormat(format)) throw new Error('Select an EPUB or PDF file.')
+    const storagePath = this.attachmentStoragePath(id, format)
+    const stageId = randomUUID()
+    const staged = stagedBookPath(this.booksFolder, stageId, process.pid)
+    const { byteLength, sha256 } = await this.stageBookFile(source, staged, format)
+    let journaled = false
+    let committed = false
+    try {
+      const cover = format === 'epub' ? (await inspectEpub(staged, basename(source, extname(source)).slice(0, 500))).cover : undefined
+      this.recordPendingFile(stageId, id, storagePath, format)
+      journaled = true
+      const book = this.transaction(() => {
+        if (this.attachmentStoragePath(id, format) !== storagePath) throw new Error('The managed book path has changed.')
+        const placement = managedBookPath(this.booksFolder, id, storagePath, 'ensure', format)
+        try {
+          // Linking gives the destination an exclusive name while retaining a staged link for recovery.
+          linkSync(staged, placement.file)
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
+            throw new Error(`The managed ${format.toUpperCase()} path already contains a file.`)
+          }
+          throw error
+        }
+        this.database.prepare('INSERT INTO book_formats VALUES (?, ?, ?, ?)').run(id, format, byteLength, sha256)
+        if (cover) this.database.prepare(`
+          UPDATE books SET cover = ?, cover_mime = ? WHERE id = ? AND cover IS NULL
+        `).run(cover.bytes, cover.mime, id)
+        this.clearPendingFile(stageId)
+        return this.bookDetails(id)!
+      })
+      committed = true
+      return book
+    } finally {
+      await this.cleanStagedFile(staged, stageId, id, storagePath, format, journaled && !committed)
+    }
+  }
+
+  private attachmentStoragePath(id: string, format: BookFormat): string {
+    const row = this.database.prepare(`
+      SELECT storage_path, EXISTS (
+        SELECT 1 FROM book_formats WHERE book_id = books.id AND format = ?
+      ) AS attached FROM books WHERE id = ?
+    `).get(format, id)
+    if (!row) throw new Error('This book is no longer in the library.')
+    if (row.attached) throw new Error(`This book already has a ${format.toUpperCase()} file.`)
+    return String(row.storage_path)
+  }
+
+  private async stageBookFile(source: string, staged: string, format: BookFormat) {
+    const entry = await lstat(source)
+    const label = format.toUpperCase()
+    if (!entry.isFile() || entry.size > maxBookBytes) throw new Error(`Select a regular ${label} file up to 512 MiB.`)
+    requireDirectory(this.booksFolder)
+    await copyFile(source, staged, constants.COPYFILE_EXCL)
+    try {
+      await chmod(staged, 0o600)
+      const copied = await open(staged, 'r+')
+      try {
+        if ((await copied.stat()).size > maxBookBytes) throw new Error(`The copied ${label} exceeds 512 MiB.`)
+        if (format === 'pdf') {
+          const header = Buffer.alloc(1_024)
+          const { bytesRead } = await copied.read(header, 0, header.length, 0)
+          if (!/%PDF-\d\.\d/.test(header.toString('latin1', 0, bytesRead))) {
+            throw new Error('The selected file does not have a valid PDF header.')
+          }
+        }
+        await copied.sync()
+        return await fingerprint(copied, format)
+      } finally {
+        await copied.close()
+      }
+    } catch (error) {
+      await rm(staged, { force: true })
+      throw error
+    }
+  }
+
+  private recordPendingFile(stageId: string, bookId: string, storagePath: string, format: BookFormat) {
+    this.database.prepare('INSERT INTO pending_book_files VALUES (?, ?, ?, ?, ?)').run(
+      stageId, process.pid, bookId, format, storagePath,
+    )
+  }
+
+  private clearPendingFile(stageId: string) {
+    this.database.prepare('DELETE FROM pending_book_files WHERE stage_id = ?').run(stageId)
+  }
+
+  private async cleanStagedFile(
+    staged: string, stageId: string, bookId: string, storagePath: string, format: BookFormat, rollback: boolean,
+  ) {
+    try {
+      requireDirectory(this.booksFolder)
+      if (rollback) this.transaction(() => {
+        removeUnindexedFile(this.booksFolder, bookId, storagePath, format, staged)
+        this.clearPendingFile(stageId)
+      })
+      await rm(staged, { force: true })
+    } catch {
+      // Keep the staged file and journal together if rollback must be retried on startup.
+    }
   }
 
   async importBooks(files: string[]): Promise<ImportResult> {
@@ -270,7 +436,7 @@ export class Catalog {
 
   private async fingerprintManaged(id: string, byteLength: number) {
     try {
-      const path = await this.original(id)
+      const path = await this.original(id, 'epub')
       const entry = await lstat(path)
       if (!entry.isFile() || entry.size !== byteLength) return
       const file = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
@@ -302,8 +468,9 @@ export class Catalog {
   private findFingerprint(byteLength: number, sha256: string, invalid: Set<string>): Book | undefined {
     const rows = this.database.prepare(`
       SELECT ${bookProjection}
-      FROM book_fingerprints JOIN books ON books.id = book_fingerprints.book_id
-      WHERE byte_length = ? AND sha256 = ?
+      FROM books WHERE id IN (
+        SELECT book_id FROM book_formats WHERE format = 'epub' AND byte_length = ? AND sha256 = ?
+      )
       ORDER BY imported_at, id
     `).iterate(byteLength, sha256)
     for (const row of rows) {
@@ -316,28 +483,13 @@ export class Catalog {
     const extension = extname(file).slice(1).toLowerCase()
     const inspect = this.extensions.formats.get(extension)
     if (!inspect) throw new Error('Select an EPUB file.')
-    const source = await lstat(file)
-    if (!source.isFile() || source.size > maxBookBytes) throw new Error('Select a regular EPUB file up to 512 MiB.')
-
     const id = randomUUID()
-    requireDirectory(this.booksFolder)
-    const pending = join(this.booksFolder, `${id}.${process.pid}.pending`)
+    const pending = stagedBookPath(this.booksFolder, id, process.pid)
+    const { byteLength, sha256 } = await this.stageBookFile(file, pending, 'epub')
     let placement: ReturnType<typeof managedBookPath> | undefined
     let committed = false
     let moved = false
     try {
-      await copyFile(file, pending, constants.COPYFILE_EXCL)
-      await chmod(pending, 0o600)
-      const copied = await open(pending, 'r+')
-      let identity: Awaited<ReturnType<typeof fingerprint>>
-      try {
-        if ((await copied.stat()).size > maxBookBytes) throw new Error('The copied EPUB exceeds 512 MiB.')
-        await copied.sync()
-        identity = await fingerprint(copied)
-      } finally {
-        await copied.close()
-      }
-      const { byteLength, sha256 } = identity
       const invalid = new Set<string>()
       let parsed: Awaited<ReturnType<typeof inspect>> | undefined
       while (true) {
@@ -346,8 +498,8 @@ export class Catalog {
           parsed ??= await inspect(pending, basename(file, extname(file)).slice(0, 500))
           const { title, authors, cover } = parsed
           if (!placement) {
-            placement = managedBookPath(this.booksFolder, id, bookStoragePath(id, title, authors[0]), true)
-            // Record ownership before moving the EPUB so startup can finish an interrupted import's cleanup.
+            placement = managedBookPath(this.booksFolder, id, bookStoragePath(id, title, authors[0]), 'new')
+            // Record ownership of this new directory before moving the EPUB into it.
             this.database.prepare('INSERT INTO pending_books VALUES (?, ?, ?)').run(id, process.pid, placement.storagePath)
           }
           const { file: managed, storagePath } = placement
@@ -366,9 +518,9 @@ export class Catalog {
               id, title, JSON.stringify(authors), searchKey([title, ...authors].join('\n')), importedAt,
               cover?.bytes ?? null, cover?.mime ?? null, storagePath,
             )
-            this.database.prepare('INSERT INTO book_fingerprints VALUES (?, ?, ?)').run(id, byteLength, sha256)
+            this.database.prepare('INSERT INTO book_formats VALUES (?, ?, ?, ?)').run(id, 'epub', byteLength, sha256)
             this.database.prepare('DELETE FROM pending_books WHERE id = ?').run(id)
-            return { id, title, authors, importedAt, hasCover: Boolean(cover) }
+            return this.bookDetails(id)!
           })
           if (inserted) {
             committed = true

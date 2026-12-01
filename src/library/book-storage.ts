@@ -1,6 +1,6 @@
 import { lstatSync, mkdirSync, readdirSync, realpathSync, rmdirSync, unlinkSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
-import { bookIdPattern } from '../shared/contracts.js'
+import { bookIdPattern, type BookFormat } from '../shared/contracts.js'
 
 const managedFilename = 'book.epub'
 const labelBytes = 64
@@ -52,32 +52,64 @@ export function requireDirectory(path: string, create = false) {
   if (!lstatSync(path).isDirectory()) throw new Error('The managed books folder is unavailable.')
 }
 
-export function managedBookPath(booksFolder: string, id: string, storagePath: string, create = false) {
+export function managedBookPath(
+  booksFolder: string,
+  id: string,
+  storagePath: string,
+  mode: 'existing' | 'new' | 'ensure' = 'existing',
+  format: BookFormat = 'epub',
+) {
   const [author, title, file, ...extra] = storagePath.split('/')
   if (extra.length || file !== managedFilename || bookFolderId(title) !== id || !isStorageLabel(author)) {
     throw new Error('Invalid managed EPUB path.')
   }
   requireDirectory(booksFolder)
   const authorFolder = join(booksFolder, author)
-  requireDirectory(authorFolder, create)
-  const actualAuthor = create ? realpathSync.native(authorFolder) : authorFolder
+  requireDirectory(authorFolder, mode !== 'existing')
+  const actualAuthor = mode === 'existing' ? authorFolder : realpathSync.native(authorFolder)
   const bookFolder = join(actualAuthor, title)
-  if (create) mkdirSync(bookFolder)
-  else requireDirectory(bookFolder)
-  const actualBook = create ? realpathSync.native(bookFolder) : bookFolder
+  if (mode === 'new') mkdirSync(bookFolder)
+  else requireDirectory(bookFolder, mode === 'ensure')
+  const actualBook = mode === 'existing' ? bookFolder : realpathSync.native(bookFolder)
   return {
-    file: join(actualBook, file),
+    file: join(actualBook, `book.${format}`),
     storagePath: `${basename(actualAuthor)}/${basename(actualBook)}/${file}`,
   }
 }
 
-function isStoppedProcess(pid: number) {
+export function isStoppedProcess(pid: number) {
   if (!Number.isSafeInteger(pid) || pid <= 0) return false
   try {
     process.kill(pid, 0)
     return false
   } catch (error) {
     return (error as NodeJS.ErrnoException).code === 'ESRCH'
+  }
+}
+
+export function stagedBookPath(booksFolder: string, stageId: string, pid: number) {
+  if (!bookIdPattern.test(stageId) || !Number.isSafeInteger(pid) || pid <= 0) {
+    throw new Error('Invalid staged book path.')
+  }
+  return join(booksFolder, `${stageId}.${pid}.pending`)
+}
+
+export function removeUnindexedFile(
+  booksFolder: string,
+  id: string,
+  storagePath: string,
+  format: BookFormat,
+  staged: string,
+) {
+  try {
+    const { file } = managedBookPath(booksFolder, id, storagePath, 'existing', format)
+    const source = lstatSync(staged, { throwIfNoEntry: false, bigint: true })
+    const target = lstatSync(file, { throwIfNoEntry: false, bigint: true })
+    if (source?.isFile() && target?.isFile() && source.ino === target.ino && source.dev === target.dev) {
+      unlinkSync(file)
+    }
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
   }
 }
 

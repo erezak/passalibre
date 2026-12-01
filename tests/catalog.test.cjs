@@ -1,8 +1,8 @@
 const { spawnSync } = require('node:child_process')
-const { randomUUID } = require('node:crypto')
+const { createHash, randomUUID } = require('node:crypto')
 const { test } = require('node:test')
 const { deepEqual, equal, match, rejects, ok, throws } = require('node:assert/strict')
-const { copyFile, cp, mkdtemp, mkdir, readdir, readFile, realpath, rename, rm, symlink, writeFile } = require('node:fs/promises')
+const { copyFile, cp, link, mkdtemp, mkdir, readdir, readFile, realpath, rename, rm, symlink, writeFile } = require('node:fs/promises')
 const { basename, dirname, join } = require('node:path')
 const { tmpdir } = require('node:os')
 const { DatabaseSync } = require('node:sqlite')
@@ -149,7 +149,7 @@ test('edits catalog metadata and search results while preserving the managed EPU
     const path = await catalog.original(book.id)
     const database = new DatabaseSync(join(library, 'catalog.sqlite'), { readOnly: true })
     try {
-      const fingerprint = database.prepare('SELECT byte_length, sha256 FROM book_fingerprints WHERE book_id = ?')
+      const fingerprint = database.prepare("SELECT byte_length, sha256 FROM book_formats WHERE format = 'epub' AND book_id = ?")
       const identity = fingerprint.get(book.id)
       ok(identity)
       deepEqual(catalog.bookPage('old author', 0), { books: [book], total: 1 })
@@ -239,6 +239,196 @@ for (const version of [1, 2]) {
     deepEqual((await readdir(library)).sort(), ['books', 'catalog.sqlite'])
   })
 }
+
+test('migrates v3 EPUB records and their fingerprints in place', async t => {
+  const { library, folder } = await workspace(t)
+  const source = join(folder, 'book.epub')
+  await makeEpub(source, { title: 'Original Title', authors: ['First Author'] })
+  const bytes = await readFile(source)
+  const id = randomUUID()
+  const marker = bookStoragePath(id, 'Original Title', 'First Author')
+  const original = join(library, 'books', ...marker.split('/'))
+  await mkdir(dirname(original), { recursive: true })
+  await writeFile(original, bytes)
+  const database = new DatabaseSync(join(library, 'catalog.sqlite'))
+  try {
+    database.exec(`
+      CREATE TABLE books (
+        id TEXT PRIMARY KEY, title TEXT NOT NULL, authors_json TEXT NOT NULL, search_text TEXT NOT NULL,
+        imported_at TEXT NOT NULL, cover BLOB, cover_mime TEXT, storage_path TEXT NOT NULL UNIQUE
+      ) STRICT;
+      CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
+      CREATE TABLE pending_books (id TEXT PRIMARY KEY, process_id INTEGER NOT NULL, storage_path TEXT NOT NULL) STRICT;
+      CREATE TABLE book_fingerprints (
+        book_id TEXT PRIMARY KEY REFERENCES books(id) ON DELETE CASCADE, byte_length INTEGER NOT NULL, sha256 TEXT NOT NULL
+      ) STRICT;
+      PRAGMA user_version = 3;
+    `)
+    database.prepare('INSERT INTO books VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(id, 'Edited Title', '["Edited Author"]', 'edited title', '2026-12-01', png, 'image/png', marker)
+    database.prepare('INSERT INTO book_fingerprints VALUES (?, ?, ?)')
+      .run(id, bytes.length, createHash('sha256').update(bytes).digest('hex'))
+  } finally {
+    database.close()
+  }
+  const catalog = await Catalog.open(library)
+  try {
+    const book = catalog.bookDetails(id)
+    deepEqual(book, {
+      id, title: 'Edited Title', authors: ['Edited Author'], importedAt: '2026-12-01', hasCover: true, formats: ['epub'],
+    })
+    equal(await catalog.original(id), original)
+    deepEqual(await readFile(original), bytes)
+    deepEqual(await catalog.importBooks([source]), { imported: [], existing: [book], failures: [] })
+    equal(Buffer.compare(Buffer.from(catalog.cover(id).bytes), png), 0)
+  } finally {
+    catalog.close()
+  }
+  const migrated = new DatabaseSync(join(library, 'catalog.sqlite'), { readOnly: true })
+  try {
+    equal(migrated.prepare('PRAGMA user_version').get().user_version, 4)
+  } finally {
+    migrated.close()
+  }
+})
+
+test('persists metadata-only records and attaches EPUB and PDF in the same stable folder', async t => {
+  const { library, folder } = await workspace(t)
+  const epub = join(folder, 'edition.epub')
+  const pdf = join(folder, 'edition.PDF')
+  const pdfBytes = Buffer.from('%PDF-1.7\n%%EOF\n')
+  await makeEpub(epub, { title: 'File Metadata' })
+  await writeFile(pdf, pdfBytes)
+  const epubBytes = await readFile(epub)
+  const first = await Catalog.open(library)
+  let book
+  try {
+    equal(first.workspace().bookCount, 0)
+    deepEqual(first.bookPage('shelf', 0).books, [])
+    book = first.createBook({ title: ' Shelf Title ', authors: [' Ada Grove '] })
+    deepEqual(book.formats, [])
+    deepEqual(first.bookPage('shelf', 0).books, [book])
+    equal(first.workspace().bookCount, 1)
+    await rejects(first.original(book.id), /does not have/)
+  } finally {
+    first.close()
+  }
+
+  const catalog = await Catalog.open(library)
+  try {
+    deepEqual(catalog.bookDetails(book.id), book)
+    const renamed = catalog.editBook(book.id, { title: 'Renamed Shelf', authors: ['Another Author'] })
+    const withPdf = await catalog.attachBookFile(book.id, pdf)
+    deepEqual(withPdf, { ...renamed, formats: ['pdf'] })
+    const pdfPath = await catalog.original(book.id)
+    equal(pdfPath, join(library, 'books', 'Ada Grove', `Shelf Title [${book.id}]`, 'book.pdf'))
+    deepEqual(await readFile(pdfPath), pdfBytes)
+    await rejects(catalog.original(book.id, 'epub'), /does not have/)
+    await rejects(catalog.original(book.id, '../pdf'), /Unsupported/)
+    await rejects(catalog.attachBookFile(book.id, pdf), /already has a PDF/)
+    const both = await catalog.attachBookFile(book.id, epub)
+    deepEqual(both, { ...renamed, formats: ['epub', 'pdf'], hasCover: true })
+    const epubPath = await catalog.original(book.id)
+    equal(epubPath, join(dirname(pdfPath), 'book.epub'))
+    equal(await catalog.original(book.id, 'pdf'), pdfPath)
+    deepEqual(await readFile(epubPath), epubBytes)
+    deepEqual(await readFile(epub), epubBytes)
+    deepEqual(await readFile(pdf), pdfBytes)
+    deepEqual(await catalog.importBooks([epub]), { imported: [], existing: [both], failures: [] })
+    if (process.platform !== 'win32') {
+      await rm(pdfPath)
+      await symlink(pdf, pdfPath, 'file')
+      await rejects(catalog.original(book.id, 'pdf'), /unavailable/)
+    }
+  } finally {
+    catalog.close()
+  }
+})
+
+test('rejects invalid attachments and preserves unrelated files at managed destinations', async t => {
+  const { library, folder } = await workspace(t)
+  const invalidPdf = join(folder, 'invalid.pdf')
+  const invalidEpub = join(folder, 'invalid.epub')
+  const validPdf = join(folder, 'valid.pdf')
+  const unsupported = join(folder, 'valid.exe')
+  await Promise.all([
+    writeFile(invalidPdf, 'invalid'),
+    writeFile(invalidEpub, 'not a zip file'),
+    writeFile(validPdf, '%PDF-1.7\n%%EOF'),
+    writeFile(unsupported, '%PDF-1.7\n%%EOF'),
+  ])
+  const catalog = await Catalog.open(library)
+  try {
+    const book = catalog.createBook({ title: 'Book', authors: [] })
+    await rejects(catalog.attachBookFile(book.id, invalidPdf), /valid PDF header/)
+    await rejects(catalog.attachBookFile(book.id, invalidEpub))
+    await rejects(catalog.attachBookFile(book.id, unsupported), /Select an EPUB or PDF/)
+    const blocked = join(library, 'books', 'Unknown Author', `Book [${book.id}]`, 'book.pdf')
+    await mkdir(dirname(blocked), { recursive: true })
+    await writeFile(blocked, 'unrelated PDF')
+    await rejects(catalog.attachBookFile(book.id, validPdf), /already contains/)
+    equal(await readFile(blocked, 'utf8'), 'unrelated PDF')
+    deepEqual(catalog.bookDetails(book.id), book)
+    deepEqual(await readdir(join(library, 'books')), ['Unknown Author'])
+    await rm(blocked)
+
+    const results = await Promise.allSettled(Array.from({ length: 2 }, () => catalog.attachBookFile(book.id, validPdf)))
+    equal(results.filter(result => result.status === 'fulfilled').length, 1)
+    const rejected = results.find(result => result.status === 'rejected')
+    match(rejected.reason.message, /already has a PDF/)
+    deepEqual(catalog.bookDetails(book.id).formats, ['pdf'])
+  } finally {
+    catalog.close()
+  }
+})
+
+test('recovers an unindexed hard-linked attachment without removing indexed or unrelated files', async t => {
+  const { library, folder } = await workspace(t)
+  const pdf = join(folder, 'edition.pdf')
+  await writeFile(pdf, '%PDF-1.7\n%%EOF')
+  const first = await Catalog.open(library)
+  const interrupted = first.createBook({ title: 'Interrupted', authors: ['Author'] })
+  const unrelated = first.createBook({ title: 'Unrelated', authors: ['Author'] })
+  const indexed = first.createBook({ title: 'Indexed', authors: ['Author'] })
+  await first.attachBookFile(indexed.id, pdf)
+  first.close()
+  const books = join(library, 'books')
+  const stopped = spawnSync(process.execPath, ['-e', ''])
+  equal(stopped.status, 0)
+  const database = new DatabaseSync(join(library, 'catalog.sqlite'))
+  const paths = new Map()
+  try {
+    const insert = database.prepare('INSERT INTO pending_book_files VALUES (?, ?, ?, ?, ?)')
+    for (const book of [interrupted, unrelated, indexed]) {
+      const stageId = randomUUID()
+      const marker = bookStoragePath(book.id, book.title, book.authors[0])
+      const staged = join(books, `${stageId}.${stopped.pid}.pending`)
+      const final = join(books, ...marker.split('/').slice(0, -1), 'book.pdf')
+      paths.set(book.id, { final, staged })
+      await mkdir(dirname(final), { recursive: true })
+      if (book === indexed) {
+        await link(final, staged)
+      } else {
+        await writeFile(staged, 'unindexed bytes')
+        if (book === interrupted) await link(staged, final)
+        else await writeFile(final, 'unrelated bytes')
+      }
+      insert.run(stageId, stopped.pid, book.id, 'pdf', marker)
+    }
+  } finally {
+    database.close()
+  }
+  const catalog = await Catalog.open(library)
+  try {
+    for (const { staged } of paths.values()) await rejects(readFile(staged), { code: 'ENOENT' })
+    await rejects(readFile(paths.get(interrupted.id).final), { code: 'ENOENT' })
+    equal(await readFile(paths.get(unrelated.id).final, 'utf8'), 'unrelated bytes')
+    deepEqual(await readFile(await catalog.original(indexed.id)), await readFile(pdf))
+    deepEqual((await catalog.attachBookFile(interrupted.id, pdf)).formats, ['pdf'])
+  } finally {
+    catalog.close()
+  }
+})
 
 test('uses portable metadata labels without changing catalog display metadata', async t => {
   const { folder, library } = await workspace(t)

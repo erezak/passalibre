@@ -32,9 +32,13 @@ test('the compiled preload exposes the IPC bridge without Node module globals', 
   await api.bookDetails('one')
   const metadata = { title: 'New title', authors: ['Grove, Ada'] }
   await api.editBook('one', metadata)
+  await api.createBook(metadata)
+  await api.attachBookFile('one')
+  await api.openBook('one', 'pdf')
   await api.importFolder(true)
   deepEqual(calls, [['workspace'], ['book-page', 'Ada Grove', 200, 'title-desc'], ['book-details', 'one'],
-    ['edit-book', 'one', metadata], ['import-folder', true]])
+    ['edit-book', 'one', metadata], ['create-book', metadata], ['attach-book-file', 'one'],
+    ['open-book', 'one', 'pdf'], ['import-folder', true]])
 })
 
 test('the workspace origin serves the built page and its assets with strict MIME types', async () => {
@@ -105,15 +109,19 @@ async function until(assertion) {
 }
 
 function workspaceFixture(books = []) {
+  const withFormats = book => ({ formats: ['epub'], ...book })
   return {
     async workspace() {
       return { bookCount: books.length, themes: [], themeId: 'passalibre.light', commands: [], extensionErrors: [] }
     },
     async bookPage(query, offset) {
       const matches = books.filter(book => book.title.toLowerCase().includes(query.toLowerCase()))
-      return { books: matches.slice(offset, offset + 100), total: matches.length }
+      return { books: matches.slice(offset, offset + 100).map(withFormats), total: matches.length }
     },
-    async bookDetails(id) { return books.find(book => book.id === id) ?? null },
+    async bookDetails(id) {
+      const book = books.find(book => book.id === id)
+      return book ? withFormats(book) : null
+    },
   }
 }
 

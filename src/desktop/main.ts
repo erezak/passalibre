@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, shell } from 'electron'
 import { CoverCache } from './cover-cache.js'
 import { LibraryClient } from './library-client.js'
-import { bookIdPattern, parseBookEditRequest, parseBookPageRequest, type ImportResult } from '../shared/contracts.js'
+import { bookIdPattern, isBookFormat, parseBookEditRequest, parseBookMetadata, parseBookPageRequest, type ImportResult } from '../shared/contracts.js'
 import { rendererScheme, rendererUrl, serveRenderer } from './renderer-protocol.js'
 import { serveTheme, themeScheme } from './theme-protocol.js'
 
@@ -86,45 +86,61 @@ function registerHandlers(client: LibraryClient) {
     const request = parseBookEditRequest(id, metadata)
     return client.call('editBook', request.id, request.metadata)
   })
+  handle('create-book', metadata => client.call('createBook', parseBookMetadata(metadata)))
   handle('set-theme', id => {
     if (typeof id !== 'string' || id.length > 80) throw new Error('Invalid theme ID.')
     return client.call('setTheme', id)
   })
-  async function runImport(pickAndImport: (owner: BrowserWindow) => Promise<ImportResult | null>) {
-    if (importing || !window) throw new Error('An import is already running.')
+  async function withFilePicker<T>(pick: (owner: BrowserWindow) => Promise<T>) {
+    if (importing || !window) throw new Error('Another file picker or import is already running.')
     importing = true
     try {
-      const result = await pickAndImport(window)
-      if (result) log(`Import completed. Imported ${result.imported.length}, already in library ${result.existing.length}, rejected ${result.failures.length}.`)
-      return result
+      return await pick(window)
     } finally {
       importing = false
     }
   }
-  handle('import-books', async () => (await runImport(async owner => {
+  async function reportImport(operation: Promise<ImportResult>) {
+    const result = await operation
+    log(`Import completed. Imported ${result.imported.length}, already in library ${result.existing.length}, rejected ${result.failures.length}.`)
+    return result
+  }
+  handle('import-books', async () => (await withFilePicker(async owner => {
     const { canceled, filePaths } = await dialog.showOpenDialog(owner, {
       title: 'Import EPUB books',
       properties: ['openFile', 'multiSelections'],
       filters: [{ name: 'EPUB books', extensions: ['epub'] }],
     })
-    return canceled ? null : client.call('importBooks', filePaths)
+    return canceled ? null : reportImport(client.call('importBooks', filePaths))
   })) ?? { imported: [], existing: [], failures: [] })
   handle('import-folder', recursive => {
     if (typeof recursive !== 'boolean') throw new Error('Invalid folder import option.')
-    return runImport(async owner => {
+    return withFilePicker(async owner => {
       const { canceled, filePaths } = await dialog.showOpenDialog(owner, {
         title: recursive ? 'Import EPUBs from a folder and its subfolders' : 'Import EPUBs from a folder',
         properties: ['openDirectory'],
       })
       const [folder] = filePaths
-      return canceled || !folder ? null : client.call('importFolder', folder, recursive)
+      return canceled || !folder ? null : reportImport(client.call('importFolder', folder, recursive))
     })
   })
-  handle('open-book', async id => {
+  handle('attach-book-file', id => {
     if (typeof id !== 'string' || !bookIdPattern.test(id)) throw new Error('Invalid book ID.')
-    const file = await client.call('original', id)
+    return withFilePicker(async owner => {
+      const { canceled, filePaths: [file] } = await dialog.showOpenDialog(owner, {
+        title: 'Attach a book file',
+        properties: ['openFile'],
+        filters: [{ name: 'Book files', extensions: ['epub', 'pdf'] }],
+      })
+      return canceled || !file ? null : client.call('attachBookFile', id, file)
+    })
+  })
+  handle('open-book', async (id, format) => {
+    if (typeof id !== 'string' || !bookIdPattern.test(id)) throw new Error('Invalid book ID.')
+    if (format !== undefined && !isBookFormat(format)) throw new Error('Unsupported book format.')
+    const file = await client.call('original', id, format)
     const error = await shell.openPath(file)
-    if (error) throw new Error('Could not open this EPUB. Check that a default EPUB reader is installed.')
+    if (error) throw new Error('Could not open the book file. Check that a default reader is installed.')
   })
   handle('open-extensions', async () => {
     const error = await shell.openPath(join(libraryFolder, 'extensions'))

@@ -8,6 +8,11 @@ export type BookSort = typeof bookSorts[number]
 export const defaultBookSort: BookSort = 'title-asc'
 export const maxBookMetadataLength = 500
 export const maxBookAuthors = 50
+export type BookFormat = 'epub' | 'pdf'
+
+export function isBookFormat(value: unknown): value is BookFormat {
+  return value === 'epub' || value === 'pdf'
+}
 
 export function isBookSort(sort: unknown): sort is BookSort {
   return typeof sort === 'string' && (bookSorts as readonly string[]).includes(sort)
@@ -50,6 +55,7 @@ export interface Book extends BookMetadata {
   id: string
   importedAt: string
   hasCover: boolean
+  formats: BookFormat[]
 }
 
 export interface BookPage {
@@ -94,9 +100,11 @@ export interface DesktopApi {
   bookPage(query: string, offset: number, sort?: BookSort): Promise<BookPage>
   bookDetails(id: string): Promise<Book | null>
   editBook(id: string, metadata: BookMetadata): Promise<Book>
+  createBook(metadata: BookMetadata): Promise<Book>
+  attachBookFile(id: string): Promise<Book | null>
   importBooks(): Promise<ImportResult>
   importFolder(recursive: boolean): Promise<ImportResult | null>
-  openBook(id: string): Promise<void>
+  openBook(id: string, format?: BookFormat): Promise<void>
   setTheme(id: string): Promise<void>
   openExtensionsFolder(): Promise<void>
 }

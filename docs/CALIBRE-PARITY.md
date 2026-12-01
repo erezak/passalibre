@@ -28,11 +28,12 @@ These are entry points in the current Passalibre build. Treat them as partial wh
 | Search and browse | SRC-01, SRC-03, SRC-04, SRC-14, UI-01, UI-02, UI-19, UI-23, UI-29, UI-32 | Title and author substring search, a compact title and author list, a cover grid, a collapsible inspector, keyboard navigation, and result counts. |
 | Edit book details | MED-02, MET-01, MET-03 | Update the title and ordered authors from the inspector. Edits persist and refresh search while preserving the managed EPUB. Other metadata fields and bulk editing remain open. |
 | Sort library results | UI-08 | Sort by title or date added in either direction, including across filtered pages. Each tab saves its own sort order. |
+| Create and attach files | IMP-20, IMP-21, REC-01, REC-02 | Create a record with a title and authors. Attach one EPUB and one PDF to the same stable book folder and open either in its system reader. |
 | Inspect and open a book | REC-03, DET-01, DET-02, DET-04, DET-09, FNT-06 | Inspect title, authors, cover, format, and import date. Hand an EPUB to the operating system's default reader. The integrated reader remains open under RDR. |
 | Change appearance | CFG-01, CFG-02 | Bundled Parchment and Evergreen themes. |
 | Run on desktop | SYS-01–03, SYS-14 | Windows, macOS, and Linux source and packaged smoke tests pass. Interactive installation and accessibility acceptance remain open. |
 
-Physical-library selection, multi-format records, and the integrated reader remain open. The compact list lacks configurable columns, and the sidebar lacks the category browser.
+Physical-library selection, additional formats, and the integrated reader remain open. The compact list lacks configurable columns, and the sidebar lacks the category browser.
 
 ## Implementation order
 
@@ -43,7 +44,7 @@ Start with local workflows that build on the existing store. Finish each work sl
 | 1 | Folder import | IMP-03, IMP-04 | Implemented for EPUBs. Catalog tests cover traversal depth, mixed results, symlinks, and byte-for-byte copies. Desktop smoke tests cover the native picker routes. |
 | 2 | Edit book metadata | MED-02, MET-01, MET-03 | Implemented for title and authors. Catalog tests cover search invalidation, persistence and byte-exact originals. |
 | 3 | Sort library results | UI-08 | Implemented for title and date added. Tests cover filtering, stable page boundaries, and restoring each tab's choice. |
-| 4 | Expand the record and file model | IMP-20–22, REC-01, REC-02 | Migrate existing libraries with stable record IDs and original bytes. Support metadata-only records and multiple format files per book. |
+| 4 | Expand the record and file model | IMP-20–22, REC-01, REC-02 | Metadata-only records and EPUB/PDF attachments are implemented. Current libraries keep their record IDs and original bytes. Replacing an existing format (IMP-22) remains open. |
 | 5 | Manage books safely | UI-27, REC-12–14, REC-16, REC-18–20 | Select multiple records or choose a format, move them to recoverable trash, and restore them with metadata and files intact. |
 
 | Remaining workflow family | Inventory groups |

@@ -19,6 +19,8 @@ Choose **Import folder…**, then **This folder only** or **Include subfolders**
 
 Importing the exact same EPUB again reuses its existing library entry, even when the source filename changes. The status bar reports how many files were already in the library. EPUBs with different contents remain separate. Existing duplicate entries are kept.
 
+Choose **New book** to create a catalog entry without a file. In its details, choose **Attach file…** to add an EPUB or PDF. A record holds one file of each format. If both are present, choose **Open EPUB** or **Open PDF** to use the corresponding system reader. Attachments use the library's existing managed folder and require a filesystem that supports hard links.
+
 **Appearance** switches between Parchment (Light) and Evergreen (Dark). **Sidebar** and **Details** in the workspace toolbar toggle the two panes. Drag their dividers or use the arrow keys when a divider is focused.
 
 ## Use workspace tabs

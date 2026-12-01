@@ -31,7 +31,7 @@ async function seedLibrary(profile, size) {
     const insert = database.prepare(
       'INSERT INTO books (id, title, authors_json, search_text, imported_at, cover, cover_mime, storage_path) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
     )
-    const fingerprint = database.prepare('INSERT INTO book_fingerprints (book_id, byte_length, sha256) VALUES (?, 0, ?)')
+    const fingerprint = database.prepare("INSERT INTO book_formats VALUES (?, 'epub', 0, ?)")
     database.exec('BEGIN')
     for (let index = 0; index < size; index++) {
       const title = titleFor(index)

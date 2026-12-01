@@ -1,7 +1,7 @@
 import { parentPort, workerData } from 'node:worker_threads'
 import { Catalog } from './catalog.js'
 
-export type Calls = Pick<Catalog, 'workspace' | 'bookPage' | 'bookDetails' | 'editBook' | 'importBooks' | 'importFolder' | 'original' | 'cover' | 'setTheme' | 'themeResource'>
+export type Calls = Pick<Catalog, 'workspace' | 'bookPage' | 'bookDetails' | 'editBook' | 'createBook' | 'attachBookFile' | 'importBooks' | 'importFolder' | 'original' | 'cover' | 'setTheme' | 'themeResource'>
 type Request = { [Key in keyof Calls]: { id: number; method: Key; args: Parameters<Calls[Key]> } }[keyof Calls]
 
 const port = parentPort
@@ -18,14 +18,21 @@ port.on('message', async (request: Request) => {
       case 'bookPage': result = service.bookPage(...request.args); break
       case 'bookDetails': result = service.bookDetails(...request.args); break
       case 'editBook': result = service.editBook(...request.args); break
+      case 'createBook': result = service.createBook(...request.args); break
       case 'setTheme': result = service.setTheme(...request.args); break
       case 'themeResource': result = await service.themeResource(...request.args); break
       case 'cover': result = service.cover(...request.args); break
       case 'original': result = await service.original(...request.args); break
       case 'importBooks':
+      case 'attachBookFile':
       case 'importFolder': {
-        const batch = imports.then(() => request.method === 'importBooks'
-          ? service.importBooks(...request.args) : service.importFolder(...request.args))
+        const batch = imports.then(async () => {
+          switch (request.method) {
+            case 'importBooks': return service.importBooks(...request.args)
+            case 'importFolder': return service.importFolder(...request.args)
+            case 'attachBookFile': return service.attachBookFile(...request.args)
+          }
+        })
         imports = batch.then(() => {}, () => {})
         result = await batch
         break
