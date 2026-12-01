@@ -51,7 +51,7 @@ To remove files from a book while keeping its catalog entry, use **Manage files*
 
 To export a file, open **Manage files** and choose **Save EPUB copy…** or **Save PDF copy…**. Pick a new file name outside the library. Passalibre copies the current file byte for byte and protects any file already at the destination.
 
-To export several books, choose **Select books**, pick the entries, and open **Export selected…**. Choose all active formats, EPUB or PDF, or the preferred format (EPUB first, PDF as fallback). Use one folder per book or put every file in one folder. The exporter reports collisions and missing files and continues with the other books.
+To export several books, choose **Select books**, pick the entries, and open **Export selected…**. Choose all active formats, EPUB or PDF, or the preferred format (EPUB first, PDF as fallback). Use one folder per book or put every file in one folder. Use **Include OPF metadata** and **Include catalog cover** to save those as separate files. Books without an EPUB or PDF can still export their metadata. The exporter reports collisions and missing files and continues with the other books.
 
 ## Store and move a library
 

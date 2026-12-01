@@ -90,18 +90,25 @@ function ExportSelection({ disabled, start }: {
     <form onSubmit={event => {
       event.preventDefault()
       const values = new FormData(event.currentTarget)
-      start({ format: values.get('format') as BookExportOptions['format'], layout: values.get('layout') as BookExportOptions['layout'] })
+      start({
+        format: values.get('format') as BookExportOptions['format'],
+        layout: values.get('layout') as BookExportOptions['layout'],
+        includeMetadata: values.has('metadata'),
+        includeCover: values.has('cover'),
+      })
     }}>
-      <label>Formats<select className="outline" name="format" disabled={disabled}>
+      <label>Formats<select className="outline" name="format" aria-label="Formats" disabled={disabled}>
         <option value="all">All active formats</option>
         <option value="preferred">Preferred format (EPUB first)</option>
         <option value="epub">EPUB only</option>
         <option value="pdf">PDF only</option>
       </select></label>
-      <label>Layout<select className="outline" name="layout" disabled={disabled}>
+      <label>Layout<select className="outline" name="layout" aria-label="Layout" disabled={disabled}>
         <option value="folders">One folder per book</option>
         <option value="flat">Single folder</option>
       </select></label>
+      <label className="export-check"><input type="checkbox" name="metadata" disabled={disabled} /> Include OPF metadata</label>
+      <label className="export-check"><input type="checkbox" name="cover" disabled={disabled} /> Include catalog cover</label>
       <button className="primary" disabled={disabled}>Choose export folder…</button>
     </form>
   </details>

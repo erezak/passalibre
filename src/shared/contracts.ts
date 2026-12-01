@@ -251,6 +251,8 @@ export interface TrashMutation {
 export interface BookExportOptions {
   format: BookFormat | 'all' | 'preferred'
   layout: 'folders' | 'flat'
+  includeMetadata?: boolean
+  includeCover?: boolean
 }
 
 export interface BookExportResult {
@@ -262,11 +264,15 @@ export interface BookExportResult {
 export function parseBookExportRequest(ids: unknown, options: unknown) {
   const selected = parseTrashIds(ids)
   if (!options || typeof options !== 'object') throw new Error('Choose the export formats and layout.')
-  const { format, layout } = options as Record<string, unknown>
+  const { format, layout, includeMetadata, includeCover } = options as Record<string, unknown>
   if ((!isBookFormat(format) && format !== 'all' && format !== 'preferred') || (layout !== 'folders' && layout !== 'flat')) {
     throw new Error('Choose supported export formats and layout.')
   }
-  return { ids: selected, options: { format, layout } satisfies BookExportOptions }
+  if ((includeMetadata !== undefined && typeof includeMetadata !== 'boolean') ||
+      (includeCover !== undefined && typeof includeCover !== 'boolean')) {
+    throw new Error('Choose supported export options.')
+  }
+  return { ids: selected, options: { format, layout, includeMetadata, includeCover } satisfies BookExportOptions }
 }
 
 export interface DesktopApi {

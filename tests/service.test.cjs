@@ -333,3 +333,52 @@ test('exports selected active formats, separates same-title records, and reports
   equal(missing.failures.length, 1)
   await rejects(exportSelectedBooks(client, [first.id], { format: 'all', layout: 'folders' }, library, library), /outside/)
 })
+
+test('exports catalog-only metadata and only references cover files that were saved', async t => {
+  const { XMLValidator } = require('fast-xml-parser')
+  const { exportSelectedBooks } = require('../dist/desktop/desktop/book-export.js')
+  const { parseBookExportRequest } = require('../dist/desktop/shared/contracts.js')
+  const base = await mkdtemp(join(tmpdir(), 'passalibre-sidecars-'))
+  const library = join(base, 'library')
+  const flat = join(base, 'flat')
+  const folders = join(base, 'folders')
+  const epub = join(base, 'edition.epub')
+  await Promise.all([mkdir(flat), mkdir(folders), makeEpub(epub)])
+  const client = new LibraryClient(library)
+  t.after(async () => {
+    await client.stop()
+    await rm(base, { recursive: true, force: true })
+  })
+  const { imported: [book] } = await client.call('importBooks', [epub])
+  await client.call('editBook', book.id, { title: 'Catalog & edition', authors: ['Other Author'] })
+  const empty = await client.call('createBook', { title: 'Metadata only', authors: ['Ada Grove'] })
+  const metadataOnly = await exportSelectedBooks(client, [empty.id], {
+    format: 'all', layout: 'flat', includeMetadata: true,
+  }, flat, library)
+  deepEqual(metadataOnly, { books: 1, files: 1, failures: [] })
+  equal(XMLValidator.validate(await readFile(join(flat, 'Metadata only [2].opf'), 'utf8')), true)
+  await rejects(async () => parseBookExportRequest([book.id], { format: 'all', layout: 'flat', includeCover: 'yes' }),
+    /supported export options/)
+
+  const stem = 'Catalog & edition [1]'
+  const coverPath = join(flat, stem + '.png')
+  await writeFile(coverPath, 'Existing cover')
+  const options = { format: 'all', layout: 'flat', includeMetadata: true, includeCover: true }
+  const collision = await exportSelectedBooks(client, [book.id], options, flat, library)
+  equal(collision.files, 2)
+  deepEqual(collision.failures.map(issue => issue.name), ['Catalog & edition · Cover'])
+  const withoutCover = await readFile(join(flat, stem + '.opf'), 'utf8')
+  equal(XMLValidator.validate(withoutCover), true)
+  equal(withoutCover.includes('<guide>'), false)
+  equal(withoutCover.includes('<dc:title>Catalog &amp; edition</dc:title>'), true)
+  equal(await readFile(coverPath, 'utf8'), 'Existing cover')
+
+  deepEqual(await exportSelectedBooks(client, [book.id], { ...options, layout: 'folders' }, folders, library),
+    { books: 1, files: 3, failures: [] })
+  const folder = join(folders, stem)
+  const opf = await readFile(join(folder, stem + '.opf'), 'utf8')
+  equal(XMLValidator.validate(opf), true)
+  equal(opf.includes('href="' + encodeURIComponent(stem + '.png') + '"'), true)
+  deepEqual(await readFile(join(folder, stem + '.png')), Buffer.from((await client.call('cover', book.id)).bytes))
+  deepEqual(await readFile(join(folder, stem + '.epub')), await readFile(epub))
+})

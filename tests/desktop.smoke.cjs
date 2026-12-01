@@ -1,6 +1,6 @@
 const { test } = require('node:test')
 const { deepEqual, equal, match, ok } = require('node:assert/strict')
-const { copyFile, cp, mkdir, mkdtemp, readFile, realpath, rm, writeFile } = require('node:fs/promises')
+const { copyFile, cp, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } = require('node:fs/promises')
 const { dirname, join, relative, resolve, sep } = require('node:path')
 const { tmpdir } = require('node:os')
 const { DatabaseSync } = require('node:sqlite')
@@ -275,6 +275,33 @@ test('desktop imports, edits, reopens and replaces an EPUB', { timeout: 90_000 }
     await reopened.getByText('PDF copy saved.', { exact: true }).waitFor()
     equal((await app.evaluate(() => globalThis.passalibreSaveOptions)).defaultPath, 'Book record only.pdf')
     deepEqual(await readFile(exportedCopy), await readFile(managedPdf))
+
+    const batch = join(folder, 'batch')
+    await mkdir(batch)
+    await app.evaluate(({ dialog }, destination) => {
+      dialog.showOpenDialog = async (_, options) => {
+        globalThis.passalibreExportOptions = options
+        return { canceled: false, filePaths: [destination] }
+      }
+    }, batch)
+    await library.getByRole('button', { name: 'Select books' }).click()
+    await library.getByRole('button', { name: /The Revised Door Grove/ }).click()
+    await library.getByRole('button', { name: /Book record only/ }).click()
+    await library.getByText('Export selected…', { exact: true }).click()
+    await library.getByLabel('Layout', { exact: true }).selectOption('flat')
+    await library.getByRole('checkbox', { name: 'Include OPF metadata' }).check()
+    await library.getByRole('checkbox', { name: 'Include catalog cover' }).check()
+    await library.getByRole('button', { name: 'Choose export folder…' }).click()
+    await reopened.getByText('Saved 5 files from 2 books. 1 issue.', { exact: true }).waitFor()
+    const exported = await readdir(batch)
+    equal(exported.length, 5)
+    const metadata = exported.find(file => /^Book record only.*\.opf$/.test(file))
+    ok(metadata)
+    match(await readFile(join(batch, metadata), 'utf8'), /<dc:title>Book record only<\/dc:title>/)
+    const activeEpub = exported.find(file => /^The Revised Door.*\.epub$/.test(file))
+    ok(activeEpub)
+    deepEqual(await readFile(join(batch, activeEpub)), await readFile(replacementEpub))
+    ok((await app.evaluate(() => globalThis.passalibreExportOptions)).properties.includes('openDirectory'))
   } finally {
     await app.close()
   }

@@ -35,6 +35,7 @@ These are entry points in the current Passalibre build. Treat them as partial wh
 | Remove and restore formats | REC-14–16, REC-18, REC-20 | Move one or all active formats to Trash. The book stays in the library, and each format can be restored from Manage files. |
 | Save a copy of a chosen format | EXP-01, EXP-05, EXP-15 | Choose an active format and save a byte-for-byte copy outside the library with a portable default file name. |
 | Export selected books | EXP-02–07, EXP-15 | Export all active formats, a specific format, or EPUB first with PDF as fallback. Choose a flat destination or one folder per record. File names use the catalog ID to separate same-title books. |
+| Export catalog metadata and covers | EXP-11–12 | Optionally save OPF metadata and catalog cover images beside the book files. Catalog-only records can export OPF. A cover reference is included when the corresponding cover was saved. |
 | Inspect and open a book | REC-03, DET-01, DET-02, DET-04, DET-09, FNT-06 | Inspect title, authors, cover, format, and import date. Hand an EPUB to the operating system's default reader. The integrated reader remains open under RDR. |
 | Change appearance | CFG-01, CFG-02 | Bundled Parchment and Evergreen themes. |
 | Run on desktop | SYS-01–03, SYS-14 | Windows, macOS, and Linux source and packaged smoke tests pass. Interactive installation and accessibility acceptance remain open. |
@@ -52,7 +53,7 @@ Start with local workflows that build on the existing store. Finish each work sl
 | 3 | Sort library results | UI-08 | Implemented for title and date added. Tests cover filtering, stable page boundaries, and restoring each tab's choice. |
 | 4 | Expand the record and file model | IMP-20–22, REC-01, REC-02 | Create metadata-only records, attach EPUB/PDF files, and replace either existing format. Catalog tests cover interrupted replacements, concurrent changes, and original-byte preservation. |
 | 5 | Manage books safely | UI-27, REC-12–16, REC-18–20 | Restore whole books and individual formats through the library Trash and Manage files workflows. |
-| 6 | Export books | EXP-01–16 | Save one or more active EPUBs and PDFs. Batch format and layout controls are available. Separate or embedded metadata and naming templates remain open. |
+| 6 | Export books | EXP-01–16 | Save one or more active EPUBs and PDFs, with optional OPF metadata and cover images. Embedded metadata, sidecar reimport, and configurable naming templates remain open. |
 
 | Remaining workflow family | Inventory groups |
 | --- | --- |

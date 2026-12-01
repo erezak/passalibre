@@ -141,3 +141,9 @@ Use **Manage files** to save a byte-for-byte copy of an active EPUB or PDF (EXP-
 ## Slice 20 · Export selected books
 
 Choose **Export selected…** while selecting books. Save all active formats, a chosen format, or one preferred format with EPUB first. Choose a flat folder or one folder per book (EXP-02–07, EXP-15). The catalog ID disambiguates file names. Exports protect existing paths and report per-file or per-book issues while continuing with the rest of the selection.
+
+## Slice 21 · Export catalog metadata and covers
+
+Batch export can save a standalone OPF sidecar from the current catalog fields and a separate copy of the stored cover (EXP-11–12). An OPF cover reference appears when the corresponding cover was saved successfully. A title-only catalog record can export OPF without a book file. EPUB and PDF copies use their existing embedded metadata. Reading standalone sidecars back into the catalog remains open.
+
+Reference: [Calibre filesystem export options](https://manual.calibre-ebook.com/generated/en/calibredb.html#export).
