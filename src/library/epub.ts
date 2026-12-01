@@ -116,7 +116,8 @@ function extractMetadata(metadata: Record<string, unknown>, title: unknown, crea
     ? creators.map((creator, index) => creatorSorts[index] || metadataText(creator)).join(' & ')
     : undefined)
   set('publisher', first('publisher'))
-  set('tags', asArray(metadata.subject).map(entry => metadataText(entry)).filter(Boolean).slice(0, 50))
+  set('tags', asArray(metadata.subject).flatMap(entry => metadataText(entry).split(','))
+    .map(tag => tag.trim()).filter(Boolean).slice(0, 50))
   const languages: string[] = []
   for (const entry of asArray(metadata.language)) {
     try {
@@ -151,7 +152,9 @@ function extractMetadata(metadata: Record<string, unknown>, title: unknown, crea
     set('seriesIndex', extracted.series === legacySeries ? number(meta('calibre:series_index')) : undefined,
       extracted.series === collectionName ? number(metadataText(refine(collection, 'group-position'))) : undefined)
   }
-  set('rating', number(meta('calibre:rating')))
+  const calibreRating = number(meta('calibre:rating'))
+  // Calibre serializes its 0–10 metadata rating scale in OPF.
+  if (calibreRating !== undefined) set('rating', calibreRating / 2)
   set('pages', number(meta('calibre:pages')), number(meta('schema:numberofpages')))
 
   const comments = extractComments(asArray(metadata.description), opf)

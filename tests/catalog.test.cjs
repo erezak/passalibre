@@ -195,12 +195,12 @@ test('imports, edits and clears standard fields without changing managed books o
   await makeEpub(source, { title: 'Zebra Tales', metadata: `
     <dc:language>pt-BR</dc:language><dc:language>invalid!</dc:language>
     <dc:publisher>Walnut Press</dc:publisher><dc:date>2020-02-29</dc:date>
-    <dc:subject>Folklore</dc:subject><dc:subject>Adventure</dc:subject>
+    <dc:subject>Folklore, Adventure</dc:subject>
     <dc:description>&lt;p&gt;An &lt;em&gt;illustrated&lt;/em&gt; edition.&lt;/p&gt;</dc:description>
     <dc:identifier>urn:isbn:9780140328721</dc:identifier><dc:rights>CC-BY-4.0</dc:rights>
     <dc:type>Book</dc:type><meta name="calibre:book_producer" content="Booklane"/>
     <meta name="calibre:title_sort" content="A Zebra Tale"/><meta name="calibre:author_sort" content="Grove, Ada"/>
-    <meta name="calibre:rating" content="3.5"/><meta name="calibre:pages" content="225"/>
+    <meta name="calibre:rating" content="7.0"/><meta name="calibre:pages" content="225"/>
     <meta property="belongs-to-collection" id="series">Woodland</meta>
     <meta property="collection-type" refines="#series">series</meta>
     <meta property="group-position" refines="#series">2.5</meta>` })
