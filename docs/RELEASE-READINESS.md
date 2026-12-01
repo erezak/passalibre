@@ -29,4 +29,4 @@ The run lists zero retained artifacts. Package creation ran as a separate CI ste
 
 ## Scope after v0.1
 
-The MVP is the single local library, EPUB import and retrieval, cover grid and inspector, search, optional tabs, bundled themes, and declarative extensions. The release checks above confirm those flows. The proposed v0.2 MMP includes recursive import, drag and drop, metadata table and editing, sorting and filters, duplicate management, backup and restore, and extension management UI. See the [roadmap](ROADMAP.md).
+The MVP is the single local library, EPUB import and retrieval, cover grid and inspector, search, optional tabs, bundled themes, and declarative extensions. The release checks above confirm those flows. The [roadmap](ROADMAP.md) and [Calibre parity tracker](CALIBRE-PARITY.md) define the subsequent native feature scope.

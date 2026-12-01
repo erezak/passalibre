@@ -1,0 +1,60 @@
+# Native Calibre workflow parity
+
+Use the supplied [Calibre 9.19.0 inventory](calibre-9.19-feature-inventory.md) as the versioned reference for Passalibre's native workflows. Sections 1 through 4 contain 1,345 uniquely identified capability rows across 70 groups. Rows can overlap and represent different amounts of work.
+
+The parity target includes standalone desktop features, bundled readers and editors, format conversion, compatible devices, integrations with online services, local dependencies, server and browser workflows, and command-line use cases. Native workflows remain in scope when Calibre delivers them through bundled components implemented as plugins.
+
+Community plugin features in Section 5 are deferred. Existing Passalibre declarative themes and commands can continue to work.
+
+| Inventory IDs | Scope for native development |
+| --- | --- |
+| PLG-01, PLG-04 | Defer community package installation and removal. |
+| PLG-02, PLG-03, PLG-05–13 | Track configuration, visibility, controls, and automation for eligible bundled capabilities. Defer community package administration. |
+| EXT-01–22 | Track bundled workflows under their native feature groups. Defer third-party extension hooks. |
+| EXT-23–29 | Track native library, format, custom metadata, conversion, editor, and recipe automation. Calibre's Python API compatibility remains an open decision. |
+| EXT-30 | Defer packaging third-party plugins. |
+
+## Current coverage
+
+These are entry points in the current Passalibre build. Treat them as partial wherever the reference supports additional formats, settings, fields, or operating modes.
+
+| Flow | Inventory IDs | Current behavior |
+| --- | --- | --- |
+| Manage a local collection | LIB-13, IMP-01, IMP-02, IMP-11 | One SQLite library. Select one or more EPUBs for import. Each creates a separate record with a managed copy. |
+| Read metadata and covers on import | IMP-13–15, MET-01, MET-03, MET-10, MET-19, COV-01 | Reads EPUB titles, authors, and supported raster covers, with a filename fallback for title. Records import date. |
+| Search and browse | SRC-01, SRC-03, SRC-04, SRC-14, UI-01, UI-02, UI-19, UI-23, UI-29, UI-32 | Title and author substring search, a compact title and author list, a cover grid, a collapsible inspector, keyboard navigation, and result counts. |
+| Inspect and open a book | REC-03, DET-01, DET-02, DET-04, DET-09, FNT-06 | Inspect title, authors, cover, format, and import date. Hand an EPUB to the operating system's default reader. The integrated reader remains open under RDR. |
+| Change appearance | CFG-01, CFG-02 | Bundled Parchment and Evergreen themes. |
+| Run on desktop | SYS-01–03, SYS-14 | Windows, macOS, and Linux source and packaged smoke tests pass. Interactive installation and accessibility acceptance remain open. |
+
+Physical-library selection, multi-format records, and the integrated reader remain open. The current library uses UUID-named managed EPUBs. Record the user-facing filesystem and migration requirements for LIB-12 before deciding whether to change that layout. The compact list lacks configurable columns, and the sidebar lacks the category browser.
+
+## Implementation order
+
+Start with local workflows that build on the existing store. Finish each work slice with a working user flow and evidence against its inventory IDs. Dependency and risk can change the order within the native backlog.
+
+| Order | Work slice | Starting inventory IDs | Acceptance |
+| --- | --- | --- | --- |
+| 1 | Folder import | IMP-03, IMP-04 | Import a selected folder with optional recursion. Reuse EPUB validation and the managed-copy flow. Skip directory symlinks. Show results for valid files and individual failures while leaving sources intact. |
+| 2 | Edit book metadata | MED-02, MET-01, MET-03 | Edit a title and multiple authors. Refresh cached search results and verify the changes in list and details after restart. Preserve the original EPUB. |
+| 3 | Sort library results | UI-08 | Ascending and descending title and date-added sorting across catalog pages, including filtered results. Restore each tab's sort choice. |
+| 4 | Expand the record and file model | IMP-20–22, REC-01, REC-02 | Migrate existing libraries with stable record IDs and original bytes. Support metadata-only records and multiple format files per book. |
+| 5 | Manage books safely | UI-27, REC-12–14, REC-16, REC-18–20 | Select multiple records or choose a format, move them to recoverable trash, and restore them with metadata and files intact. |
+
+| Remaining workflow family | Inventory groups |
+| --- | --- |
+| Libraries, ingestion, records, metadata, covers and categories | LIB, IMP, REC, MET, MED, COV, COL, ORG, NTE |
+| Discovery, saved scopes, views and details | VIR, SRC, FTS, UI, DET |
+| Reader, presentation, in-book search and annotations | RDR, APP, IRS, ANN |
+| Conversion, format handling and polishing | CNV, TYP, STR, HEU, PDI, PDO, COM, POL |
+| Editing, resources, validation, accessibility and revisions | EDT, RES, ESR, CLN, TOC, VAL, IMG, SPL, ACC, REV |
+| Export, catalogs, server, preferences, templates and maintenance | EXP, CAT, SRV, CFG, TPL, PLB, URL, PLG, EXT, MNT, SYS, ADD |
+| Supported device and firmware workflows | DEV, KBO, KND, DUI, DAU |
+| External services, acquisition, news and reference tools | MDB, GET, NEW, RCP, SHR, DIC, AI, NET |
+| Downloaded or local components, browser clients and synchronization | TTS, GRM, FNT, WEB, BRD, OPD, SYN, LAI, AUD |
+
+The inventory also lists [conversion formats](calibre-9.19-feature-inventory.md#native-conversion-format-matrix), [database commands](calibre-9.19-feature-inventory.md#local-database-command-reference), and command-line tools under each dependency tier. Track those matrices alongside the IDs, including operation-specific format limitations and supported device, platform and provider combinations. Compatibility with Calibre's CLI syntax, on-disk layout, URL scheme, scripting API and migration data needs its own decisions and acceptance tests. The Calibre Python shell (MNT-15) is an explicit part of that review. Build Passalibre's implementations independently.
+
+## Evidence for parity
+
+Use the inventory IDs in feature notes and tests where practical. Mark a workflow complete when someone can run it end to end on the documented platforms and applicability conditions, with handling for legacy data and failures where relevant. Record environment and versions for dependencies such as devices, providers, downloaded models, and companion clients. Update the reference deliberately if the target Calibre release changes. The 9.19 inventory is a documentation-based baseline and should be refined as runtime checks uncover omissions.

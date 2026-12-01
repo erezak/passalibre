@@ -32,7 +32,7 @@ Prefer strict TypeScript, explicit boundary validation, and small changes throug
 
 Keep renderer sandboxing, context isolation, the restrictive content policy, and the narrow IPC bridge in place. Treat EPUBs, extension manifests, and IPC payloads as untrusted input. Preserve the policy for declarative community extensions documented in [Extension manifests](docs/EXTENSIONS.md). Review new dependencies for compatibility, maintenance, security, and licensing. Keep the lockfile and [attribution records](docs/ATTRIBUTION.md) current.
 
-When delegation is available and materially improves a slice, give subagents bounded tasks with distinct file ownership. Use isolated worktrees where practical. The lead integrates changes and verifies the full slice. Assign independent reviews for significant architecture, security, and user experience decisions.
+Delegate when a bounded task materially improves delivery. The lead provides the plan, gives implementation agents distinct file ownership, uses a lower-cost model for implementation when available, and integrates and verifies the full slice. Have one subagent critique the proposed design or resulting change. Use isolated worktrees where compatible with the repository workflow.
 
 ## Before handing off a slice
 

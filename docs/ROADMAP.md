@@ -2,6 +2,8 @@
 
 Passalibre is a cover-first personal e-book library from Booklane Labs. It aims to become an independent, extensible alternative to Calibre. Users own their files and metadata. The app works locally without an account, cloud service, or telemetry. Booklane integration is a future option.
 
+Native Calibre workflow parity is the feature development target. The [Calibre parity tracker](CALIBRE-PARITY.md) links the pinned 9.19 inventory, maps the current Passalibre flows, and orders the next feature slices. The v0.1 milestone below records the smaller initial release scope. Community plugin expansion follows native workflows.
+
 ## v0.1 MVP
 
 | Area | Working | Remaining before release |
@@ -15,8 +17,8 @@ Passalibre is a cover-first personal e-book library from Booklane Labs. It aims 
 
 Architecture decisions are recorded in [the ADRs](adr). [Progress](PROGRESS.md) records hands-on and automated results by slice. [The testing guide](TESTING.md) explains what each check covers.
 
-## v0.2 MMP proposal
+## Native parity feature slices
 
-A more complete personal library with recursive import, drag and drop, additional metadata columns, sorting, filters, multi-selection, metadata and covers editing, authors, series and tags, duplicates, backup and restore, and an extension management UI. This milestone follows MVP sign-off.
+A more complete personal library starts with folder import, metadata editing and sorting, then moves through record and format management and the rest of the [native workflow backlog](CALIBRE-PARITY.md#implementation-order). Release boundaries for these slices are open.
 
-Later candidates include online metadata curation, Calibre migration, new formats and devices, OPDS and remote access, Booklane integration, conversion and repair, a community marketplace, and advanced automation. Their order is provisional.
+Booklane integration and a community marketplace are separate product decisions.
