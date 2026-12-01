@@ -2,6 +2,7 @@ export const bookIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-
 export const bookPageSize = 100
 export const maxBookPageOffset = 1_000_000
 export const maxBookQueryLength = 256
+export const legacyLibraryMessage = 'This library uses an older storage layout. Back it up and create a new library.'
 
 export function parseBookPageRequest(query: unknown, offset: unknown) {
   if (typeof query !== 'string' || query.length > maxBookQueryLength) throw new Error('Invalid search query.')

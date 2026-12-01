@@ -1,19 +1,21 @@
 const assert = require('node:assert/strict')
 const { execFileSync } = require('node:child_process')
-const { writeFileSync } = require('node:fs')
+const { createHash } = require('node:crypto')
+const { mkdirSync, writeFileSync } = require('node:fs')
 const { mkdtemp, rm } = require('node:fs/promises')
 const { tmpdir } = require('node:os')
-const { join } = require('node:path')
+const { dirname, join } = require('node:path')
 const { performance } = require('node:perf_hooks')
 const { DatabaseSync } = require('node:sqlite')
 const { parseArgs } = require('node:util')
-const { Catalog } = require('../dist/desktop/library/catalog.js')
+const { Catalog, bookStoragePath } = require('../dist/desktop/library/catalog.js')
 const { bookPageSize } = require('../dist/desktop/shared/contracts.js')
 const { makeEpub, png } = require('../tests/fixtures.cjs')
 
 const defaultSizes = '500,5000,50000,100000'
 const batchSize = 5
 const importedAt = '2026-01-01T00:00:00.000Z'
+const emptyFileDigest = createHash('sha256').digest('hex')
 
 function bookId(index) {
   return `00000000-0000-4000-8000-${String(index).padStart(12, '0')}`
@@ -52,33 +54,39 @@ async function seedCatalog(folder, size) {
   catalog.close()
   withDatabase(folder, database => {
     const insert = database.prepare(
-      'INSERT INTO books (id, title, authors_json, search_text, imported_at, cover, cover_mime) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      'INSERT INTO books (id, title, authors_json, search_text, imported_at, cover, cover_mime, storage_path) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
     )
-    const fingerprint = database.prepare('INSERT INTO book_fingerprints (book_id, byte_length) VALUES (?, 0)')
+    const fingerprint = database.prepare('INSERT INTO book_fingerprints (book_id, byte_length, sha256) VALUES (?, 0, ?)')
     writeTransaction(database, () => {
       for (let index = 0; index < size; index++) {
         const id = bookId(index)
         const title = titleFor(index)
         const author = authorFor(index)
+        const storagePath = bookStoragePath(id, title, author)
         const hasCover = index % 3 === 0
         insert.run(id, title, JSON.stringify([author]), `${title}\n${author}`.toLowerCase(), importedAt,
-          hasCover ? png : null, hasCover ? 'image/png' : null)
-        fingerprint.run(id)
-        // Opening a library enumerates the managed files. The file contents are not needed for open or search.
-        writeFileSync(join(folder, 'books', `${id}.epub`), '')
+          hasCover ? png : null, hasCover ? 'image/png' : null, storagePath)
+        fingerprint.run(id, emptyFileDigest)
+        // Seed the on-disk layout without creating real EPUBs for the search fixtures.
+        const file = join(folder, 'books', storagePath)
+        mkdirSync(dirname(file), { recursive: true })
+        writeFileSync(file, '')
       }
     })
   })
 }
 
 async function resetImports(folder, imported) {
-  withDatabase(folder, database => {
+  const paths = withDatabase(folder, database => {
+    const read = database.prepare('SELECT storage_path FROM books WHERE id = ?')
     const remove = database.prepare('DELETE FROM books WHERE id = ?')
+    const paths = imported.map(({ id }) => read.get(id).storage_path)
     writeTransaction(database, () => {
       for (const book of imported) remove.run(book.id)
     })
+    return paths
   })
-  await Promise.all(imported.map(({ id }) => rm(join(folder, 'books', `${id}.epub`))))
+  await Promise.all(paths.map(path => rm(dirname(join(folder, 'books', path)), { recursive: true })))
 }
 
 function timed(samples, operation) {

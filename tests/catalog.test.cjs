@@ -1,15 +1,17 @@
+const { spawnSync } = require('node:child_process')
+const { randomUUID } = require('node:crypto')
 const { test } = require('node:test')
 const { deepEqual, equal, match, rejects, ok, throws } = require('node:assert/strict')
-const { copyFile, cp, mkdtemp, mkdir, readdir, readFile, rename, rm, symlink, writeFile } = require('node:fs/promises')
-const { join } = require('node:path')
+const { copyFile, cp, mkdtemp, mkdir, readdir, readFile, realpath, rename, rm, symlink, writeFile } = require('node:fs/promises')
+const { basename, dirname, join } = require('node:path')
 const { tmpdir } = require('node:os')
 const { DatabaseSync } = require('node:sqlite')
-const { Catalog } = require('../dist/desktop/library/catalog.js')
+const { Catalog, bookStoragePath } = require('../dist/desktop/library/catalog.js')
 const { bookPageSize, maxBookPageOffset, maxBookQueryLength } = require('../dist/desktop/shared/contracts.js')
 const { makeEpub, png } = require('./fixtures.cjs')
 
 async function workspace(t) {
-  const folder = await mkdtemp(join(tmpdir(), 'passalibre-test-'))
+  const folder = await mkdtemp(join(await realpath(tmpdir()), 'passalibre-test-'))
   t.after(() => rm(folder, { force: true, recursive: true }))
   return { folder, library: join(folder, 'library') }
 }
@@ -31,8 +33,19 @@ test('imports EPUB 2 and 3, searches metadata and reopens byte-identical books a
   equal(catalog.books('%').length, 0)
   deepEqual(Buffer.from(catalog.cover(first.id).bytes), png)
   equal(catalog.cover(second.id).mime, 'image/png')
+  const firstPath = bookStoragePath(first.id, first.title, first.authors[0])
+  const secondPath = bookStoragePath(second.id, second.title)
+  equal(await catalog.original(first.id), join(library, 'books', ...firstPath.split('/')))
+  equal(await catalog.original(second.id), join(library, 'books', ...secondPath.split('/')))
   catalog.setTheme('passalibre.dark')
   catalog.close()
+  const database = new DatabaseSync(join(library, 'catalog.sqlite'))
+  try {
+    equal(database.prepare('SELECT storage_path FROM books WHERE id = ?').get(first.id).storage_path, firstPath)
+    database.prepare(`UPDATE books SET title = 'Edited title', authors_json = '["Edited author"]' WHERE id = ?`).run(first.id)
+  } finally {
+    database.close()
+  }
 
   const moved = join(folder, 'moved-library')
   await rename(library, moved)
@@ -57,11 +70,11 @@ test('paginates catalog results in title and ID order and reports the matching t
   const ids = Array.from({ length: count }, (_, index) => `00000000-0000-4000-a000-${String(index).padStart(12, '0')}`)
   try {
     const insert = seed.prepare(
-      "INSERT INTO books VALUES (?, 'Mill Lane', ?, ?, '2026-11-01', NULL, NULL)",
+      "INSERT INTO books VALUES (?, 'Mill Lane', ?, ?, '2026-11-01', NULL, NULL, ?)",
     )
     for (let index = ids.length - 1; index >= 0; index--) {
       const author = index % 2 === 0 ? 'Élan' : 'Lark'
-      insert.run(ids[index], JSON.stringify([author]), `mill lane\n${author.toLowerCase()}`)
+      insert.run(ids[index], JSON.stringify([author]), `mill lane\n${author.toLowerCase()}`, bookStoragePath(ids[index], 'Mill Lane', author))
     }
   } finally {
     seed.close()
@@ -121,7 +134,7 @@ test('skips renamed exact copies but imports different EPUBs with the same title
     equal(other.title, first.title)
     deepEqual(other.authors, first.authors)
     equal(catalog.workspace().bookCount, 2)
-    deepEqual((await readdir(join(library, 'books'))).sort(), [`${first.id}.epub`, `${other.id}.epub`].sort())
+    deepEqual((await readdir(join(library, 'books', 'Ada Grove'))).sort(), [`Mill Lane [${first.id}]`, `Mill Lane [${other.id}]`].sort())
     deepEqual(await readFile(await catalog.original(first.id)), originalBytes[0])
     deepEqual(await readFile(await catalog.original(other.id)), originalBytes[2])
     deepEqual(await Promise.all([source, duplicate, edition].map(path => readFile(path))), originalBytes)
@@ -130,47 +143,101 @@ test('skips renamed exact copies but imports different EPUBs with the same title
   }
 })
 
-test('migrates v1 catalogs without scanning EPUB contents at startup and keeps legacy copies', async t => {
+for (const version of [1, 2]) {
+  test(`rejects v${version} libraries without changing the catalog or managed books`, async t => {
+    const { library } = await workspace(t)
+    const id = randomUUID()
+    const original = join(library, 'books', `${id}.epub`)
+    await mkdir(dirname(original), { recursive: true })
+    await writeFile(original, 'old edition')
+    const path = join(library, 'catalog.sqlite')
+    const database = new DatabaseSync(path)
+    try {
+      database.exec(`
+        PRAGMA user_version = ${version};
+        CREATE TABLE books (id TEXT PRIMARY KEY);
+      `)
+      database.prepare('INSERT INTO books VALUES (?)').run(id)
+      if (version === 2) database.exec('CREATE TABLE book_fingerprints (book_id TEXT PRIMARY KEY)')
+    } finally {
+      database.close()
+    }
+    const before = await readFile(path)
+    await rejects(Catalog.open(library), /This library uses an older storage layout\. Back it up and create a new library\./)
+    deepEqual(await readFile(path), before)
+    equal(await readFile(original, 'utf8'), 'old edition')
+    deepEqual((await readdir(library)).sort(), ['books', 'catalog.sqlite'])
+  })
+}
+
+test('uses portable metadata labels without changing catalog display metadata', async t => {
   const { folder, library } = await workspace(t)
   const source = join(folder, 'book.epub')
-  const renamed = join(folder, 'renamed.epub')
-  const olderId = '00000000-0000-4000-a000-000000000001'
-  await makeEpub(source, { title: 'Mill Lane' })
-  await copyFile(source, renamed)
-  const initial = await Catalog.open(library)
-  const { imported: [newer] } = await initial.importBooks([source])
-  initial.setTheme('passalibre.dark')
-  initial.close()
-  await copyFile(source, join(library, 'books', `${olderId}.epub`))
-  const database = new DatabaseSync(join(library, 'catalog.sqlite'))
+  const title = 'Café / \\ : ? * &quot; &lt; &gt; | ... '
+  await makeEpub(source, { title, authors: ['NUL.txt', 'Second Author'] })
+  const catalog = await Catalog.open(library)
   try {
-    database.exec('DROP TABLE book_fingerprints; PRAGMA user_version = 1')
-    database.prepare(`
-      INSERT INTO books VALUES (?, 'Earlier catalog title', '["Earlier author"]',
-        'earlier catalog title', '2026-01-01T00:00:00.000Z', NULL, NULL)
-    `).run(olderId)
+    const { imported: [book], failures } = await catalog.importBooks([source])
+    deepEqual(failures, [])
+    equal(book.title, 'Café / \\ : ? * " < > | ...')
+    deepEqual(book.authors, ['NUL.txt', 'Second Author'])
+    equal((await catalog.original(book.id)).normalize('NFC'), join(library, 'books', '_NUL.txt', `Café _ _ _ _ _ _ _ _ _ [${book.id}]`, 'book.epub'))
+    const [authorLabel, titleLabel, filename] = bookStoragePath(book.id, '🍃'.repeat(100), 'é'.repeat(100)).split('/')
+    equal(authorLabel, 'é'.repeat(32))
+    equal(titleLabel, `${'🍃'.repeat(16)} [${book.id}]`)
+    equal(filename, 'book.epub')
+    equal(bookStoragePath(book.id, '..', '.'), `Unknown Author/Untitled [${book.id}]/book.epub`)
+    equal(bookStoragePath(book.id, 'LPT²', 'a\u0000b'), `a_b/_LPT² [${book.id}]/book.epub`)
   } finally {
-    database.close()
+    catalog.close()
   }
+})
 
-  const reopened = await Catalog.open(library)
+test('rejects symlinked storage folders and unsafe stored paths', async t => {
+  const { folder, library } = await workspace(t)
+  const source = join(folder, 'book.epub')
+  const elsewhere = join(folder, 'elsewhere')
+  const author = join(library, 'books', 'Symlink Author')
+  await makeEpub(source, { title: 'Book', authors: ['Symlink Author'] })
+  await mkdir(elsewhere)
+  const catalog = await Catalog.open(library)
   try {
-    const migrated = new DatabaseSync(join(library, 'catalog.sqlite'), { readOnly: true })
+    await symlink(elsewhere, author, 'junction')
+    const blocked = await catalog.importBooks([source])
+    equal(blocked.failures.length, 1)
+    deepEqual(await readdir(elsewhere), [])
+    await rm(author)
+    const { imported: [book] } = await catalog.importBooks([source])
+    const original = await catalog.original(book.id)
+    await rename(author, join(elsewhere, 'saved'))
+    await symlink(join(elsewhere, 'saved'), author, 'junction')
+    await rejects(catalog.original(book.id))
+    await rm(author)
+    await rename(join(elsewhere, 'saved'), author)
+    equal(await catalog.original(book.id), original)
+    const database = new DatabaseSync(join(library, 'catalog.sqlite'))
     try {
-      equal(migrated.prepare('PRAGMA user_version').get().user_version, 2)
-      equal(migrated.prepare('SELECT count(*) AS count FROM book_fingerprints WHERE byte_length IS NULL AND sha256 IS NULL').get().count, 2)
+      database.prepare('UPDATE books SET storage_path = ? WHERE id = ?').run(`../Book [${book.id}]/book.epub`, book.id)
     } finally {
-      migrated.close()
+      database.close()
     }
-    const older = reopened.bookDetails(olderId)
-    equal(older.title, 'Earlier catalog title')
-    deepEqual(await reopened.importBooks([renamed]), { imported: [], existing: [older], failures: [] })
-    equal(reopened.workspace().themeId, 'passalibre.dark')
-    equal(reopened.workspace().bookCount, 2)
-    deepEqual(await readFile(await reopened.original(olderId)), await readFile(source))
-    deepEqual(await readFile(await reopened.original(newer.id)), await readFile(source))
+    await rejects(catalog.original(book.id), /Invalid managed EPUB path/)
   } finally {
-    reopened.close()
+    catalog.close()
+  }
+})
+
+test('preserves book folders that predate a fresh catalog', async t => {
+  const { library } = await workspace(t)
+  const original = join(library, 'books', ...bookStoragePath(randomUUID(), 'Existing Book', 'Author').split('/'))
+  await mkdir(dirname(original), { recursive: true })
+  await writeFile(original, 'existing original')
+  const catalog = await Catalog.open(library)
+  try {
+    equal(await readFile(original, 'utf8'), 'existing original')
+    equal(catalog.workspace().bookCount, 0)
+  } finally {
+    catalog.close()
   }
 })
 
@@ -179,14 +246,19 @@ test('coalesces concurrent exact imports into one managed book', async t => {
   const source = join(folder, 'book.epub')
   await makeEpub(source)
   const catalog = await Catalog.open(library)
+  const secondCatalog = await Catalog.open(library)
   try {
-    const results = await Promise.all(Array.from({ length: 4 }, () => catalog.importBooks([source])))
+    const results = await Promise.all([catalog, secondCatalog, catalog, secondCatalog].map(instance => instance.importBooks([source])))
     const imported = results.flatMap(result => result.imported)
     equal(imported.length, 1)
     deepEqual(results.flatMap(result => result.existing), Array(3).fill(imported[0]))
     deepEqual(results.flatMap(result => result.failures), [])
-    deepEqual(await readdir(join(library, 'books')), [`${imported[0].id}.epub`])
+    const book = imported[0]
+    const [author, title] = bookStoragePath(book.id, book.title, book.authors[0]).split('/')
+    deepEqual(await readdir(join(library, 'books')), [author])
+    deepEqual(await readdir(join(library, 'books', author)), [title])
   } finally {
+    secondCatalog.close()
     catalog.close()
   }
 })
@@ -239,7 +311,8 @@ test('rejects malformed, traversing and DRM-protected EPUBs while importing safe
     match(result.failures[1].reason, /XML declaration/)
     match(result.failures[3].reason, /DRM-protected/)
     deepEqual(result.imported.map(book => book.hasCover), [true, false, false, true])
-    equal((await readdir(join(library, 'books'))).length, 4)
+    const author = result.imported[0].authors[0] ?? 'Unknown Author'
+    equal((await readdir(join(library, 'books', author))).length, 4)
   } finally {
     catalog.close()
   }
@@ -311,14 +384,44 @@ test('reconciles interrupted copies and loads external themes and commands besid
   const extensions = join(library, 'extensions')
   const books = join(library, 'books')
   const pending = '02345678-1234-4abc-a123-123456789abc.pending'
-  const orphan = '02345678-1234-4abc-a123-123456789abc.epub'
+  const livePending = `02345678-1234-4abc-a123-123456789abc.${process.pid}.pending`
+  const abandonedId = randomUUID()
+  const abandonedPath = bookStoragePath(abandonedId, 'Left Behind', 'Author')
+  const orphan = join(books, ...abandonedPath.split('/'))
+  const interruptedId = randomUUID()
+  const interruptedPath = bookStoragePath(interruptedId, 'Interrupted', 'Author')
+  const interrupted = join(books, ...interruptedPath.split('/'))
+  const note = join(dirname(interrupted), 'notes.txt')
+  const emptyId = randomUUID()
+  const emptyPath = bookStoragePath(emptyId, 'Empty', 'Author')
+  const empty = dirname(join(books, ...emptyPath.split('/')))
+  const untracked = join(books, ...bookStoragePath(randomUUID(), 'Untracked', 'Author').split('/'))
+  const stopped = spawnSync(process.execPath, ['-e', ''])
+  equal(stopped.status, 0)
+  const newPending = `${abandonedId}.${stopped.pid}.pending`
+  const database = new DatabaseSync(join(library, 'catalog.sqlite'))
+  try {
+    const insert = database.prepare('INSERT INTO pending_books VALUES (?, ?, ?)')
+    insert.run(abandonedId, stopped.pid, abandonedPath)
+    insert.run(interruptedId, stopped.pid, interruptedPath)
+    insert.run(emptyId, stopped.pid, emptyPath)
+  } finally {
+    database.close()
+  }
+  await mkdir(dirname(untracked), { recursive: true })
+  await Promise.all([mkdir(dirname(orphan), { recursive: true }), mkdir(dirname(interrupted), { recursive: true }), mkdir(empty, { recursive: true })])
   await Promise.all([
     copyFile(join(__dirname, '../examples/plugins/copper-theme.json'), join(extensions, 'theme.json')),
     copyFile(join(__dirname, '../examples/plugins/clear-search.json'), join(extensions, 'command.json')),
     writeFile(join(extensions, 'broken.json'), '{'),
     writeFile(join(extensions, 'incompatible.json'), JSON.stringify({ apiVersion: 2 })),
     writeFile(join(books, pending), 'partial copy'),
-    writeFile(join(books, orphan), 'uncommitted copy'),
+    writeFile(join(books, livePending), 'another import'),
+    writeFile(join(books, newPending), 'another interrupted import'),
+    writeFile(untracked, 'untracked original'),
+    writeFile(orphan, 'uncommitted copy'),
+    writeFile(interrupted, 'uncommitted copy'),
+    writeFile(note, 'unrelated note'),
     writeFile(join(books, 'user-file.epub'), 'not managed'),
   ])
   const catalog = await Catalog.open(library)
@@ -327,7 +430,11 @@ test('reconciles interrupted copies and loads external themes and commands besid
     ok(state.themes.some(theme => theme.id === 'examples.copper'))
     deepEqual(state.commands.map(command => command.id), ['examples.clear-search'])
     equal(state.extensionErrors.length, 2)
-    deepEqual(await readdir(books), ['user-file.epub'])
+    deepEqual((await readdir(books)).sort(), [pending, livePending, 'Author', 'user-file.epub'].sort())
+    deepEqual((await readdir(join(books, 'Author'))).sort(), [basename(dirname(interrupted)), basename(dirname(untracked))].sort())
+    equal(await readFile(untracked, 'utf8'), 'untracked original')
+    deepEqual(await readdir(dirname(interrupted)), ['notes.txt'])
+    equal(await readFile(note, 'utf8'), 'unrelated note')
     catalog.setTheme('examples.copper')
   } finally {
     catalog.close()

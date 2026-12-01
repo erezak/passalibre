@@ -127,6 +127,19 @@ test('the production renderer mounts All Books without a global React', async ()
   }
 })
 
+test('an old library shows backup instructions and disables import', async () => {
+  const { legacyLibraryMessage } = require('../dist/desktop/shared/contracts.js')
+  const window = await bootWorkspace({
+    async workspace() { throw new Error(`Error invoking remote method 'workspace': Error: ${legacyLibraryMessage}`) },
+  })
+  try {
+    await until(() => match(window.document.querySelector('.status').textContent, /rename the library folder to keep a backup/))
+    equal(window.document.querySelector('.import-actions .primary').disabled, true)
+  } finally {
+    window.close()
+  }
+})
+
 test('workspace tabs preserve separate search and selection through duplication, reorder, close and restart', async () => {
   const books = ['First Shelf', 'Second Shelf'].map((title, index) => ({
     id: String(index + 1), title, authors: ['Ada Grove'], importedAt: '2026-11-30T00:00:00.000Z', hasCover: false,

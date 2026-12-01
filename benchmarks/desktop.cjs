@@ -1,19 +1,21 @@
 const assert = require('node:assert/strict')
-const { writeFileSync } = require('node:fs')
+const { createHash } = require('node:crypto')
+const { mkdirSync, writeFileSync } = require('node:fs')
 const { mkdtemp, readFile, rm } = require('node:fs/promises')
 const { arch, cpus, platform, release, tmpdir, totalmem } = require('node:os')
-const { join, resolve } = require('node:path')
+const { dirname, join, resolve } = require('node:path')
 const { performance } = require('node:perf_hooks')
 const { setTimeout: delay } = require('node:timers/promises')
 const { DatabaseSync } = require('node:sqlite')
 const { parseArgs } = require('node:util')
 const { _electron: electron } = require('playwright-core')
-const { Catalog } = require('../dist/desktop/library/catalog.js')
+const { Catalog, bookStoragePath } = require('../dist/desktop/library/catalog.js')
 const { makeEpub, png } = require('../tests/fixtures.cjs')
 
 const root = resolve(__dirname, '..')
 const author = 'Ada Grove'
 const importedAt = '2026-01-01T00:00:00.000Z'
+const emptyFileDigest = createHash('sha256').digest('hex')
 
 function titleFor(index) {
   return `Benchmark Volume ${String(index).padStart(6, '0')}`
@@ -27,19 +29,22 @@ async function seedLibrary(profile, size) {
   const database = new DatabaseSync(join(folder, 'catalog.sqlite'))
   try {
     const insert = database.prepare(
-      'INSERT INTO books (id, title, authors_json, search_text, imported_at, cover, cover_mime) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      'INSERT INTO books (id, title, authors_json, search_text, imported_at, cover, cover_mime, storage_path) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
     )
-    const fingerprint = database.prepare('INSERT INTO book_fingerprints (book_id, byte_length) VALUES (?, 0)')
+    const fingerprint = database.prepare('INSERT INTO book_fingerprints (book_id, byte_length, sha256) VALUES (?, 0, ?)')
     database.exec('BEGIN')
     for (let index = 0; index < size; index++) {
       const title = titleFor(index)
       const id = `00000000-0000-4000-8000-${String(index).padStart(12, '0')}`
+      const storagePath = bookStoragePath(id, title, author)
       const cover = index % 3 === 0 ? png : null
       insert.run(id, title, JSON.stringify([author]), `${title.toLowerCase()} ${author.toLowerCase()}`, importedAt,
-        cover, cover ? 'image/png' : null)
-      fingerprint.run(id)
-      // Include directory enumeration in launch and keep the managed books isolated from the real library.
-      writeFileSync(join(folder, 'books', `${id}.epub`), '')
+        cover, cover ? 'image/png' : null, storagePath)
+      fingerprint.run(id, emptyFileDigest)
+      // Use realistic managed paths inside the benchmark profile.
+      const file = join(folder, 'books', storagePath)
+      mkdirSync(dirname(file), { recursive: true })
+      writeFileSync(file, '')
     }
     database.exec('COMMIT')
   } finally {

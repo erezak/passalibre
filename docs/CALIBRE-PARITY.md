@@ -21,15 +21,16 @@ These are entry points in the current Passalibre build. Treat them as partial wh
 | Flow | Inventory IDs | Current behavior |
 | --- | --- | --- |
 | Manage a local collection | LIB-13, IMP-01, IMP-02, IMP-11 | One SQLite library. Select one or more EPUBs for import. Distinct files create separate records with managed copies. |
+| Browse managed book folders | LIB-12 | New libraries group each book under its first listed author and a title folder with a stable ID. The path is fixed at import. |
 | Import a directory | IMP-03, IMP-04 | Native folder picker with optional recursion for EPUBs. Imports valid books, reports failures by relative path, and leaves sources in place. More input formats remain open. |
-| Reimport an EPUB | IMP-18 (partial) | Reuses a record with identical file bytes, including records from earlier versions. Title-and-author matching and merge decisions remain open. |
+| Reimport an EPUB | IMP-18 (partial) | Reuses a record with identical file bytes in the current library. Title-and-author matching and merge decisions remain open. |
 | Read metadata and covers on import | IMP-13–15, MET-01, MET-03, MET-10, MET-19, COV-01 | Reads EPUB titles, authors, and supported raster covers, with a filename fallback for title. Records import date. |
 | Search and browse | SRC-01, SRC-03, SRC-04, SRC-14, UI-01, UI-02, UI-19, UI-23, UI-29, UI-32 | Title and author substring search, a compact title and author list, a cover grid, a collapsible inspector, keyboard navigation, and result counts. |
 | Inspect and open a book | REC-03, DET-01, DET-02, DET-04, DET-09, FNT-06 | Inspect title, authors, cover, format, and import date. Hand an EPUB to the operating system's default reader. The integrated reader remains open under RDR. |
 | Change appearance | CFG-01, CFG-02 | Bundled Parchment and Evergreen themes. |
 | Run on desktop | SYS-01–03, SYS-14 | Windows, macOS, and Linux source and packaged smoke tests pass. Interactive installation and accessibility acceptance remain open. |
 
-Physical-library selection, multi-format records, and the integrated reader remain open. The current library uses UUID-named managed EPUBs. Record the user-facing filesystem and migration requirements for LIB-12 before deciding whether to change that layout. The compact list lacks configurable columns, and the sidebar lacks the category browser.
+Physical-library selection, multi-format records, and the integrated reader remain open. The compact list lacks configurable columns, and the sidebar lacks the category browser.
 
 ## Implementation order
 

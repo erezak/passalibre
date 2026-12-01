@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react'
 import { createRoot } from 'react-dom/client'
-import { themeColorNames, type Book, type BookPage, type DesktopApi, type ExtensionCommand, type ImportResult, type Theme, type Workspace } from '../shared/contracts'
+import { legacyLibraryMessage, themeColorNames, type Book, type BookPage, type DesktopApi, type ExtensionCommand, type ImportResult, type Theme, type Workspace } from '../shared/contracts'
 import icon from '../../resources/branding/icon.png'
 import './style.css'
 import { VirtualBookGrid } from './virtual-book-grid'
@@ -114,8 +114,12 @@ function App({ api }: { api: DesktopApi }) {
       setWorkspace(result)
       setTotal(result.bookCount)
       setTheme(result.themes.find(item => item.id === result.themeId) ?? defaultTheme)
-    }).catch(() => {
-      if (active) setNotice({ tone: 'error', text: 'The library could not start. Reopen Passalibre to retry.' })
+    }).catch(error => {
+      if (!active) return
+      const text = typeof error?.message === 'string' && error.message.includes(legacyLibraryMessage)
+        ? 'This library uses an older storage layout. Quit Passalibre and rename the library folder to keep a backup, then reopen.'
+        : 'The library could not start. Reopen Passalibre to retry.'
+      setNotice({ tone: 'error', text })
     })
     return () => { active = false }
   }, [])

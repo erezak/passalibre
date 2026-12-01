@@ -31,6 +31,10 @@ Use the arrow keys, Home, and End to move among tabs. Delete closes a focused se
 
 The library folder lives inside Electron's per-user application data directory. It contains `catalog.sqlite`, `books/`, and `extensions/`. Quit Passalibre before copying the entire library folder. Book locations are relative to that folder. Treat `books/` as managed storage and keep personal files outside it. The app records startup and import outcomes in `application.log` alongside the library folder.
 
+New libraries organize EPUBs as `books/<first listed author>/<title> [<book ID>]/book.epub`. Each book has its own directory. The stored path uses the import-time author and title and stays stable when displayed metadata changes. Books without an author use `Unknown Author`.
+
+To recreate a library that uses the older flat layout, choose **Open extensions folder** in the old build and go up twice. Quit Passalibre, rename `library` to keep a backup, then launch the new build and reimport your source EPUBs. If needed, use the backup's `books/` directory as your import source. Keep the backup until you have verified the new library.
+
 ## Install an example extension
 
 Choose **Open extensions folder** in the sidebar, copy a JSON manifest from [examples/plugins](examples/plugins), and restart Passalibre. For the Lamp-lit Library theme, copy both its manifest and sibling asset folder. Copper & Paper appears in Appearance. Clear library search appears as a sidebar command. Remove the manifest and restart to deactivate it.

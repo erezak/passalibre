@@ -1,12 +1,12 @@
 const { test } = require('node:test')
-const { deepEqual, equal, ok } = require('node:assert/strict')
+const { deepEqual, equal, match, ok } = require('node:assert/strict')
 const { copyFile, cp, mkdir, mkdtemp, readFile, rm, writeFile } = require('node:fs/promises')
-const { join, resolve } = require('node:path')
+const { join, relative, resolve, sep } = require('node:path')
 const { tmpdir } = require('node:os')
 const { DatabaseSync } = require('node:sqlite')
 const { _electron: electron } = require('playwright-core')
 const { makeEpub } = require('./fixtures.cjs')
-const { Catalog } = require('../dist/desktop/library/catalog.js')
+const { Catalog, bookStoragePath } = require('../dist/desktop/library/catalog.js')
 
 const root = resolve(__dirname, '..')
 
@@ -97,6 +97,8 @@ test('desktop imports, displays, searches, switches theme and retrieves the same
     await reopened.getByRole('button', { name: 'Open in reader' }).click()
     const managed = await app.evaluate(() => globalThis.passalibreOpened)
     deepEqual(await readFile(managed), await readFile(first))
+    match(relative(join(profile, 'library', 'books'), managed).split(sep).join('/'),
+      /^Ada Grove\/The Evergreen Door \[[0-9a-f-]{36}\]\/book\.epub$/)
   } finally {
     await app.close()
   }
@@ -163,12 +165,15 @@ test('native cover grid reaches a distant page and leaves the inspector selectio
   catalog.close()
   const database = new DatabaseSync(join(library, 'catalog.sqlite'))
   try {
-    const insert = database.prepare('INSERT INTO books VALUES (?, ?, ?, ?, ?, NULL, NULL)')
+    const insert = database.prepare(`INSERT INTO books
+      (id, title, authors_json, search_text, imported_at, cover, cover_mime, storage_path)
+      VALUES (?, ?, ?, ?, ?, NULL, NULL, ?)`)
     database.exec('BEGIN')
     for (let n = 1; n <= 1000; n += 1) {
       const id = `c0000000-0000-4000-8000-${String(n).padStart(12, '0')}`
       const title = `Volume ${String(n).padStart(4, '0')}`
-      insert.run(id, title, '["Ada Grove"]', `${title.toLowerCase()} ada grove`, '2026-11-30T00:00:00.000Z')
+      insert.run(id, title, '["Ada Grove"]', `${title.toLowerCase()} ada grove`, '2026-11-30T00:00:00.000Z',
+        bookStoragePath(id, title, 'Ada Grove'))
     }
     database.exec('COMMIT')
   } finally {

@@ -81,3 +81,7 @@ Renderer and desktop tests cover switching layout without losing the search or s
 ## Slice 9 · Reuse exact EPUB imports
 
 File and folder imports reuse the existing record for an EPUB with identical bytes and report already-present files separately. The catalog adds a fingerprint table and discovers legacy file sizes during import. Matching compares streamed SHA-256 digests, including the current managed file on an indexed hit. Existing duplicate records and editions with different bytes remain separate.
+
+## Slice 10 · Managed book folders
+
+New libraries group each book in an author and title directory, with a stable ID in the title folder (LIB-12). The catalog records relative paths so the entire library remains portable. Existing flat libraries can be backed up and recreated from the original EPUBs.
