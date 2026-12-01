@@ -1,6 +1,6 @@
-import { randomUUID } from 'node:crypto'
-import { constants } from 'node:fs'
-import { chmod, copyFile, lstat, mkdir, open, opendir, readdir, realpath, rename, rm } from 'node:fs/promises'
+import { createHash, randomUUID } from 'node:crypto'
+import { constants, renameSync } from 'node:fs'
+import { chmod, copyFile, lstat, mkdir, open, opendir, readdir, realpath, rm, type FileHandle } from 'node:fs/promises'
 import { basename, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { bookIdPattern, bookPageSize, parseBookPageRequest, type Book, type BookPage, type ImportResult, type Workspace } from '../shared/contracts.js'
@@ -9,9 +9,18 @@ import { loadExtensions } from './extensions.js'
 import { readThemeImage } from './theme-styles.js'
 
 const maxBookBytes = 512 * 1024 * 1024
+const legacyBatchSize = 32
 const defaultTheme = 'passalibre.light'
 const bookProjection = 'id, title, authors_json, imported_at, cover IS NOT NULL AS has_cover'
 const bookOrder = 'ORDER BY title COLLATE NOCASE, id'
+const fingerprintSchema = `
+  CREATE TABLE book_fingerprints (
+    book_id TEXT PRIMARY KEY REFERENCES books(id) ON DELETE CASCADE,
+    byte_length INTEGER,
+    sha256 TEXT
+  ) STRICT;
+  CREATE INDEX book_fingerprints_content ON book_fingerprints(byte_length, sha256);
+`
 
 interface BookRow {
   id: string
@@ -22,6 +31,17 @@ interface BookRow {
 }
 
 const searchKey = (text: string) => text.normalize('NFKC').toLowerCase()
+
+async function fingerprint(file: FileHandle) {
+  const hash = createHash('sha256')
+  let byteLength = 0
+  for await (const chunk of file.createReadStream({ autoClose: false })) {
+    byteLength += chunk.length
+    if (byteLength > maxBookBytes) throw new Error('The copied EPUB exceeds 512 MiB.')
+    hash.update(chunk)
+  }
+  return { byteLength, sha256: hash.digest('hex') }
+}
 
 function bookFromRow(row: BookRow): Book {
   return {
@@ -50,9 +70,9 @@ export class Catalog {
     const database = new DatabaseSync(join(folder, 'catalog.sqlite'))
     try {
       database.exec('PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON')
+      database.exec('BEGIN IMMEDIATE')
       const version = Number(database.prepare('PRAGMA user_version').get()?.user_version)
       if (version === 0) database.exec(`
-        BEGIN IMMEDIATE;
         CREATE TABLE books (
           id TEXT PRIMARY KEY,
           title TEXT NOT NULL,
@@ -64,10 +84,14 @@ export class Catalog {
         ) STRICT;
         CREATE INDEX books_title ON books(title COLLATE NOCASE, id);
         CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
-        PRAGMA user_version = 1;
-        COMMIT;
       `)
-      else if (version !== 1) throw new Error('This library requires a newer version of Passalibre.')
+      else if (version !== 1 && version !== 2) throw new Error('This library requires a newer version of Passalibre.')
+      if (version < 2) database.exec(`
+        ${fingerprintSchema}
+        INSERT INTO book_fingerprints (book_id) SELECT id FROM books;
+        PRAGMA user_version = 2;
+      `)
+      database.exec('COMMIT')
       const ids = new Set(database.prepare('SELECT id FROM books').all().map(row => row.id))
       for (const entry of await readdir(booksFolder, { withFileTypes: true })) {
         if (!entry.isFile()) continue
@@ -168,7 +192,7 @@ export class Catalog {
   }
 
   async importBooks(files: string[]): Promise<ImportResult> {
-    const result: ImportResult = { imported: [], failures: [] }
+    const result: ImportResult = { imported: [], existing: [], failures: [] }
     for (const file of files) {
       await this.addImport(result, file, basename(file))
     }
@@ -176,7 +200,7 @@ export class Catalog {
   }
 
   async importFolder(folder: string, recursive: boolean): Promise<ImportResult> {
-    const result: ImportResult = { imported: [], failures: [] }
+    const result: ImportResult = { imported: [], existing: [], failures: [] }
     const root = resolve(folder)
     const booksFolder = await realpath(this.booksFolder)
 
@@ -208,7 +232,8 @@ export class Catalog {
 
   private async addImport(result: ImportResult, file: string, name: string) {
     try {
-      result.imported.push(await this.importBook(file))
+      const { status, book } = await this.importBook(file)
+      result[status].push(book)
     } catch (error) {
       result.failures.push({
         name,
@@ -217,7 +242,96 @@ export class Catalog {
     }
   }
 
-  private async importBook(file: string): Promise<Book> {
+  private async fingerprintManaged(id: string, byteLength: number) {
+    if (!bookIdPattern.test(id)) return
+    const path = join(this.booksFolder, `${id}.epub`)
+    try {
+      const entry = await lstat(path)
+      if (!entry.isFile() || entry.size !== byteLength) return
+      const file = await open(path, 'r')
+      try {
+        const current = await file.stat()
+        if (!current.isFile() || current.dev !== entry.dev || current.ino !== entry.ino || current.size !== byteLength) return
+        const value = await fingerprint(file)
+        return value.byteLength === byteLength ? value.sha256 : undefined
+      } finally {
+        await file.close()
+      }
+    } catch {
+      return undefined
+    }
+  }
+
+  private transaction<T>(write: () => T): T {
+    this.database.exec('BEGIN IMMEDIATE')
+    try {
+      const result = write()
+      this.database.exec('COMMIT')
+      return result
+    } catch (error) {
+      this.database.exec('ROLLBACK')
+      throw error
+    }
+  }
+
+  private async indexLegacyBooks(byteLength: number) {
+    const unknown = this.database.prepare(`
+      SELECT book_id FROM book_fingerprints WHERE byte_length IS NULL
+    `).all() as { book_id: string }[]
+    const recordLength = this.database.prepare(`
+      UPDATE book_fingerprints SET byte_length = ? WHERE book_id = ? AND byte_length IS NULL
+    `)
+    for (let start = 0; start < unknown.length; start += legacyBatchSize) {
+      const lengths = await Promise.all(unknown.slice(start, start + legacyBatchSize).map(async ({ book_id: id }) => {
+        if (!bookIdPattern.test(id)) return
+        const entry = await lstat(join(this.booksFolder, `${id}.epub`)).catch(() => undefined)
+        if (entry?.isFile()) return { id, size: entry.size }
+      }))
+      this.transaction(() => {
+        for (const entry of lengths) {
+          if (entry) recordLength.run(entry.size, entry.id)
+        }
+      })
+    }
+
+    const unverified = this.database.prepare(`
+      SELECT book_id FROM book_fingerprints WHERE byte_length = ? AND sha256 IS NULL
+    `).all(byteLength) as { book_id: string }[]
+    const recordHash = this.database.prepare(`
+      UPDATE book_fingerprints SET sha256 = ? WHERE book_id = ? AND byte_length = ? AND sha256 IS NULL
+    `)
+    const hashes = new Map<string, string>()
+    for (let start = 0; start < unverified.length; start += legacyBatchSize) {
+      const batch = new Map<string, string>()
+      for (const { book_id: id } of unverified.slice(start, start + legacyBatchSize)) {
+        const sha256 = await this.fingerprintManaged(id, byteLength)
+        if (sha256 !== undefined) batch.set(id, sha256)
+      }
+      if (!batch.size) continue
+      this.transaction(() => {
+        for (const [id, sha256] of batch) {
+          recordHash.run(sha256, id, byteLength)
+          hashes.set(id, sha256)
+        }
+      })
+    }
+    return hashes
+  }
+
+  private findFingerprint(byteLength: number, sha256: string, invalid: Set<string>): Book | undefined {
+    const rows = this.database.prepare(`
+      SELECT ${bookProjection}
+      FROM book_fingerprints JOIN books ON books.id = book_fingerprints.book_id
+      WHERE byte_length = ? AND sha256 = ?
+      ORDER BY imported_at, id
+    `).iterate(byteLength, sha256)
+    for (const row of rows) {
+      const book = row as unknown as BookRow
+      if (!invalid.has(book.id)) return bookFromRow(book)
+    }
+  }
+
+  private async importBook(file: string): Promise<{ status: 'imported' | 'existing'; book: Book }> {
     const extension = extname(file).slice(1).toLowerCase()
     const inspect = this.extensions.formats.get(extension)
     if (!inspect) throw new Error('Select an EPUB file.')
@@ -227,29 +341,57 @@ export class Catalog {
     const id = randomUUID()
     const pending = join(this.booksFolder, `${id}.pending`)
     const managed = join(this.booksFolder, `${id}.epub`)
+    let committed = false
+    let moved = false
     try {
       await copyFile(file, pending, constants.COPYFILE_EXCL)
       await chmod(pending, 0o600)
       const copied = await open(pending, 'r+')
+      let identity: Awaited<ReturnType<typeof fingerprint>>
       try {
         if ((await copied.stat()).size > maxBookBytes) throw new Error('The copied EPUB exceeds 512 MiB.')
         await copied.sync()
+        identity = await fingerprint(copied)
       } finally {
         await copied.close()
       }
-      const { title, authors, cover } = await inspect(pending, basename(file, extname(file)).slice(0, 500))
-      const importedAt = new Date().toISOString()
-      await rename(pending, managed)
-      this.database.prepare('INSERT INTO books VALUES (?, ?, ?, ?, ?, ?, ?)').run(
-        id, title, JSON.stringify(authors), searchKey([title, ...authors].join('\n')), importedAt,
-        cover?.bytes ?? null, cover?.mime ?? null,
-      )
-      this.bookCount = undefined
-      this.matchingCount = undefined
-      return { id, title, authors, importedAt, hasCover: Boolean(cover) }
-    } catch (error) {
-      await Promise.allSettled([rm(pending, { force: true }), rm(managed, { force: true })])
-      throw error
+      const { byteLength, sha256 } = identity
+      const legacyHashes = await this.indexLegacyBooks(byteLength)
+      const invalid = new Set<string>()
+      let parsed: Awaited<ReturnType<typeof inspect>> | undefined
+      while (true) {
+        let existing = this.findFingerprint(byteLength, sha256, invalid)
+        if (!existing) {
+          parsed ??= await inspect(pending, basename(file, extname(file)).slice(0, 500))
+          const { title, authors, cover } = parsed
+          const inserted = this.transaction(() => {
+            // An import may have committed while this EPUB was being inspected.
+            existing = this.findFingerprint(byteLength, sha256, invalid)
+            if (existing) return
+            const importedAt = new Date().toISOString()
+            renameSync(pending, managed)
+            moved = true
+            this.database.prepare('INSERT INTO books VALUES (?, ?, ?, ?, ?, ?, ?)').run(
+              id, title, JSON.stringify(authors), searchKey([title, ...authors].join('\n')), importedAt,
+              cover?.bytes ?? null, cover?.mime ?? null,
+            )
+            this.database.prepare('INSERT INTO book_fingerprints VALUES (?, ?, ?)').run(id, byteLength, sha256)
+            return { id, title, authors, importedAt, hasCover: Boolean(cover) }
+          })
+          if (inserted) {
+            committed = true
+            this.bookCount = undefined
+            this.matchingCount = undefined
+            return { status: 'imported', book: inserted }
+          }
+        }
+        if (!existing) continue
+        const stored = legacyHashes.get(existing.id) ?? await this.fingerprintManaged(existing.id, byteLength)
+        if (stored === sha256) return { status: 'existing', book: existing }
+        invalid.add(existing.id)
+      }
+    } finally {
+      if (!committed) await rm(moved ? managed : pending, { force: true }).catch(() => undefined)
     }
   }
 }

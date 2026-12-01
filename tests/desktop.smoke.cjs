@@ -114,10 +114,11 @@ test('native folder import distinguishes cancel, folder-only, and recursive impo
     makeEpub(join(nested, 'nested.epub'), { title: 'Nested Shelf' }),
     writeFile(join(nested, 'broken.epub'), 'invalid EPUB'),
   ])
+  await copyFile(join(top, 'top.epub'), join(nested, 'renamed.epub'))
   const app = await launchDesktop(join(folder, 'profile'))
   try {
     await app.evaluate(({ dialog }, { source, top }) => {
-      const selections = [null, source, top, source]
+      const selections = [null, source, top, source, top]
       dialog.showOpenDialog = async (_, options) => {
         if (!options.properties.includes('openDirectory')) throw new Error('Expected a native directory picker.')
         const selected = selections.shift()
@@ -140,9 +141,15 @@ test('native folder import distinguishes cancel, folder-only, and recursive impo
     await page.getByRole('button', { name: /Top Shelf Ada Grove/ }).waitFor()
     await importFrom('Include subfolders')
     await page.getByRole('button', { name: /Nested Shelf Ada Grove/ }).waitFor()
-    await bottom.getByText('Imported 1 book. 1 could not be imported.').waitFor()
+    await bottom.getByText('Imported 1 book. 1 file already in the library. 1 could not be imported.').waitFor()
+    equal(await page.getByRole('button', { name: /Top Shelf Ada Grove/ }).count(), 1)
+    await page.locator('.workspace-heading').getByText('2 books').waitFor()
     await bottom.getByText('View import failures').click()
     await bottom.getByText(/nested\/broken\.epub/).waitFor()
+    await importFrom('This folder only')
+    await bottom.getByText('1 file already in the library.', { exact: true }).waitFor()
+    equal(await page.getByRole('button', { name: /Top Shelf Ada Grove/ }).getAttribute('aria-pressed'), 'true')
+    await page.locator('.workspace-heading').getByText('2 books').waitFor()
   } finally {
     await app.close()
   }

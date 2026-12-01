@@ -88,7 +88,7 @@ function registerHandlers(client: LibraryClient) {
     importing = true
     try {
       const result = await pickAndImport(window)
-      if (result) log(`Import completed. Imported ${result.imported.length}, rejected ${result.failures.length}.`)
+      if (result) log(`Import completed. Imported ${result.imported.length}, already in library ${result.existing.length}, rejected ${result.failures.length}.`)
       return result
     } finally {
       importing = false
@@ -101,7 +101,7 @@ function registerHandlers(client: LibraryClient) {
       filters: [{ name: 'EPUB books', extensions: ['epub'] }],
     })
     return canceled ? null : client.call('importBooks', filePaths)
-  })) ?? { imported: [], failures: [] })
+  })) ?? { imported: [], existing: [], failures: [] })
   handle('import-folder', recursive => {
     if (typeof recursive !== 'boolean') throw new Error('Invalid folder import option.')
     return runImport(async owner => {

@@ -102,6 +102,120 @@ test('paginates catalog results in title and ID order and reports the matching t
   }
 })
 
+test('skips renamed exact copies but imports different EPUBs with the same title and author', async t => {
+  const { folder, library } = await workspace(t)
+  const source = join(folder, 'book.epub')
+  const duplicate = join(folder, 'renamed.EPUB')
+  const edition = join(folder, 'edition.epub')
+  await makeEpub(source, { title: 'Mill Lane', authors: ['Ada Grove'], extra: { 'EPUB/edition.txt': 'first' } })
+  await copyFile(source, duplicate)
+  await makeEpub(edition, { title: 'Mill Lane', authors: ['Ada Grove'], extra: { 'EPUB/edition.txt': 'other' } })
+  const originalBytes = await Promise.all([source, duplicate, edition].map(path => readFile(path)))
+  equal(originalBytes[0].length, originalBytes[2].length)
+  const catalog = await Catalog.open(library)
+  try {
+    const result = await catalog.importBooks([source, duplicate, edition, source])
+    const [first, other] = result.imported
+    deepEqual(result.failures, [])
+    deepEqual(result.existing, [first, first])
+    equal(other.title, first.title)
+    deepEqual(other.authors, first.authors)
+    equal(catalog.workspace().bookCount, 2)
+    deepEqual((await readdir(join(library, 'books'))).sort(), [`${first.id}.epub`, `${other.id}.epub`].sort())
+    deepEqual(await readFile(await catalog.original(first.id)), originalBytes[0])
+    deepEqual(await readFile(await catalog.original(other.id)), originalBytes[2])
+    deepEqual(await Promise.all([source, duplicate, edition].map(path => readFile(path))), originalBytes)
+  } finally {
+    catalog.close()
+  }
+})
+
+test('migrates v1 catalogs without scanning EPUB contents at startup and keeps legacy copies', async t => {
+  const { folder, library } = await workspace(t)
+  const source = join(folder, 'book.epub')
+  const renamed = join(folder, 'renamed.epub')
+  const olderId = '00000000-0000-4000-a000-000000000001'
+  await makeEpub(source, { title: 'Mill Lane' })
+  await copyFile(source, renamed)
+  const initial = await Catalog.open(library)
+  const { imported: [newer] } = await initial.importBooks([source])
+  initial.setTheme('passalibre.dark')
+  initial.close()
+  await copyFile(source, join(library, 'books', `${olderId}.epub`))
+  const database = new DatabaseSync(join(library, 'catalog.sqlite'))
+  try {
+    database.exec('DROP TABLE book_fingerprints; PRAGMA user_version = 1')
+    database.prepare(`
+      INSERT INTO books VALUES (?, 'Earlier catalog title', '["Earlier author"]',
+        'earlier catalog title', '2026-01-01T00:00:00.000Z', NULL, NULL)
+    `).run(olderId)
+  } finally {
+    database.close()
+  }
+
+  const reopened = await Catalog.open(library)
+  try {
+    const migrated = new DatabaseSync(join(library, 'catalog.sqlite'), { readOnly: true })
+    try {
+      equal(migrated.prepare('PRAGMA user_version').get().user_version, 2)
+      equal(migrated.prepare('SELECT count(*) AS count FROM book_fingerprints WHERE byte_length IS NULL AND sha256 IS NULL').get().count, 2)
+    } finally {
+      migrated.close()
+    }
+    const older = reopened.bookDetails(olderId)
+    equal(older.title, 'Earlier catalog title')
+    deepEqual(await reopened.importBooks([renamed]), { imported: [], existing: [older], failures: [] })
+    equal(reopened.workspace().themeId, 'passalibre.dark')
+    equal(reopened.workspace().bookCount, 2)
+    deepEqual(await readFile(await reopened.original(olderId)), await readFile(source))
+    deepEqual(await readFile(await reopened.original(newer.id)), await readFile(source))
+  } finally {
+    reopened.close()
+  }
+})
+
+test('coalesces concurrent exact imports into one managed book', async t => {
+  const { folder, library } = await workspace(t)
+  const source = join(folder, 'book.epub')
+  await makeEpub(source)
+  const catalog = await Catalog.open(library)
+  try {
+    const results = await Promise.all(Array.from({ length: 4 }, () => catalog.importBooks([source])))
+    const imported = results.flatMap(result => result.imported)
+    equal(imported.length, 1)
+    deepEqual(results.flatMap(result => result.existing), Array(3).fill(imported[0]))
+    deepEqual(results.flatMap(result => result.failures), [])
+    deepEqual(await readdir(join(library, 'books')), [`${imported[0].id}.epub`])
+  } finally {
+    catalog.close()
+  }
+})
+
+test('reimports when the managed copy is unavailable or no longer matches its fingerprint', async t => {
+  const { folder, library } = await workspace(t)
+  const source = join(folder, 'book.epub')
+  await makeEpub(source)
+  const catalog = await Catalog.open(library)
+  try {
+    const { imported: [first] } = await catalog.importBooks([source])
+    const firstPath = await catalog.original(first.id)
+    const replacement = Buffer.alloc((await readFile(source)).length)
+    await writeFile(firstPath, replacement)
+    const second = await catalog.importBooks([source])
+    deepEqual(second.existing, [])
+    deepEqual(second.failures, [])
+    equal(second.imported.length, 1)
+    deepEqual(await readFile(firstPath), replacement)
+    await rm(await catalog.original(second.imported[0].id))
+    const third = await catalog.importBooks([source])
+    deepEqual(third.existing, [])
+    deepEqual(third.failures, [])
+    equal(third.imported.length, 1)
+  } finally {
+    catalog.close()
+  }
+})
+
 test('rejects malformed, traversing and DRM-protected EPUBs while importing safe files from the same batch', async t => {
   const { folder, library } = await workspace(t)
   const file = name => join(folder, name + '.epub')
@@ -150,11 +264,12 @@ test('imports a folder at the selected depth and reports invalid EPUBs relative 
     deepEqual(top.failures, [])
 
     const all = await catalog.importFolder(folder, true)
-    deepEqual(all.imported.map(book => book.title).sort(), ['Nested Shelf', 'Top Shelf'])
+    deepEqual(all.imported.map(book => book.title), ['Nested Shelf'])
+    deepEqual(all.existing, top.imported)
     deepEqual(all.failures.map(item => item.name), ['nested/invalid.epub'])
-    deepEqual(await catalog.importFolder(join(library, 'books'), true), { imported: [], failures: [] })
-    equal(catalog.workspace().bookCount, 3)
-    for (const book of all.imported) {
+    deepEqual(await catalog.importFolder(join(library, 'books'), true), { imported: [], existing: [], failures: [] })
+    equal(catalog.workspace().bookCount, 2)
+    for (const book of [...all.imported, ...all.existing]) {
       const source = book.title === 'Nested Shelf' ? nestedFile : topFile
       deepEqual(await readFile(await catalog.original(book.id)), await readFile(source))
     }
@@ -176,7 +291,7 @@ test('skips symbolic links during folder import', async t => {
 
   const catalog = await Catalog.open(library)
   try {
-    const empty = { imported: [], failures: [] }
+    const empty = { imported: [], existing: [], failures: [] }
     deepEqual(await catalog.importFolder(source, true), empty)
     deepEqual(await catalog.importFolder(join(source, 'linked-folder'), true), empty)
     await catalog.importBooks([book])

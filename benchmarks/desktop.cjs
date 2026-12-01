@@ -9,12 +9,11 @@ const { DatabaseSync } = require('node:sqlite')
 const { parseArgs } = require('node:util')
 const { _electron: electron } = require('playwright-core')
 const { Catalog } = require('../dist/desktop/library/catalog.js')
-const { png } = require('../tests/fixtures.cjs')
+const { makeEpub, png } = require('../tests/fixtures.cjs')
 
 const root = resolve(__dirname, '..')
 const author = 'Ada Grove'
 const importedAt = '2026-01-01T00:00:00.000Z'
-const sampleEpub = join(root, 'examples', 'books', 'the-yellow-wallpaper.epub')
 
 function titleFor(index) {
   return `Benchmark Volume ${String(index).padStart(6, '0')}`
@@ -30,6 +29,7 @@ async function seedLibrary(profile, size) {
     const insert = database.prepare(
       'INSERT INTO books (id, title, authors_json, search_text, imported_at, cover, cover_mime) VALUES (?, ?, ?, ?, ?, ?, ?)',
     )
+    const fingerprint = database.prepare('INSERT INTO book_fingerprints (book_id, byte_length) VALUES (?, 0)')
     database.exec('BEGIN')
     for (let index = 0; index < size; index++) {
       const title = titleFor(index)
@@ -37,6 +37,7 @@ async function seedLibrary(profile, size) {
       const cover = index % 3 === 0 ? png : null
       insert.run(id, title, JSON.stringify([author]), `${title.toLowerCase()} ${author.toLowerCase()}`, importedAt,
         cover, cover ? 'image/png' : null)
+      fingerprint.run(id)
       // Include directory enumeration in launch and keep the managed books isolated from the real library.
       writeFileSync(join(folder, 'books', `${id}.epub`), '')
     }
@@ -151,10 +152,10 @@ async function measureMemory(application) {
   }
 }
 
-async function importWhileRecordingFrames(application, page, batchSize) {
+async function importWhileRecordingFrames(application, page, files) {
   await application.evaluate(({ dialog }, filePaths) => {
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths })
-  }, Array(batchSize).fill(sampleEpub))
+  }, files)
   await page.evaluate(() => {
     const intervals = []
     let handle
@@ -173,6 +174,7 @@ async function importWhileRecordingFrames(application, page, batchSize) {
   })
 
   const start = performance.now()
+  const batchSize = files.length
   await page.getByRole('button', { name: /Import EPUBs/ }).click()
   await page.getByText(`Imported ${batchSize} ${batchSize === 1 ? 'book' : 'books'}.`, { exact: true }).waitFor()
   await afterPaint(page)
@@ -183,6 +185,11 @@ async function importWhileRecordingFrames(application, page, batchSize) {
 }
 
 async function benchmark(profile, { size, samples, frames, batchSize, executable }) {
+  const importFiles = await Promise.all(Array.from({ length: batchSize }, async (_, index) => {
+    const file = join(profile, `import-${index}.epub`)
+    await makeEpub(file, { title: `Import fixture ${index}` })
+    return file
+  }))
   const startup = []
   const initial = await launch(profile, executable)
   try {
@@ -248,7 +255,7 @@ async function benchmark(profile, { size, samples, frames, batchSize, executable
     }
     await page.locator('.workspace').evaluate(workspace => { workspace.scrollTop = 0 })
     await card(page, 0).waitFor({ state: 'visible' })
-    const importing = await importWhileRecordingFrames(application, page, batchSize)
+    const importing = await importWhileRecordingFrames(application, page, importFiles)
     return {
       viewport,
       launchToFirstCardMs: summarize(startup),

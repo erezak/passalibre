@@ -242,7 +242,7 @@ test('workspace tabs preserve separate search and selection through duplication,
     api.importBooks = async () => {
       const imported = { ...books[0], id: '3', title: 'First Import' }
       books.push(imported)
-      return { imported: [imported], failures: [] }
+      return { imported: [imported], existing: [], failures: [] }
     }
     click('+ Import EPUBs')
     await cards('First Shelf', 'Second Shelf', 'First Import')

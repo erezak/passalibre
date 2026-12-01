@@ -15,6 +15,8 @@ Choose **Import EPUBs** to select one or more DRM-free EPUB files. Try the bundl
 
 Choose **Import folder…**, then **This folder only** or **Include subfolders**, and pick a directory. Passalibre skips other file types, symbolic links, and its managed books directory. If any EPUB fails, the status bar reports the result and **View import failures** shows the path relative to the folder you picked.
 
+Importing the exact same EPUB again reuses its existing library entry, even when the source filename changes. The status bar reports how many files were already in the library. EPUBs with different contents remain separate. Existing duplicate entries are kept.
+
 **Appearance** switches between Parchment (Light) and Evergreen (Dark). **Sidebar** and **Details** in the workspace toolbar toggle the two panes. Drag their dividers or use the arrow keys when a divider is focused.
 
 ## Use workspace tabs

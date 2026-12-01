@@ -29,7 +29,7 @@ The default suite uses 500, 5,000, 50,000 and 100,000 synthetic records. Every t
 | Author search | Searches across the catalog and returns 25 books at the default tiers |
 | No-match search | Searches across the catalog and returns no books |
 | Paged search | Repeats title, author and no-match searches through the 100-row endpoint. A broad title search matches the entire catalog and verifies the response cap |
-| EPUB import | Copies, parses and catalogs a five-file batch using the bundled sample EPUB |
+| EPUB import | Copies, parses and catalogs five distinct generated EPUBs |
 
 The benchmark seeds catalog metadata and managed file paths separately, so fixture creation is outside the timers. The seeded files are empty placeholders. The import test processes actual EPUB bytes and removes each batch before the next trial to keep the library at the target size. Open timings reflect catalog reopen during the run, without flushing the operating system's cache. The first page includes the catalog count. The deep page reuses that count, as a later page would in the app. Each timed paged search uses a different query from the previous paged search, so it counts current matches. Memory snapshots report only the benchmark Node process before opening and after reopening with a materialized list in memory. They include bookkeeping and allocations retained by Node.
 
@@ -97,7 +97,7 @@ On headless Linux, use `xvfb-run -a corepack pnpm benchmark:desktop` after the b
 | Idle memory | A single snapshot of Electron process working sets after settling, plus proportional set size on Linux when readable for every reported process |
 | Import | Time from clicking Import through successful completion and two animation frames, with animation frame intervals during the interaction |
 
-The harness seeds book metadata, empty managed-file placeholders and small synthetic covers. For import it selects copies of the real sample EPUB through a stubbed native file chooser and exercises the production import path. Frame intervals track animation callbacks. The display, compositor and graphics configuration can affect those measurements. Summed process working sets include shared pages in each process. Cold operating-system caches and larger representative imports remain part of release validation.
+The harness seeds book metadata, empty managed-file placeholders and small synthetic covers. For import it selects distinct generated EPUBs through a stubbed native file chooser and exercises the production import path. Earlier runs selected repeated copies of a bundled sample. The inputs changed when imports started reusing exact copies, so import timings from the two workloads are not directly comparable. Frame intervals track animation callbacks. The display, compositor and graphics configuration can affect those measurements. Summed process working sets include shared pages in each process. Cold operating-system caches and larger representative imports remain part of release validation.
 
 Linux proportional set size allocates each shared page across the processes using it. The harness collects it from `/proc/<pid>/smaps_rollup`. It reports a total only when the main process and a renderer are present and every listed process has a measurement. Other platforms report working sets.
 

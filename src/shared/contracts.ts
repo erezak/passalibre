@@ -52,6 +52,7 @@ export interface Workspace {
 
 export interface ImportResult {
   imported: Book[]
+  existing: Book[]
   failures: { name: string; reason: string }[]
 }
 

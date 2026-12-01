@@ -77,3 +77,7 @@ Renderer and desktop tests cover switching layout without losing the search or s
 ## Slice 8 · Folder import
 
 **Import folder…** adds EPUBs from one directory or includes its subfolders (IMP-03 and IMP-04). The worker discovers files incrementally and reuses the file import pipeline. Symbolic links and the managed books directory are skipped. The status bar distinguishes cancellation, an empty selection, and completed imports with individual failures. Successful imports preserve source files byte for byte.
+
+## Slice 9 · Reuse exact EPUB imports
+
+File and folder imports reuse the existing record for an EPUB with identical bytes and report already-present files separately. The catalog adds a fingerprint table and discovers legacy file sizes during import. Matching compares streamed SHA-256 digests, including the current managed file on an indexed hit. Existing duplicate records and editions with different bytes remain separate.

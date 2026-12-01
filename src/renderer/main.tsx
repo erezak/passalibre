@@ -221,21 +221,26 @@ function App({ api }: { api: DesktopApi }) {
     try {
       const result = await (recursive === undefined ? api.importBooks() : api.importFolder(recursive))
       if (!result) return
-      const { imported, failures } = result
+      const { imported, existing, failures } = result
       const count = imported.length
-      if (!count && !failures.length) {
+      if (!count && !existing.length && !failures.length) {
         if (recursive !== undefined) setNotice({ tone: 'normal', text: 'No EPUBs found in the selected folder.' })
         return
       }
-      if (imported[0]) {
-        updateTab({ query: '', selected: imported[0].id })
-        setTotal(total => total + count)
-        setRefresh(value => value + 1)
+      const book = imported[0] ?? existing[0]
+      if (book) {
+        updateTab({ query: '', selected: book.id })
         setInspector(true)
       }
-      const summary = `Imported ${count} ${count === 1 ? 'book' : 'books'}.`
-      const rejected = failures.length ? ` ${failures.length} could not be imported.` : ''
-      setNotice({ tone: failures.length ? 'error' : 'normal', text: summary + rejected, failures })
+      if (count) {
+        setTotal(total => total + count)
+        setRefresh(value => value + 1)
+      }
+      const summary = []
+      if (count || !existing.length) summary.push(`Imported ${count} ${count === 1 ? 'book' : 'books'}.`)
+      if (existing.length) summary.push(`${existing.length} ${existing.length === 1 ? 'file' : 'files'} already in the library.`)
+      if (failures.length) summary.push(`${failures.length} could not be imported.`)
+      setNotice({ tone: failures.length ? 'error' : 'normal', text: summary.join(' '), failures })
     } catch {
       setNotice({ tone: 'error', text: 'Could not start the import. Try again.' })
     } finally {

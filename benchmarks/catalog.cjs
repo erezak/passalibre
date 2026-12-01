@@ -9,11 +9,10 @@ const { DatabaseSync } = require('node:sqlite')
 const { parseArgs } = require('node:util')
 const { Catalog } = require('../dist/desktop/library/catalog.js')
 const { bookPageSize } = require('../dist/desktop/shared/contracts.js')
-const { png } = require('../tests/fixtures.cjs')
+const { makeEpub, png } = require('../tests/fixtures.cjs')
 
 const defaultSizes = '500,5000,50000,100000'
 const batchSize = 5
-const sampleEpub = join(__dirname, '../examples/books/the-evergreen-door.epub')
 const importedAt = '2026-01-01T00:00:00.000Z'
 
 function bookId(index) {
@@ -55,6 +54,7 @@ async function seedCatalog(folder, size) {
     const insert = database.prepare(
       'INSERT INTO books (id, title, authors_json, search_text, imported_at, cover, cover_mime) VALUES (?, ?, ?, ?, ?, ?, ?)',
     )
+    const fingerprint = database.prepare('INSERT INTO book_fingerprints (book_id, byte_length) VALUES (?, 0)')
     writeTransaction(database, () => {
       for (let index = 0; index < size; index++) {
         const id = bookId(index)
@@ -63,6 +63,7 @@ async function seedCatalog(folder, size) {
         const hasCover = index % 3 === 0
         insert.run(id, title, JSON.stringify([author]), `${title}\n${author}`.toLowerCase(), importedAt,
           hasCover ? png : null, hasCover ? 'image/png' : null)
+        fingerprint.run(id)
         // Opening a library enumerates the managed files. The file contents are not needed for open or search.
         writeFileSync(join(folder, 'books', `${id}.epub`), '')
       }
@@ -119,7 +120,11 @@ async function benchmarkTier(size, samples) {
     const authorMatches = Math.min(25, size - Math.floor(midpoint / 25) * 25)
     const title = titleFor(midpoint)
     const author = authorFor(midpoint)
-    const importFiles = Array(batchSize).fill(sampleEpub)
+    const importFiles = await Promise.all(Array.from({ length: batchSize }, async (_, index) => {
+      const file = join(folder, `import-${index}.epub`)
+      await makeEpub(file, { title: `Import fixture ${index}` })
+      return file
+    }))
 
     for (let trial = 0; trial < samples; trial++) {
       const catalog = await timedAsync(timings.open, () => Catalog.open(folder))
