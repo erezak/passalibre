@@ -47,9 +47,19 @@ jobs:
             sudo apt-get install -y xvfb xauth
           fi
           xvfb-run -a corepack pnpm test:desktop
-      - name: Smoke-test Electron on macOS or Windows
-        if: runner.os != 'Linux'
+      - name: Smoke-test Electron on Windows
+        if: runner.os == 'Windows'
         run: corepack pnpm test:desktop
+      - name: Smoke-test the macOS development bundle
+        if: runner.os == 'macOS'
+        run: |
+          node -e 'require("./scripts/start.cjs").buildMacDevelopmentApp().catch(error => { console.error(error); process.exitCode = 1 })'
+          bundle="$(find release/dev-mac -type d -name Passalibre.app -print -quit)"
+          test -n "$bundle"
+          for key in CFBundleName CFBundleDisplayName CFBundleExecutable; do
+            test "$(plutil -extract "$key" raw -o - "$bundle/Contents/Info.plist")" = Passalibre
+          done
+          PASSALIBRE_TEST_EXECUTABLE="$bundle/Contents/MacOS/Passalibre" corepack pnpm test:desktop
       - name: Package the desktop app
         run: corepack pnpm run ${{ matrix.package-script }}
       - name: Smoke-test the packaged Linux app
@@ -60,7 +70,7 @@ jobs:
       - name: Smoke-test the packaged macOS app
         if: runner.os == 'macOS'
         run: |
-          PASSALIBRE_TEST_EXECUTABLE="$(find release -type f -path '*/Passalibre.app/Contents/MacOS/Passalibre' -print -quit)"
+          PASSALIBRE_TEST_EXECUTABLE="$(find release -path release/dev-mac -prune -o -type f -path '*/Passalibre.app/Contents/MacOS/Passalibre' -print -quit)"
           test -n "$PASSALIBRE_TEST_EXECUTABLE"
           export PASSALIBRE_TEST_EXECUTABLE
           corepack pnpm test:desktop

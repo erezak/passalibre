@@ -11,6 +11,8 @@ corepack pnpm install --frozen-lockfile
 corepack pnpm dev
 ```
 
+On macOS, development runs build and launch a local `Passalibre.app` in `release/dev-mac` so the system menu bar uses the Passalibre name. They open the existing development library profile.
+
 Choose **Import EPUBs** to select one or more DRM-free EPUB files. Try the bundled [sample EPUB](examples/books/the-evergreen-door.epub). Search by title or author, select a book for details, and choose **Open in reader** to open the managed copy. Set a default EPUB reader in your OS first. Passalibre keeps its own byte-for-byte copy. The source you selected stays in place.
 
 Choose **Import folder…**, then **This folder only** or **Include subfolders**, and pick a directory. Passalibre skips other file types, symbolic links, and its managed books directory. If any EPUB fails, the status bar reports the result and **View import failures** shows the path relative to the folder you picked.

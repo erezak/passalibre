@@ -12,7 +12,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.desktop.json && vite build",
     "typecheck": "tsc -p tsconfig.desktop.json --noEmit && tsc -p tsconfig.renderer.json",
-    "start": "electron .",
+    "start": "node scripts/start.cjs",
     "dev": "corepack pnpm build && corepack pnpm start",
     "test": "corepack pnpm build && node --experimental-vm-modules --test tests/catalog.test.cjs tests/service.test.cjs tests/startup.test.cjs",
     "test:desktop": "node --test tests/desktop.smoke.cjs",

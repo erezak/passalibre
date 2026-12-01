@@ -90,4 +90,10 @@ New libraries group each book in an author and title directory, with a stable ID
 
 The inspector now edits title and authors (MED-02, MET-01, MET-03). Saves update catalog display and search together while preserving the managed EPUB. The workspace sorts by title or date added in either direction, with stable pagination and a saved preference per tab (UI-08).
 
-The macOS application menu and Dock use Passalibre branding. Windows uses the packaged app's taskbar identity and the Passalibre window icon. The existing library profile path is retained.
+The app sets the Passalibre Dock icon on macOS and uses the packaged app's taskbar identity and the Passalibre window icon on Windows.
+
+## Slice 12 · macOS development bundle name
+
+Running the bare Electron development binary still showed Electron in the macOS system menu bar. The development launcher now builds and runs a local Passalibre app bundle whose native metadata carries the Passalibre name. The launcher selects the previous development profile by default and accepts an explicit profile override.
+
+The shared application icon uses a transparent canvas around the rounded book artwork. The desktop window, Dock, and packaged application use the updated asset.
