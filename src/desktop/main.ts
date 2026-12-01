@@ -3,7 +3,9 @@ import { basename, join } from 'node:path'
 import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, shell } from 'electron'
 import { CoverCache } from './cover-cache.js'
 import { LibraryClient } from './library-client.js'
+import { createOpenLibraryLookup } from './open-library.js'
 import { bookIdPattern, isBookFormat, parseBookEditRequest, parseBookMetadata, parseBookPageRequest, type ImportResult } from '../shared/contracts.js'
+import { parseMetadataLookupRequest } from '../shared/metadata-lookup.js'
 import { rendererScheme, rendererUrl, serveRenderer } from './renderer-protocol.js'
 import { serveTheme, themeScheme } from './theme-protocol.js'
 
@@ -64,6 +66,7 @@ function createWindow() {
 
 function registerHandlers(client: LibraryClient) {
   const covers = new CoverCache()
+  const lookupBookMetadata = createOpenLibraryLookup()
   function handle(channel: string, action: (...args: unknown[]) => unknown) {
     ipcMain.handle(channel, (event, ...args: unknown[]) => {
       const frame = event.senderFrame
@@ -86,6 +89,7 @@ function registerHandlers(client: LibraryClient) {
     const request = parseBookEditRequest(id, metadata)
     return client.call('editBook', request.id, request.metadata)
   })
+  handle('lookup-book-metadata', request => lookupBookMetadata(parseMetadataLookupRequest(request)))
   handle('create-book', metadata => client.call('createBook', parseBookMetadata(metadata)))
   handle('set-theme', id => {
     if (typeof id !== 'string' || id.length > 80) throw new Error('Invalid theme ID.')

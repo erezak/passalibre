@@ -4,6 +4,7 @@ const { mkdir, mkdtemp, readFile, rm, writeFile } = require('node:fs/promises')
 const { join } = require('node:path')
 const { tmpdir } = require('node:os')
 const { LibraryClient } = require('../dist/desktop/desktop/library-client.js')
+const { createOpenLibraryLookup } = require('../dist/desktop/desktop/open-library.js')
 const { makeEpub } = require('./fixtures.cjs')
 
 test('the desktop library client can send imports, covers and reader requests to the worker', async t => {
@@ -55,4 +56,88 @@ test('the desktop library client can send imports, covers and reader requests to
   await writeFile(pdf, '%PDF-1.4\n%%EOF\n')
   deepEqual((await client.call('attachBookFile', record.id, pdf)).formats, ['pdf'])
   deepEqual(await readFile(await client.call('original', record.id, 'pdf')), await readFile(pdf))
+})
+
+test('Open Library lookup returns exact ISBN edition data and title searches return work data', async () => {
+  const isbn = '9780980200447'
+  const calls = []
+  let clock = 0
+  const lookup = createOpenLibraryLookup(async (url, options) => {
+    calls.push(url.href)
+    equal(options.headers.Accept, 'application/json')
+    equal(options.credentials, 'omit')
+    equal(options.redirect, 'error')
+    equal(options.signal.aborted, false)
+    if (url.pathname === '/api/books') {
+      return Response.json({
+        [`ISBN:${isbn}`]: {
+          title: 'Slow Reading', authors: [{ name: 'John Miedema' }, { name: 1 }],
+          publishers: [{ name: 'Litwin Books' }], subjects: [{ name: 'Reading' }],
+          publish_date: 'March 2009', number_of_pages: 80, identifiers: { isbn_10: ['098020044X'] },
+          cover: { large: 'https://example.invalid/cover.jpg' },
+        },
+      })
+    }
+    return Response.json({ docs: [
+      { key: '/works/OL13694821W', title: 'Slow Reading', author_name: ['John Miedema'], publisher: ['Another Publisher'],
+        first_publish_year: 2001, subject: ['Reading'], edition_count: 24, isbn: ['9780140328721'] },
+      { key: 'OL13694821W', title: 'Duplicate' },
+      { key: '/books/OL23408747M', title: 'An edition' },
+      { key: 'OL123W', title: 'Slow Reading Revisited' },
+    ] })
+  }, () => clock)
+
+  const isbnRequest = { kind: 'isbn', isbn }
+  const edition = await lookup(isbnRequest)
+  deepEqual(edition, [{ title: 'Slow Reading', authors: ['John Miedema'], additional: {
+    publisher: 'Litwin Books', publicationDate: '2009-03', pages: 80, tags: ['Reading'],
+    identifiers: [{ type: 'isbn', value: isbn }, { type: 'isbn', value: '098020044X' }],
+  } }])
+  deepEqual(await lookup(isbnRequest), edition)
+  const titleRequest = { kind: 'title', title: 'Slow Reading & Writing', author: 'John Miedema' }
+  await rejects(lookup(titleRequest), /temporarily busy/)
+  clock += 1000
+  deepEqual(await lookup(titleRequest), [
+    { title: 'Slow Reading', authors: ['John Miedema'], firstPublished: 2001, additional: { tags: ['Reading'] } },
+    { title: 'Slow Reading Revisited', additional: {} },
+  ])
+  deepEqual(calls, [
+    'https://openlibrary.org/api/books?bibkeys=ISBN%3A9780980200447&jscmd=data&format=json',
+    'https://openlibrary.org/search.json?title=Slow+Reading+%26+Writing&author=John+Miedema&fields=key%2Ctitle%2Cauthor_name%2Cfirst_publish_year%2Csubject&limit=6',
+  ])
+})
+
+test('Open Library lookup rejects unexpected responses and observes a rate-limit cooldown', async () => {
+  const isbn = '9780980200447'
+  const request = { kind: 'isbn', isbn }
+  const lookup = response => createOpenLibraryLookup(async () => response)
+  deepEqual(await lookup(Response.json({}))(request), [])
+  await rejects(lookup(Response.json({ 'ISBN:9780140328721': { title: 'Different edition' } }))(request), /invalid response/)
+  await rejects(lookup(Response.json({
+    [`ISBN:${isbn}`]: { title: 'Different edition', identifiers: { isbn_13: ['9780140328721'] } },
+  }))(request), /invalid response/)
+  await rejects(lookup(Response.redirect('https://example.invalid/redirect'))(request), /Could not reach Open Library/)
+  await rejects(lookup(new Response('{broken', { headers: { 'content-type': 'application/json' } }))(request), /invalid response/)
+  await rejects(lookup(new Response('{}', { headers: {
+    'content-type': 'application/json', 'content-length': String(1024 * 1024 + 1),
+  } }))(request), /invalid response/)
+  await rejects(lookup(new Response(' '.repeat(1024 * 1024) + '{}', {
+    headers: { 'content-type': 'application/json' },
+  }))(request), /invalid response/)
+  await rejects(lookup(new Response('{}'))(request), /invalid response/)
+  await rejects(createOpenLibraryLookup(async () => { throw new Error('offline') })(request), /Could not reach Open Library/)
+
+  let calls = 0
+  let clock = 0
+  const limited = createOpenLibraryLookup(async () => {
+    if (++calls === 1) return new Response(null, { status: 429, headers: { 'retry-after': '4' } })
+    return Response.json({})
+  }, () => clock)
+  await rejects(limited(request), /temporarily busy/)
+  clock += 3999
+  await rejects(limited(request), /temporarily busy/)
+  equal(calls, 1)
+  clock += 1
+  deepEqual(await limited(request), [])
+  equal(calls, 2)
 })

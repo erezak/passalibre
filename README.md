@@ -37,9 +37,11 @@ Use the arrow keys, Home, and End to move among tabs. Delete closes a focused se
 
 ## Edit book metadata
 
-Select a book and choose **Edit details**. Edit title, authors and their sort values, series and series index, publisher, dates, rating, tags, languages, identifiers and comments. Enter one author, tag, language code or identifier per line. Use `type:value` for identifiers, for example `isbn:9780140328721`. Publication dates can include just the year or month if the full date is unknown. Comments support plain text and formatted HTML with a preview. Page count, book producer, rights and publication type are under **Additional fields**.
+Select a book and choose **Edit details**. Edit title, authors and their sort values, series and series index, publisher, dates, rating, tags, languages, ISBNs, other identifiers and comments. Enter one ISBN-10 or ISBN-13 per line in **ISBN**. Passalibre checks newly entered ISBNs and accepts hyphens. Use `type:value` for other identifiers, for example `doi:10.1000/example`. Publication dates can include just the year or month if the full date is unknown. Comments support plain text and formatted HTML with a preview. Page count, book producer, rights and publication type are under **Additional fields**.
 
 The inspector shows available formats, file size, last modified time, record ID and UUID. To change the catalog cover, open **Cover options** and choose a local PNG, JPEG, WebP or GIF. New EPUB imports fill in supported embedded metadata. Edits apply to the catalog and keep the managed book files byte-for-byte intact.
+
+Choose **Download metadata…** to look up the selected book in [Open Library](https://openlibrary.org/). Search starts with a stored valid ISBN if available. You can also search by title and author. Select a match, compare the suggested values with the catalog, and choose which fields to apply. ISBN matches can supply edition details such as publisher, publication date, page count and ISBNs. Title and author searches return work-level matches. Search sends the values shown in the lookup form and leaves the book file on your machine.
 
 ## Store and move a library
 

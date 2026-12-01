@@ -5,6 +5,7 @@ import { XMLBuilder, XMLParser, XMLValidator } from 'fast-xml-parser'
 import { imageSize } from 'image-size'
 import { openPromise, type Entry, type ZipFile } from 'yauzl'
 import { maxBookCommentsLength, parseAdditionalBookMetadata, type AdditionalBookMetadata } from '../shared/contracts.js'
+import { isIsbnType, normalizeIsbn } from '../shared/metadata-lookup.js'
 
 export interface Cover {
   bytes: Uint8Array
@@ -173,8 +174,12 @@ function extractMetadata(metadata: Record<string, unknown>, title: unknown, crea
     const scheme = attribute(entry, 'scheme') || metadataText(refined)
     const prefix = /^(?:urn:)?([a-z][\w.-]*):(?!\/\/)(.+)$/i.exec(identifier)
     const urlType = /^https?:\/\//i.test(identifier) ? 'url' : undefined
-    const type = (onixTypes.get(scheme) || scheme || prefix?.[1] || urlType || 'identifier').toLowerCase()
-    const value = prefix?.[1].toLowerCase() === type ? prefix[2].trim() : identifier
+    const label = (onixTypes.get(scheme) || scheme || prefix?.[1] || urlType ||
+      (normalizeIsbn(identifier) ? 'isbn' : 'identifier')).toLowerCase()
+    const type = isIsbnType(label) ? 'isbn' : label
+    const prefixType = prefix?.[1].toLowerCase()
+    const value = prefix && (prefixType === type || (type === 'isbn' && prefixType && isIsbnType(prefixType)))
+      ? prefix[2].trim() : identifier
     const key = JSON.stringify([type, value])
     if (identifierKeys.has(key)) continue
     try {

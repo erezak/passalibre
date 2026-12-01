@@ -115,3 +115,11 @@ Bulk metadata workflows, automated sort name and page count generation, custom c
 Use **Manage files** to replace an attached EPUB or PDF (IMP-22). The app validates the selected file and activates it on the same record. Catalog metadata, cover, paths of the other formats, and the selected source file are preserved. The new file size and last modified time appear in the inspector. EPUB duplicate detection uses the active copy.
 
 Schema v6 adds active file revisions and upgrades existing libraries in place. The staged file and journal let startup clean up a replacement interrupted before commit. Superseded copies remain in the managed book folder. The app has no revision browser or restore control in this slice.
+
+## Slice 16 · ISBN and online metadata suggestions
+
+ISBNs have a dedicated field in the inspector and editor. Newly entered ISBN-10 and ISBN-13 values get checksum feedback. Existing typed ISBNs and valid bare book identifiers are recognized. New EPUB imports recognize valid bare ISBNs. Existing ISBN values stay editable alongside the book's other identifiers.
+
+**Download metadata…** searches Open Library using the selected ISBN or the title and author in the form. Following Calibre's single-book workflow, the app prefills a valid stored ISBN, displays candidates, and lets the reader choose which suggested changes to apply. Edition matches can supply publication details, ISBNs, page counts and tags. Work matches can supply title, authors and tags. Applying adds tags and identifiers to the existing lists and changes other selected fields on the catalog record. Downloaded covers, descriptions and bulk lookup remain open.
+
+References: [Calibre metadata editing](https://manual.calibre-ebook.com/metadata.html) · [Open Library Books API](https://openlibrary.org/dev/docs/api/books) · [Open Library Search API](https://openlibrary.org/dev/docs/api/search)

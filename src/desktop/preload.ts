@@ -6,6 +6,7 @@ const api: import('../shared/contracts.js').DesktopApi = {
   bookPage: (query, offset, sort) => ipcRenderer.invoke('book-page', query, offset, sort),
   bookDetails: id => ipcRenderer.invoke('book-details', id),
   editBook: (id, metadata) => ipcRenderer.invoke('edit-book', id, metadata),
+  lookupBookMetadata: request => ipcRenderer.invoke('lookup-book-metadata', request),
   createBook: metadata => ipcRenderer.invoke('create-book', metadata),
   attachBookFile: id => ipcRenderer.invoke('attach-book-file', id),
   replaceBookFile: (id, format) => ipcRenderer.invoke('replace-book-file', id, format),

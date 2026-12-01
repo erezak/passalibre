@@ -5,6 +5,7 @@ import { defaultBookSort, isBookSort, legacyLibraryMessage, themeColorNames,
 import icon from '../../resources/branding/icon.png'
 import './style.css'
 import { MetadataDetails, MetadataEditor } from './metadata-editor'
+import { MetadataDownload } from './metadata-download'
 import { VirtualBookGrid } from './virtual-book-grid'
 import { WorkspaceTabBar } from './workspace-tab-bar'
 import { addTab, closeTab, hasTabSpace, loadTabSession, moveTab, restoreTab, saveTabSession, type LibraryTab, type LibraryView, type TabSession } from './workspace-tabs'
@@ -81,29 +82,42 @@ function ImportFailures({ failures }: { failures: ImportResult['failures'] }) {
   </details>
 }
 
-function InspectorBook({ book, open, save, attach, replace, changeCover }: {
+function InspectorBook({ book, open, save, lookup, attach, replace, changeCover }: {
   book: BookDetails; open: (format: BookFormat) => void; save: (metadata: BookMetadata) => Promise<void>; attach: () => Promise<void>
+  lookup: DesktopApi['lookupBookMetadata']
   replace: (format: BookFormat) => Promise<void>
   changeCover: (remove: boolean) => Promise<void>
 }) {
   const [editing, setEditing] = useState(false)
+  const [downloading, setDownloading] = useState(false)
   const [attaching, setAttaching] = useState(false)
   const [replacing, setReplacing] = useState<BookFormat>()
   const [changingCover, setChangingCover] = useState(false)
   const unavailable = attaching || replacing !== undefined || changingCover
   const editButton = useRef<HTMLButtonElement>(null)
+  const downloadButton = useRef<HTMLButtonElement>(null)
+  const focusDownload = useRef(false)
   const returnFocus = useRef(false)
 
   useLayoutEffect(() => {
+    if (!downloading && focusDownload.current) {
+      focusDownload.current = false
+      downloadButton.current?.focus()
+    }
     if (!editing && returnFocus.current) {
       returnFocus.current = false
       editButton.current?.focus()
     }
-  }, [editing])
+  }, [editing, downloading])
 
   if (editing) return <MetadataEditor book={book} save={save} close={() => {
     returnFocus.current = true
     setEditing(false)
+  }} />
+
+  if (downloading) return <MetadataDownload book={book} lookup={lookup} save={save} close={() => {
+    focusDownload.current = true
+    setDownloading(false)
   }} />
 
   async function updateCover(remove: boolean) {
@@ -130,6 +144,8 @@ function InspectorBook({ book, open, save, attach, replace, changeCover }: {
         try { await attach() } finally { setAttaching(false) }
       }}>{attaching ? 'Attaching…' : 'Attach file…'}</button>}
       <button className="outline" ref={editButton} disabled={unavailable} onClick={() => setEditing(true)}>Edit details</button>
+      <button className="outline" ref={downloadButton} disabled={unavailable}
+        onClick={() => setDownloading(true)}>Download metadata…</button>
       {book.formats.length > 0 && <details className="inspector-options">
         <summary>Manage files</summary>
         {book.formats.map(format => <button key={format} className="outline" disabled={unavailable}
@@ -523,6 +539,7 @@ function App({ api }: { api: DesktopApi }) {
                 close={() => setCreatingTab(current => current === activeTab.id ? undefined : current)} />
                 : book ? <InspectorBook key={`${activeTab.id}:${book.id}`} book={book}
                   open={format => void openBook(book.id, format)} save={metadata => saveBook(book.id, metadata)}
+                  lookup={api.lookupBookMetadata}
                   attach={() => updateBookFile(book.id)} replace={format => updateBookFile(book.id, format)}
                   changeCover={remove => changeCover(book.id, remove)} />
                 : <p className="inspector-empty">{selected ? 'Loading book details…' : 'Select a book to see its details.'}</p>}

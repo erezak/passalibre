@@ -30,6 +30,7 @@ These are entry points in the current Passalibre build. Treat them as partial wh
 | Sort library results | UI-08 | Sort by title or date added in either direction, including across filtered pages. Each tab saves its own sort order. |
 | Create and attach files | IMP-20, IMP-21, REC-01, REC-02 | Create a record with a title and authors. Attach one EPUB and one PDF to the same stable book folder and open either in its system reader. |
 | Replace an attached file | IMP-22 | Choose and confirm a replacement EPUB or PDF. The selected format changes on the existing record while its metadata, cover, other formats and previous bytes are retained. |
+| Download metadata for one book | MED-27, MDB-01–03, MDB-06–07, MDB-09–10, MDB-12, MDB-15, MDB-21 | Dedicated ISBN editing with checksum feedback. Search Open Library by ISBN or by title and author, select a match, compare current and suggested values, and apply the selected fields. Edition fields are available from an ISBN match. |
 | Inspect and open a book | REC-03, DET-01, DET-02, DET-04, DET-09, FNT-06 | Inspect title, authors, cover, format, and import date. Hand an EPUB to the operating system's default reader. The integrated reader remains open under RDR. |
 | Change appearance | CFG-01, CFG-02 | Bundled Parchment and Evergreen themes. |
 | Run on desktop | SYS-01–03, SYS-14 | Windows, macOS, and Linux source and packaged smoke tests pass. Interactive installation and accessibility acceptance remain open. |
@@ -43,7 +44,7 @@ Start with local workflows that build on the existing store. Finish each work sl
 | Order | Work slice | Starting inventory IDs | Acceptance |
 | --- | --- | --- | --- |
 | 1 | Folder import | IMP-03, IMP-04 | Implemented for EPUBs. Catalog tests cover traversal depth, mixed results, symlinks, and byte-for-byte copies. Desktop smoke tests cover the native picker routes. |
-| 2 | Edit book metadata | MED-02, MET-01–23 | Standard fields available for individual records. Bulk editing, ISBN checksum feedback, sort-name generation, custom columns, page count computation, and advanced metadata workflows remain open. |
+| 2 | Edit book metadata | MED-02, MET-01–23 | Standard fields available for individual records. Bulk editing, sort-name generation, custom columns, page count computation, and advanced metadata workflows remain open. |
 | 3 | Sort library results | UI-08 | Implemented for title and date added. Tests cover filtering, stable page boundaries, and restoring each tab's choice. |
 | 4 | Expand the record and file model | IMP-20–22, REC-01, REC-02 | Create metadata-only records, attach EPUB/PDF files, and replace either existing format. Catalog tests cover interrupted replacements, concurrent changes, and original-byte preservation. |
 | 5 | Manage books safely | UI-27, REC-12–14, REC-16, REC-18–20 | Select multiple records or choose a format, move them to recoverable trash, and restore them with metadata and files intact. |

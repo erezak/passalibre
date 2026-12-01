@@ -32,6 +32,8 @@ test('the compiled preload exposes the IPC bridge without Node module globals', 
   await api.bookDetails('one')
   const metadata = { title: 'New title', authors: ['Grove, Ada'] }
   await api.editBook('one', metadata)
+  const lookup = { kind: 'title', title: 'New title', author: 'Grove, Ada' }
+  await api.lookupBookMetadata(lookup)
   await api.createBook(metadata)
   await api.attachBookFile('one')
   await api.replaceBookFile('one', 'epub')
@@ -40,7 +42,8 @@ test('the compiled preload exposes the IPC bridge without Node module globals', 
   await api.openBook('one', 'pdf')
   await api.importFolder(true)
   deepEqual(calls, [['workspace'], ['book-page', 'Ada Grove', 200, 'title-desc'], ['book-details', 'one'],
-    ['edit-book', 'one', metadata], ['create-book', metadata], ['attach-book-file', 'one'], ['replace-book-file', 'one', 'epub'],
+    ['edit-book', 'one', metadata], ['lookup-book-metadata', lookup], ['create-book', metadata],
+    ['attach-book-file', 'one'], ['replace-book-file', 'one', 'epub'],
     ['choose-book-cover', 'one'], ['remove-book-cover', 'one'], ['open-book', 'one', 'pdf'], ['import-folder', true]])
 })
 
@@ -223,6 +226,81 @@ test('the inspector replaces a selected format and recovers from cancelled and f
     deepEqual(requests, [['1', 'pdf'], ['1', 'pdf'], ['1', 'pdf']])
     equal(query('.inspector h2').textContent, book.title)
     equal(query('.inspector img').getAttribute('src'), 'passalibre-cover://book/1?v=1')
+  } finally {
+    window.close()
+  }
+})
+
+test('checks ISBNs and normalizes hyphenated or lowercase check digits', () => {
+  const { normalizeIsbn, parseMetadataLookupRequest } = require('../dist/desktop/shared/metadata-lookup.js')
+  equal(normalizeIsbn('978-0-14-032872-1'), '9780140328721')
+  equal(normalizeIsbn('0–9802004–4–x'), '098020044X')
+  equal(normalizeIsbn('9780140328722'), undefined)
+  equal(normalizeIsbn('4006381333931'), undefined)
+  deepEqual(parseMetadataLookupRequest({ kind: 'isbn', isbn: '0-9802004-4-X' }), { kind: 'isbn', isbn: '098020044X' })
+  deepEqual(parseMetadataLookupRequest({ kind: 'title', title: ' The Folio ', author: ' ' }),
+    { kind: 'title', title: 'The Folio', author: undefined })
+})
+
+test('download starts with the embedded ISBN and applies selected corrections after comparison', async () => {
+  const book = {
+    id: '1', title: 'The Folio', authors: ['Ada Grove'], importedAt: '2024-10-01T00:00:00.000Z',
+    hasCover: false, additional: {
+      publisher: 'Local Press', tags: ['Reading list'], rating: 4.5, comments: 'My notes',
+      identifiers: [{ type: 'identifier', value: '978-0-14-032872-1' }, { type: 'doi', value: '10.1000/example' }],
+    },
+  }
+  const api = workspaceFixture([book])
+  const requests = []
+  const edits = []
+  api.lookupBookMetadata = async request => {
+    requests.push(structuredClone(request))
+    if (requests.length === 1) return []
+    return [{ title: 'Folio, revised', authors: ['Ada Grove'], additional: {
+      publisher: 'Open Press', tags: ['Literature'], identifiers: [{ type: 'isbn', value: '9780140328721' }],
+    } }]
+  }
+  api.editBook = async (id, metadata) => {
+    edits.push([id, structuredClone(metadata)])
+    Object.assign(book, metadata)
+    return api.bookDetails(id)
+  }
+  const window = await bootWorkspace(api)
+  const query = selector => window.document.querySelector(selector)
+  const action = name => [...window.document.querySelectorAll('.inspector button')]
+    .find(button => button.textContent.trim() === name)
+  try {
+    const tile = await until(() => {
+      const tile = query('.book-tile')
+      ok(tile)
+      return tile
+    })
+    tile.click()
+    await until(() => ok(action('Download metadata…')))
+    action('Download metadata…').click()
+    await until(() => equal(query('.metadata-download input').value, '9780140328721'))
+    equal(requests.length, 0)
+    action('Search Open Library').click()
+    await until(() => ok(action('Try title and author')))
+    action('Try title and author').click()
+    await until(() => equal(query('.metadata-download input').value, book.title))
+    equal(requests.length, 1)
+    action('Search Open Library').click()
+    await until(() => {
+      match(query('.download-fields')?.textContent ?? '', /Current · Local Press/)
+      match(query('.download-fields')?.textContent ?? '', /Suggested · Open Press/)
+    })
+    equal(edits.length, 0)
+    const titleChoice = [...window.document.querySelectorAll('.download-fields label')]
+      .find(label => label.querySelector('strong')?.textContent === 'Title')
+    titleChoice.querySelector('input').click()
+    action('Apply metadata').click()
+    await until(() => equal(query('.inspector h2')?.textContent, 'The Folio'))
+    deepEqual(requests, [{ kind: 'isbn', isbn: '9780140328721' }, { kind: 'title', title: 'The Folio', author: 'Ada Grove' }])
+    deepEqual(edits, [['1', { title: 'The Folio', authors: ['Ada Grove'], additional: {
+      publisher: 'Open Press', rating: 4.5, comments: 'My notes', commentsFormat: 'text', tags: ['Reading list', 'Literature'],
+      identifiers: [{ type: 'identifier', value: '978-0-14-032872-1' }, { type: 'doi', value: '10.1000/example' }],
+    } }]])
   } finally {
     window.close()
   }
