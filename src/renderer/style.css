@@ -72,8 +72,12 @@ button:focus-visible, input:focus-visible, select:focus-visible, .divider:focus-
 .workspace-heading h1 { font: 700 clamp(26px, 3vw, 40px)/1.12 Georgia, serif; margin: 0 0 5px; }
 .workspace-heading p { margin: 0; color: var(--muted); }
 .view-buttons { display: flex; gap: 7px; }
-.book-grid { position: relative; list-style: none; padding: 0; margin: 20px 0 8px; }
-.book-grid li { position: absolute; min-width: 0; }
+.view-mode { display: flex; }
+.view-mode .outline:first-child { border-radius: 7px 0 0 7px; }
+.view-mode .outline:last-child { border-radius: 0 7px 7px 0; margin-left: -1px; }
+.view-mode .outline[aria-pressed="true"] { position: relative; border-color: var(--accent); font-weight: 650; }
+.book-grid, .book-list { position: relative; list-style: none; padding: 0; margin: 20px 0 8px; }
+.book-grid li, .book-list li { position: absolute; min-width: 0; }
 .book-tile-placeholder { aspect-ratio: 2 / 3; margin: 8px; border-radius: 6px; background: var(--panel); }
 .grid-retry { margin-top: 12px; }
 .book-tile { width: 100%; display: grid; gap: 3px; padding: 7px; text-align: left; border: 1px solid transparent; background: transparent; color: var(--ink); border-radius: 8px; }
@@ -81,6 +85,21 @@ button:focus-visible, input:focus-visible, select:focus-visible, .divider:focus-
 .app .book-tile.selected { border-color: var(--accent); }
 .book-tile > strong, .book-tile > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .book-tile > span { color: var(--muted); font-size: 12px; }
+.book-list { margin-top: 4px; }
+.book-list-heading, .book-row {
+  display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 12px; align-items: center;
+  padding: 0 10px; border: 1px solid transparent;
+}
+.book-list-heading { min-height: 36px; border-bottom-color: var(--border); color: var(--muted); font-size: 12px; font-weight: 650; }
+.book-row {
+  width: 100%; height: 40px; border-color: var(--border); border-radius: 6px;
+  background: var(--surface); color: var(--ink); text-align: left;
+}
+.book-row:hover, .book-row.selected { background: var(--selection); }
+.book-row.selected { border-color: var(--accent); }
+.book-row > strong, .book-row > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.book-row > span { color: var(--muted); }
+.book-list .book-tile-placeholder { height: 40px; aspect-ratio: auto; margin: 0; }
 .cover { position: relative; display: grid; place-items: center; aspect-ratio: 2 / 3; width: 100%; overflow: hidden; border-radius: 3px 7px 7px 3px; background: #234b3c; color: #fbefd0; box-shadow: 0 3px 8px #10191026; }
 .cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: var(--panel); }
 .cover-placeholder { display: grid; justify-items: center; gap: 10px; width: 100%; text-align: center; padding: 12px; border-left: 4px solid #143a2f; }

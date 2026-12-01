@@ -153,7 +153,8 @@ test('workspace tabs preserve separate search and selection through duplication,
   }
   const active = name => until(() => equal(query('main h1')?.textContent, name))
   const tabs = (...names) => until(() => deepEqual(all('[role=tab]').map(tab => tab.textContent.trim()), names))
-  const cards = (...names) => until(() => deepEqual(all('.book-tile > strong').map(card => card.textContent), names))
+  const cards = (...names) => until(() => deepEqual(all('.book-tile > strong, .book-row > strong').map(card => card.textContent), names))
+  const view = name => until(() => equal(query('[aria-label="Library view"] [aria-pressed="true"]')?.textContent, name))
 
   try {
     await cards('First Shelf', 'Second Shelf')
@@ -179,11 +180,18 @@ test('workspace tabs preserve separate search and selection through duplication,
     await cards('Second Shelf')
     equal(firstPageRequests.filter(query => query === 'First').length, 1)
     equal(firstPageRequests.filter(query => query === 'Second').length, 1)
+    click('List')
+    await view('List')
+    await cards('Second Shelf')
+    await until(() => equal(query('.book-row')?.getAttribute('aria-pressed'), 'true'))
+    equal(query('.inspector h2')?.textContent, 'Second Shelf')
+    equal(query('input[type=search]').value, 'Second')
     query('.tab-actions').open = true
     click('Rename tab')
     await until(() => ok(query('input[name=name]')))
     click('All Books', '[role=tab]')
     await active('All Books')
+    await view('Covers')
     query('.tab-actions').open = true
     equal(query('input[name=name]'), null)
     click('Library 1', '[role=tab]')
@@ -191,6 +199,7 @@ test('workspace tabs preserve separate search and selection through duplication,
     query('.tab-actions').open = true
     click('Duplicate tab')
     await tabs('All Books', 'Library 1', 'Library 1 copy')
+    await view('List')
     await until(() => equal(query('.inspector h2')?.textContent, 'Second Shelf'))
     query('.tab-actions').open = true
     click('Rename tab')
@@ -216,6 +225,7 @@ test('workspace tabs preserve separate search and selection through duplication,
     window.close()
     window = await bootWorkspace(api, storage)
     await active('Saved search')
+    await view('List')
     await cards('Second Shelf')
     await until(() => equal(query('.inspector h2')?.textContent, 'Second Shelf'))
     equal(query('main').scrollTop, 87)

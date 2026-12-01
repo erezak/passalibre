@@ -1,8 +1,11 @@
+export type LibraryView = 'covers' | 'list'
+
 export interface LibraryTab {
   id: number
   name: string
   query: string
   selected?: string
+  view?: LibraryView
 }
 
 export interface TabSession {
@@ -20,13 +23,19 @@ function newTab(id: number, name: string): LibraryTab {
   return { id, name, query: '' }
 }
 
-function validTab(value: unknown): value is LibraryTab {
+type SavedTab = Omit<LibraryTab, 'view'> & { view?: unknown }
+
+function validTab(value: unknown): value is SavedTab {
   if (!value || typeof value !== 'object') return false
-  const tab = value as LibraryTab
+  const tab = value as SavedTab
   return Number.isSafeInteger(tab.id) && tab.id >= 0 &&
     typeof tab.name === 'string' && tab.name.trim().length > 0 && tab.name.length <= 48 &&
     typeof tab.query === 'string' && tab.query.length <= 256 &&
     (tab.selected === undefined || typeof tab.selected === 'string' && tab.selected.length <= 64)
+}
+
+function restoreView({ view, ...tab }: SavedTab): LibraryTab {
+  return { ...tab, view: view === 'list' ? 'list' : 'covers' }
 }
 
 export function loadTabSession(): { session: TabSession; scroll: Record<number, number> } {
@@ -35,15 +44,15 @@ export function loadTabSession(): { session: TabSession; scroll: Record<number, 
     const saved = JSON.parse(window.localStorage.getItem(storageKey) ?? 'null')
     if (!saved || !Array.isArray(saved.tabs) || !Array.isArray(saved.closed)) return initial
     const ids = new Set<number>()
-    function uniqueTab(value: unknown): value is LibraryTab {
+    function uniqueTab(value: unknown): value is SavedTab {
       if (!validTab(value) || ids.has(value.id)) return false
       ids.add(value.id)
       return true
     }
-    const tabs = saved.tabs.filter(uniqueTab).filter((tab: LibraryTab) => tab.id !== 0).slice(0, maxTabs - 1) as LibraryTab[]
-    const home = saved.tabs.find((tab: unknown) => validTab(tab) && tab.id === 0) ?? initial.session.tabs[0]
-    tabs.unshift({ ...home, id: 0, name: 'All Books' })
-    const closed = saved.closed.filter(uniqueTab).filter((tab: LibraryTab) => tab.id !== 0).slice(0, maxClosed) as LibraryTab[]
+    const tabs = (saved.tabs as unknown[]).filter(uniqueTab).filter(tab => tab.id !== 0).slice(0, maxTabs - 1).map(restoreView)
+    const home = (saved.tabs as unknown[]).find((tab): tab is SavedTab => validTab(tab) && tab.id === 0)
+    tabs.unshift({ ...(home ? restoreView(home) : initial.session.tabs[0]), id: 0, name: 'All Books' })
+    const closed = (saved.closed as unknown[]).filter(uniqueTab).filter(tab => tab.id !== 0).slice(0, maxClosed).map(restoreView)
     const active = tabs.some(tab => tab.id === saved.active) ? saved.active as number : 0
     const nextId = Math.max(0, ...tabs.map(tab => tab.id), ...closed.map(tab => tab.id)) + 1
     if (!Number.isSafeInteger(nextId)) return initial

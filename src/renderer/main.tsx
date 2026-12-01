@@ -5,7 +5,7 @@ import icon from '../../resources/branding/icon.png'
 import './style.css'
 import { VirtualBookGrid } from './virtual-book-grid'
 import { WorkspaceTabBar } from './workspace-tab-bar'
-import { addTab, closeTab, hasTabSpace, loadTabSession, moveTab, restoreTab, saveTabSession, type LibraryTab, type TabSession } from './workspace-tabs'
+import { addTab, closeTab, hasTabSpace, loadTabSession, moveTab, restoreTab, saveTabSession, type LibraryTab, type LibraryView, type TabSession } from './workspace-tabs'
 
 declare global {
   interface Window { passalibre?: DesktopApi }
@@ -61,7 +61,7 @@ function App({ api }: { api: DesktopApi }) {
   const focusTabs = useRef(false)
   const newTabButton = useRef<HTMLButtonElement>(null)
   const activeTab = session.tabs.find(tab => tab.id === session.active) ?? session.tabs[0]
-  const { query, selected } = activeTab
+  const { query, selected, view = 'covers' } = activeTab
   const [total, setTotal] = useState(0)
   const [theme, setTheme] = useState(defaultTheme)
   const [busy, setBusy] = useState(false)
@@ -156,6 +156,14 @@ function App({ api }: { api: DesktopApi }) {
     scroll.current[activeTab.id] = 0
     if (panel.current) panel.current.scrollTop = 0
     updateTab({ query: value })
+  }
+
+  function setView(next: LibraryView) {
+    if (next === view) return
+    restoredTab.current = null
+    scroll.current[activeTab.id] = 0
+    if (panel.current) panel.current.scrollTop = 0
+    updateTab({ view: next })
   }
 
   function activateTab(id: number) {
@@ -292,6 +300,10 @@ function App({ api }: { api: DesktopApi }) {
                 <p>{query ? `${page?.total ?? 0} of ${total} ${words}` : `${total} ${words}`}</p>
               </div>
               <div className="view-buttons">
+                <div className="view-mode" role="group" aria-label="Library view">
+                  <button className="outline" aria-pressed={view === 'covers'} onClick={() => setView('covers')}>Covers</button>
+                  <button className="outline" aria-pressed={view === 'list'} onClick={() => setView('list')}>List</button>
+                </div>
                 <button ref={newTabButton} className="outline" disabled={!hasTabSpace(session)} onClick={() => applyTabAction(addTab)}>New tab</button>
                 {session.closed.length > 0 && <button className="outline" disabled={!hasTabSpace(session)}
                   onClick={() => applyTabAction(restoreTab)}>Reopen closed tab</button>}
@@ -300,13 +312,13 @@ function App({ api }: { api: DesktopApi }) {
               </div>
             </div>
             {workspace && page && page.total > 0 ? (
-              <VirtualBookGrid key={`${activeTab.id}:${refresh}:${query}`} firstPage={page} container={panel.current}
+              <VirtualBookGrid key={`${activeTab.id}:${view}:${refresh}:${query}`} view={view} firstPage={page} container={panel.current}
                 restoreScroll={scroll.current[activeTab.id] ?? 0} onRestored={() => { restoredTab.current = activeTab.id }}
                 loadPage={loadPage} renderBook={item => (
-                  <button className={`book-tile${selected === item.id ? ' selected' : ''}`}
+                  <button className={`${view === 'list' ? 'book-row' : 'book-tile'}${selected === item.id ? ' selected' : ''}`}
                     aria-pressed={selected === item.id} onClick={() => selectBook(item)}
                     onDoubleClick={() => void openBook(item.id)}>
-                    <Cover book={item} />
+                    {view === 'covers' && <Cover book={item} />}
                     <strong>{item.title}</strong>
                     <span>{item.authors.join(', ') || 'Unknown author'}</span>
                   </button>

@@ -17,7 +17,9 @@ Choose **Import EPUBs** to select one or more DRM-free EPUB files. Try the bundl
 
 ## Use workspace tabs
 
-**All Books** stays open as the first tab. Choose **New tab** to open a separate library view. The tab strip appears when there is a second tab. Use **Tab actions** to duplicate, rename, move, or close a tab. **Reopen closed tab** restores the most recently closed tab. Each tab keeps its own search, selection, and scroll position. The session is saved in the desktop profile and restored on relaunch.
+**All Books** stays open as the first tab. Choose **New tab** to open a separate library view. The tab strip appears when there is a second tab. Use **Tab actions** to duplicate, rename, move, or close a tab. **Reopen closed tab** restores the most recently closed tab. Each tab keeps its own search, selection, layout, and scroll position. The session is saved in the desktop profile and restored on relaunch.
+
+Choose **Covers** for the cover grid or **List** for a compact title and author view. Click a book to see its details or double-click to open it in your EPUB reader. In List, use Up and Down to move between books and Home or End to jump to the first or last result. Changing layout starts at the top of the current results.
 
 Use the arrow keys, Home, and End to move among tabs. Delete closes a focused secondary tab.
 

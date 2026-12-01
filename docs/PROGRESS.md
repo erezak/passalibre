@@ -67,3 +67,9 @@ Theme manifests can now ship validated decorative stylesheets and declared local
 The virtual grid now retains a focused card while it is outside the mounted viewport. The regression scenario scrolls deep into the list, verifies focus retention, and jumps to the final book by keyboard.
 
 The packaged Linux benchmark covers four catalog sizes. Desktop CI also runs native smoke checks against the built executable on each platform. The [release-readiness report](RELEASE-READINESS.md) records evidence and manual release checks.
+
+## Slice 7 · Compact library list
+
+The workspace now offers Covers and List in each tab. The list shows titles and authors, and reuses the paged catalog, selection, inspector, and external-reader actions. Layout persists across relaunch and is copied when duplicating a tab. Older tabs open in Covers. Changing layout starts at the top because the grid and list use different row heights.
+
+Renderer and desktop tests cover switching layout without losing the search or selection, restoring a list tab after relaunch, and reaching the final row of a 1,000-book catalog by keyboard while keeping mounted rows bounded.

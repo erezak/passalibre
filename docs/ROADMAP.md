@@ -7,7 +7,7 @@ Passalibre is a cover-first personal e-book library from Booklane Labs. It aims 
 | Area | Working | Remaining before release |
 | --- | --- | --- |
 | Library | Single local catalog, EPUB 2/3 import, metadata and covers, title and author search, byte-preserved copies, external reader handoff, and a complete public-domain EPUB fixture | Broader corpus coverage, migration evolution, and an architecture review of works, editions, and formats |
-| Workspace | Cover grid, inspector, collapsible and resizable panes, permanent All Books, and optional tabs with independent search, selection, and scroll | Native accessibility and overflow checks at varied sizes and with large libraries |
+| Workspace | Cover grid, compact title and author list, inspector, collapsible and resizable panes, permanent All Books, and optional tabs with independent layout, search, selection, and scroll | Native accessibility and overflow checks at varied sizes and with large libraries |
 | Themes and plugins | Shared versioned manifests, bundled EPUB handler and themes, live appearance switching, sample community theme and command, multi-contribution manifests, validated palette tokens, scoped component stylesheets and local raster assets, fallback, and load error isolation | Validate theme install/removal and visual contrast across release packages. Review public SDK boundaries and the activation/deactivation lifecycle |
 | Security | Sandboxed renderer and validated IPC, bounded EPUB extraction, non-destructive file handling, reporting policy, threat model, dependency audits, and update configuration | Independent final security review and remaining threats tracked in the [threat model](THREAT-MODEL.md). Keep executable community code disabled until enforceable capabilities are demonstrated |
 | Scale | Background catalog service, virtual cover grid, lazy covers with a bounded cache, 100-row IPC pages, indexed title ordering, catalog benchmarks at 500, 5,000, 50,000, and 100,000 books, and a packaged desktop benchmark workflow | Validate representative release hardware against the [performance budgets](BENCHMARKS.md) |
@@ -17,6 +17,6 @@ Architecture decisions are recorded in [the ADRs](adr). [Progress](PROGRESS.md) 
 
 ## v0.2 MMP proposal
 
-A more complete personal library with recursive import, drag and drop, metadata table, sorting, filters, multi-selection, metadata and covers editing, authors, series and tags, duplicates, backup and restore, and an extension management UI. This milestone follows MVP sign-off.
+A more complete personal library with recursive import, drag and drop, additional metadata columns, sorting, filters, multi-selection, metadata and covers editing, authors, series and tags, duplicates, backup and restore, and an extension management UI. This milestone follows MVP sign-off.
 
 Later candidates include online metadata curation, Calibre migration, new formats and devices, OPDS and remote access, Booklane integration, conversion and repair, a community marketplace, and advanced automation. Their order is provisional.
