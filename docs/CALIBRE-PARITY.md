@@ -32,6 +32,7 @@ These are entry points in the current Passalibre build. Treat them as partial wh
 | Replace an attached file | IMP-22 | Choose and confirm a replacement EPUB or PDF. The selected format changes on the existing record while its metadata, cover, other formats and previous bytes are retained. |
 | Download metadata for one book | MED-27, MDB-01–03, MDB-06–07, MDB-09–10, MDB-12, MDB-15, MDB-21 | Dedicated ISBN editing with checksum feedback. Search Open Library by ISBN or by title and author, select a match, compare current and suggested values, and apply the selected fields. Edition fields are available from an ISBN match. |
 | Move whole books to Trash and restore them | UI-27, REC-12–13, REC-18–19 | Select books in the cover grid or list and send them to Trash. Restore selected books from the paged Trash view. Their metadata, covers, formats and previous file revisions stay in their managed folders. |
+| Remove and restore formats | REC-14–16, REC-18, REC-20 | Move one or all active formats to Trash. The book stays in the library, and each format can be restored from Manage files. |
 | Inspect and open a book | REC-03, DET-01, DET-02, DET-04, DET-09, FNT-06 | Inspect title, authors, cover, format, and import date. Hand an EPUB to the operating system's default reader. The integrated reader remains open under RDR. |
 | Change appearance | CFG-01, CFG-02 | Bundled Parchment and Evergreen themes. |
 | Run on desktop | SYS-01–03, SYS-14 | Windows, macOS, and Linux source and packaged smoke tests pass. Interactive installation and accessibility acceptance remain open. |
@@ -48,7 +49,7 @@ Start with local workflows that build on the existing store. Finish each work sl
 | 2 | Edit book metadata | MED-02, MET-01–23 | Standard fields available for individual records. Bulk editing, sort-name generation, custom columns, page count computation, and advanced metadata workflows remain open. |
 | 3 | Sort library results | UI-08 | Implemented for title and date added. Tests cover filtering, stable page boundaries, and restoring each tab's choice. |
 | 4 | Expand the record and file model | IMP-20–22, REC-01, REC-02 | Create metadata-only records, attach EPUB/PDF files, and replace either existing format. Catalog tests cover interrupted replacements, concurrent changes, and original-byte preservation. |
-| 5 | Manage books safely | UI-27, REC-12–14, REC-16, REC-18–20 | Whole-book Trash and restore are available. Removing or restoring individual formats remains open. |
+| 5 | Manage books safely | UI-27, REC-12–16, REC-18–20 | Restore whole books and individual formats through the library Trash and Manage files workflows. |
 
 | Remaining workflow family | Inventory groups |
 | --- | --- |

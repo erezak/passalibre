@@ -1,7 +1,7 @@
 import { parentPort, workerData } from 'node:worker_threads'
 import { Catalog } from './catalog.js'
 
-export type Calls = Pick<Catalog, 'workspace' | 'bookPage' | 'bookDetails' | 'editBook' | 'createBook' | 'attachBookFile' | 'replaceBookFile' | 'importBooks' | 'importFolder' | 'original' | 'cover' | 'setBookCover' | 'setTheme' | 'themeResource' | 'trashPage' | 'moveBooksToTrash' | 'restoreBooks'>
+export type Calls = Pick<Catalog, 'workspace' | 'bookPage' | 'bookDetails' | 'editBook' | 'createBook' | 'attachBookFile' | 'replaceBookFile' | 'importBooks' | 'importFolder' | 'original' | 'cover' | 'setBookCover' | 'setTheme' | 'themeResource' | 'trashPage' | 'moveBooksToTrash' | 'restoreBooks' | 'moveBookFormatsToTrash' | 'restoreBookFormats'>
 type Request = { [Key in keyof Calls]: { id: number; method: Key; args: Parameters<Calls[Key]> } }[keyof Calls]
 
 const port = parentPort
@@ -19,6 +19,8 @@ port.on('message', async (request: Request) => {
       case 'trashPage': result = service.trashPage(...request.args); break
       case 'moveBooksToTrash': result = service.moveBooksToTrash(...request.args); break
       case 'restoreBooks': result = service.restoreBooks(...request.args); break
+      case 'moveBookFormatsToTrash': result = service.moveBookFormatsToTrash(...request.args); break
+      case 'restoreBookFormats': result = service.restoreBookFormats(...request.args); break
       case 'bookDetails': result = service.bookDetails(...request.args); break
       case 'editBook': result = service.editBook(...request.args); break
       case 'createBook': result = service.createBook(...request.args); break

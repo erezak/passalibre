@@ -82,18 +82,22 @@ function ImportFailures({ failures }: { failures: ImportResult['failures'] }) {
   </details>
 }
 
-function InspectorBook({ book, open, save, lookup, attach, replace, changeCover }: {
+function InspectorBook({ book, open, save, lookup, attach, replace, changeFormats, changeCover }: {
   book: BookDetails; open: (format: BookFormat) => void; save: (metadata: BookMetadata) => Promise<void>; attach: () => Promise<void>
   lookup: DesktopApi['lookupBookMetadata']
   replace: (format: BookFormat) => Promise<void>
+  changeFormats: (formats: BookFormat[], restore: boolean) => Promise<void>
   changeCover: (remove: boolean) => Promise<void>
 }) {
   const [editing, setEditing] = useState(false)
   const [downloading, setDownloading] = useState(false)
   const [attaching, setAttaching] = useState(false)
   const [replacing, setReplacing] = useState<BookFormat>()
+  const [changingFormats, setChangingFormats] = useState(false)
   const [changingCover, setChangingCover] = useState(false)
-  const unavailable = attaching || replacing !== undefined || changingCover
+  const unavailable = attaching || replacing !== undefined || changingFormats || changingCover
+  const trashedFormats = book.trashedFormats ?? []
+  const filesSummary = useRef<HTMLElement>(null)
   const editButton = useRef<HTMLButtonElement>(null)
   const downloadButton = useRef<HTMLButtonElement>(null)
   const focusDownload = useRef(false)
@@ -130,15 +134,23 @@ function InspectorBook({ book, open, save, lookup, attach, replace, changeCover 
     try { await replace(format) } finally { setReplacing(undefined) }
   }
 
+  async function changeFormatTrash(formats: BookFormat[], restore: boolean) {
+    setChangingFormats(true)
+    try { await changeFormats(formats, restore) } finally {
+      setChangingFormats(false)
+      filesSummary.current?.focus()
+    }
+  }
+
   return <>
     <Cover book={book} compact />
     <h2>{book.title}</h2>
     <p>{book.authors.join(', ') || 'Unknown author'}</p>
     <div className="inspector-actions">
-      {book.formats.map(format => <button key={format} className="primary" disabled={replacing !== undefined} onClick={() => open(format)}>
+      {book.formats.map(format => <button key={format} className="primary" disabled={replacing !== undefined || changingFormats} onClick={() => open(format)}>
         {book.formats.length === 1 ? 'Open in reader' : `Open ${format.toUpperCase()}`}
       </button>)}
-      {book.formats.length < 2 && <button className="outline" disabled={unavailable} onClick={async () => {
+      {book.formats.length + trashedFormats.length < 2 && <button className="outline" disabled={unavailable} onClick={async () => {
         if (attaching) return
         setAttaching(true)
         try { await attach() } finally { setAttaching(false) }
@@ -146,12 +158,20 @@ function InspectorBook({ book, open, save, lookup, attach, replace, changeCover 
       <button className="outline" ref={editButton} disabled={unavailable} onClick={() => setEditing(true)}>Edit details</button>
       <button className="outline" ref={downloadButton} disabled={unavailable}
         onClick={() => setDownloading(true)}>Download metadata…</button>
-      {book.formats.length > 0 && <details className="inspector-options">
-        <summary>Manage files</summary>
-        {book.formats.map(format => <button key={format} className="outline" disabled={unavailable}
-          onClick={() => void replaceFormat(format)}>
-          {replacing === format ? 'Replacing…' : `Replace ${format.toUpperCase()}…`}
-        </button>)}
+      {(book.formats.length > 0 || trashedFormats.length > 0) && <details className="inspector-options">
+        <summary ref={filesSummary}>Manage files</summary>
+        {book.formats.map(format => <div key={format} className="format-options">
+          <button className="outline" disabled={unavailable} onClick={() => void replaceFormat(format)}>
+            {replacing === format ? 'Replacing…' : `Replace ${format.toUpperCase()}…`}
+          </button>
+          <button className="outline" disabled={unavailable} onClick={() => void changeFormatTrash([format], false)}>
+            Move {format.toUpperCase()} to Trash
+          </button>
+        </div>)}
+        {book.formats.length > 1 && <button className="outline" disabled={unavailable}
+          onClick={() => void changeFormatTrash(book.formats, false)}>Move all formats to Trash</button>}
+        {trashedFormats.map(format => <button key={format} className="outline" disabled={unavailable}
+          onClick={() => void changeFormatTrash([format], true)}>Restore {format.toUpperCase()}</button>)}
       </details>}
       <details className="inspector-options">
         <summary>Cover options</summary>
@@ -469,6 +489,18 @@ function App({ api }: { api: DesktopApi }) {
     }
   }
 
+  async function changeBookFormats(id: string, formats: BookFormat[], restore: boolean) {
+    try {
+      const updated = await (restore ? api.restoreBookFormats(id, formats) : api.moveBookFormatsToTrash(id, formats))
+      setSelection(current => current?.id === id ? updated : current)
+      setRefresh(value => value + 1)
+      const label = formats.length === 1 ? formats[0].toUpperCase() : 'All formats'
+      setNotice({ tone: 'normal', text: restore ? `${label} restored.` : `${label} moved to Trash.` })
+    } catch {
+      setNotice({ tone: 'error', text: restore ? 'Could not restore the selected formats.' : 'Could not move the selected formats to Trash.' })
+    }
+  }
+
   async function changeCover(id: string, remove: boolean) {
     try {
       const updated = await (remove ? api.removeBookCover(id) : api.chooseBookCover(id))
@@ -684,6 +716,7 @@ function App({ api }: { api: DesktopApi }) {
                   open={format => void openBook(book.id, format)} save={metadata => saveBook(book.id, metadata)}
                   lookup={api.lookupBookMetadata}
                   attach={() => updateBookFile(book.id)} replace={format => updateBookFile(book.id, format)}
+                  changeFormats={(formats, restore) => changeBookFormats(book.id, formats, restore)}
                   changeCover={remove => changeCover(book.id, remove)} />
                 : <p className="inspector-empty">{selected ? 'Loading book details…' : 'Select a book to see its details.'}</p>}
             </aside>

@@ -129,3 +129,7 @@ References: [Calibre metadata editing](https://manual.calibre-ebook.com/metadata
 Select one or more books in either view and move them to Trash. Restore selected records from the paged Trash view (UI-27, REC-12–13, REC-18–19). A book's UUID, metadata, cover, formats and older file revisions survive the round trip. Trashed records leave active search, counts, and exact EPUB import matching. An EPUB reimported while its previous record is in Trash gets a new active record. Restoring the previous record keeps both.
 
 Schema v7 records the trash timestamp in the catalog. Managed files stay in place. The library can restore whole books across restarts. Format-level trash and permanent removal remain open.
+
+## Slice 18 · Recoverable format Trash
+
+Use **Manage files** to move a single format or all formats to Trash and restore each format independently. The book remains available for metadata editing and keeps its cover, files, IDs, and earlier file revisions. Schema v8 records format visibility separately from the state of the entire book. Trashed formats are unavailable to the reader and active import matching. Restoring a book from the library Trash preserves its format choices.

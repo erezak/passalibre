@@ -243,6 +243,18 @@ test('desktop imports, edits, reopens and replaces an EPUB', { timeout: 90_000 }
     await captureNextOpen(app)
     await details.getByRole('button', { name: 'Open PDF' }).click()
     equal(await app.evaluate(() => globalThis.passalibreOpened), managedPdf)
+
+    await details.getByText('Manage files', { exact: true }).click()
+    await details.getByRole('button', { name: 'Move EPUB to Trash', exact: true }).click()
+    await reopened.getByText('EPUB moved to Trash.', { exact: true }).waitFor()
+    await captureNextOpen(app)
+    await details.getByRole('button', { name: 'Open in reader' }).click()
+    equal(await app.evaluate(() => globalThis.passalibreOpened), managedPdf)
+    await details.getByRole('button', { name: 'Restore EPUB', exact: true }).click()
+    await details.getByRole('button', { name: 'Move all formats to Trash', exact: true }).click()
+    await details.getByText('No files attached').waitFor()
+    await details.getByRole('button', { name: 'Restore PDF', exact: true }).click()
+    await reopened.getByText('PDF restored.', { exact: true }).waitFor()
   } finally {
     await app.close()
   }

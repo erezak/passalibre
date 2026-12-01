@@ -10,7 +10,7 @@ const { Catalog, bookStoragePath } = require('../dist/desktop/library/catalog.js
 const { bookPageSize, maxBookPageOffset, maxBookQueryLength } = require('../dist/desktop/shared/contracts.js')
 const { makeEpub, png } = require('./fixtures.cjs')
 
-function summary({ additional, lastModified, recordId, formatSizes, ...book }) {
+function summary({ additional, lastModified, recordId, formatSizes, trashedFormats, ...book }) {
   return book
 }
 
@@ -398,7 +398,7 @@ test('migrates v3 EPUB records and their fingerprints in place', async t => {
   }
   const migrated = new DatabaseSync(join(library, 'catalog.sqlite'), { readOnly: true })
   try {
-    equal(migrated.prepare('PRAGMA user_version').get().user_version, 7)
+    equal(migrated.prepare('PRAGMA user_version').get().user_version, 8)
   } finally {
     migrated.close()
   }
@@ -423,6 +423,9 @@ test('upgrades v4 records with a PDF and keeps numeric IDs across database maint
       DROP INDEX books_imported_at;
       DROP INDEX books_trash;
       ALTER TABLE books DROP COLUMN trashed_at;
+      DROP INDEX book_formats_content;
+      ALTER TABLE book_formats DROP COLUMN trashed_at;
+      CREATE INDEX book_formats_content ON book_formats(format, byte_length, sha256);
       ALTER TABLE book_formats DROP COLUMN file_revision;
       ALTER TABLE pending_book_files DROP COLUMN replacement;
       DROP TRIGGER books_assign_record_id;
@@ -581,6 +584,9 @@ test('upgrades a v5 attachment journal and removes only unindexed attachment lin
       DROP INDEX books_imported_at;
       DROP INDEX books_trash;
       ALTER TABLE books DROP COLUMN trashed_at;
+      DROP INDEX book_formats_content;
+      ALTER TABLE book_formats DROP COLUMN trashed_at;
+      CREATE INDEX book_formats_content ON book_formats(format, byte_length, sha256);
       ALTER TABLE book_formats DROP COLUMN file_revision;
       ALTER TABLE pending_book_files DROP COLUMN replacement;
       PRAGMA user_version = 5;
@@ -840,6 +846,102 @@ test('trashes and restores complete records without changing files, formats, cov
     equal(await reopened.original(book.id, 'pdf'), pdfPath)
   } finally {
     reopened.close()
+  }
+})
+
+test('trashes and restores format subsets atomically across restarts while preserving revisions and bytes', async t => {
+  const { library, folder } = await workspace(t)
+  const epub = join(folder, 'original.epub')
+  const revised = join(folder, 'revised.epub')
+  const pdf = join(folder, 'edition.pdf')
+  const pdfBytes = Buffer.from('%PDF-1.7\nAttachment\n%%EOF')
+  await makeEpub(epub)
+  await makeEpub(revised, { title: 'Revised ebook' })
+  await writeFile(pdf, pdfBytes)
+  const catalog = await Catalog.open(library)
+  let book, empty, activePath, pdfPath
+  try {
+    const { imported: [initial] } = await catalog.importBooks([epub])
+    empty = catalog.createBook({ title: 'A placeholder', authors: [] })
+    await catalog.attachBookFile(initial.id, pdf)
+    book = await catalog.replaceBookFile(initial.id, 'epub', revised)
+    activePath = await catalog.original(book.id, 'epub')
+    pdfPath = await catalog.original(book.id, 'pdf')
+    throws(() => catalog.moveBookFormatsToTrash(empty.id, ['pdf']), /no active PDF/)
+    throws(() => catalog.moveBookFormatsToTrash(book.id, []))
+    const partial = catalog.moveBookFormatsToTrash(book.id, ['epub'])
+    deepEqual(partial.formats, ['pdf'])
+    deepEqual(partial.trashedFormats, ['epub'])
+    deepEqual(partial.formatSizes, { pdf: pdfBytes.length })
+    deepEqual(catalog.bookPage('', 0).books.find(row => row.id === book.id), summary(partial))
+    equal(await catalog.original(book.id), pdfPath)
+    await rejects(catalog.original(book.id, 'epub'), /does not have/)
+    await rejects(catalog.attachBookFile(book.id, epub), /Restore the EPUB file/)
+    await rejects(catalog.replaceBookFile(book.id, 'epub', epub), /Restore the EPUB file/)
+    throws(() => catalog.moveBookFormatsToTrash(book.id, ['pdf', 'epub']), /no active EPUB/)
+    throws(() => catalog.restoreBookFormats(book.id, ['epub', 'pdf']), /no PDF file in Trash/)
+    deepEqual(catalog.bookDetails(book.id), partial)
+    catalog.moveBooksToTrash([book.id])
+    throws(() => catalog.restoreBookFormats(book.id, ['epub']), /no longer in the library/)
+    throws(() => catalog.moveBookFormatsToTrash(book.id, ['pdf']), /no longer in the library/)
+    catalog.restoreBooks([book.id])
+    deepEqual(catalog.bookDetails(book.id), partial)
+    const trashBoth = catalog.moveBookFormatsToTrash(book.id, ['pdf'])
+    deepEqual(trashBoth.formats, [])
+    deepEqual(trashBoth.trashedFormats, ['epub', 'pdf'])
+    deepEqual(trashBoth.formatSizes, {})
+    equal(catalog.workspace().bookCount, 2)
+    await rejects(catalog.original(book.id), /does not have/)
+    deepEqual(await readFile(activePath), await readFile(revised))
+    deepEqual(await readFile(pdfPath), pdfBytes)
+  } finally {
+    catalog.close()
+  }
+
+  const reopened = await Catalog.open(library)
+  try {
+    deepEqual(reopened.bookDetails(book.id).trashedFormats, ['epub', 'pdf'])
+    equal(reopened.bookDetails(empty.id).trashedFormats, undefined)
+    deepEqual(await readFile(activePath), await readFile(revised))
+    deepEqual(await readFile(pdfPath), pdfBytes)
+    const restored = reopened.restoreBookFormats(book.id, ['pdf', 'epub'])
+    deepEqual({ ...restored, lastModified: book.lastModified }, book)
+    equal(await reopened.original(book.id), activePath)
+    equal(await reopened.original(book.id, 'pdf'), pdfPath)
+    equal(reopened.trashPage(0).total, 0)
+  } finally {
+    reopened.close()
+  }
+})
+
+test('deduplication ignores EPUBs in format trash, including a format moved while its bytes are checked', async t => {
+  const { library, folder } = await workspace(t)
+  const epub = join(folder, 'edition.epub')
+  await makeEpub(epub)
+  const catalog = await Catalog.open(library)
+  try {
+    const { imported: [first] } = await catalog.importBooks([epub])
+    const readOriginal = catalog.original.bind(catalog)
+    catalog.original = async (id, format) => {
+      const path = await readOriginal(id, format)
+      catalog.moveBookFormatsToTrash(id, ['epub'])
+      return path
+    }
+    const duringTrash = await catalog.importBooks([epub])
+    deepEqual(duringTrash.existing, [])
+    deepEqual(duringTrash.failures, [])
+    const [second] = duringTrash.imported
+    ok(first.id !== second.id)
+    catalog.original = readOriginal
+    catalog.moveBookFormatsToTrash(second.id, ['epub'])
+    const bothTrashed = await catalog.importBooks([epub])
+    deepEqual(bothTrashed.existing, [])
+    deepEqual(bothTrashed.failures, [])
+    equal(bothTrashed.imported.length, 1)
+    catalog.restoreBookFormats(first.id, ['epub'])
+    deepEqual(await readFile(await catalog.original(first.id)), await readFile(epub))
+  } finally {
+    catalog.close()
   }
 })
 

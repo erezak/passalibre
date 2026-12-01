@@ -40,6 +40,8 @@ test('the compiled preload exposes the IPC bridge without Node module globals', 
   await api.createBook(metadata)
   await api.attachBookFile('one')
   await api.replaceBookFile('one', 'epub')
+  await api.moveBookFormatsToTrash('one', ['epub', 'pdf'])
+  await api.restoreBookFormats('one', ['pdf'])
   await api.chooseBookCover('one')
   await api.removeBookCover('one')
   await api.openBook('one', 'pdf')
@@ -48,6 +50,7 @@ test('the compiled preload exposes the IPC bridge without Node module globals', 
     ['move-books-to-trash', ['one', 'two']], ['restore-books', ['two']], ['book-details', 'one'],
     ['edit-book', 'one', metadata], ['lookup-book-metadata', lookup], ['create-book', metadata],
     ['attach-book-file', 'one'], ['replace-book-file', 'one', 'epub'],
+    ['move-book-formats-to-trash', 'one', ['epub', 'pdf']], ['restore-book-formats', 'one', ['pdf']],
     ['choose-book-cover', 'one'], ['remove-book-cover', 'one'], ['open-book', 'one', 'pdf'], ['import-folder', true]])
 })
 

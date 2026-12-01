@@ -17,6 +17,14 @@ export function isBookFormat(value: unknown): value is BookFormat {
   return value === 'epub' || value === 'pdf'
 }
 
+export function parseBookFormatSelection(id: unknown, formats: unknown): { id: string; formats: BookFormat[] } {
+  if (typeof id !== 'string' || !bookIdPattern.test(id)) throw new Error('Invalid book ID.')
+  if (!Array.isArray(formats) || formats.length < 1 || formats.length > 2) throw new Error('Select an EPUB or PDF format.')
+  const selection = Array.from(formats)
+  if (!selection.every(isBookFormat)) throw new Error('Unsupported book format.')
+  return { id, formats: [...new Set(selection)] }
+}
+
 export function isBookSort(sort: unknown): sort is BookSort {
   return typeof sort === 'string' && (bookSorts as readonly string[]).includes(sort)
 }
@@ -180,6 +188,7 @@ export interface Book extends Pick<BookMetadata, 'title' | 'authors'> {
 }
 
 export interface BookDetails extends Book {
+  trashedFormats?: BookFormat[]
   additional: AdditionalBookMetadata
   lastModified: string
   recordId: number
@@ -251,6 +260,8 @@ export interface DesktopApi {
   createBook(metadata: BookMetadata): Promise<BookDetails>
   attachBookFile(id: string): Promise<BookDetails | null>
   replaceBookFile(id: string, format: BookFormat): Promise<BookDetails | null>
+  moveBookFormatsToTrash(id: string, formats: BookFormat[]): Promise<BookDetails>
+  restoreBookFormats(id: string, formats: BookFormat[]): Promise<BookDetails>
   chooseBookCover(id: string): Promise<BookDetails | null>
   removeBookCover(id: string): Promise<BookDetails>
   importBooks(): Promise<ImportResult>

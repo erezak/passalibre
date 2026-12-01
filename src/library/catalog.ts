@@ -3,7 +3,7 @@ import { constants, linkSync, renameSync } from 'node:fs'
 import { chmod, copyFile, lstat, mkdir, open, opendir, realpath, rm, type FileHandle } from 'node:fs/promises'
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { bookIdPattern, bookPageSize, isBookFormat, legacyLibraryMessage, parseBookEditRequest, parseBookMetadata, parseBookPageRequest, parseTrashIds, type Book, type BookDetails, type BookFormat, type BookMetadata, type BookPage, type BookSort, type ImportResult, type TrashMutation, type Workspace } from '../shared/contracts.js'
+import { bookIdPattern, bookPageSize, isBookFormat, legacyLibraryMessage, parseBookEditRequest, parseBookFormatSelection, parseBookMetadata, parseBookPageRequest, parseTrashIds, type Book, type BookDetails, type BookFormat, type BookMetadata, type BookPage, type BookSort, type ImportResult, type TrashMutation, type Workspace } from '../shared/contracts.js'
 import { bookStoragePath, isStoppedProcess, managedBookPath, reconcilePendingCopies, removeEmptyBookFolder, removeInterruptedBook, removeUnindexedFile, requireDirectory, stagedBookPath } from './book-storage.js'
 import { inspectEpub, readCoverImage, type Cover } from './epub.js'
 import { loadExtensions } from './extensions.js'
@@ -15,7 +15,7 @@ const maxBookBytes = 512 * 1024 * 1024
 const defaultTheme = 'passalibre.light'
 const bookProjection = `
   id, title, authors_json, imported_at, cover IS NOT NULL AS has_cover, cover_revision,
-  (SELECT json_group_array(format ORDER BY format) FROM book_formats WHERE book_id = books.id) AS formats_json
+  (SELECT json_group_array(format ORDER BY format) FROM book_formats WHERE book_id = books.id AND trashed_at IS NULL) AS formats_json
 `
 const canonicalTitle = "COALESCE(json_extract(metadata_json, '$.titleSort'), title) COLLATE NOCASE"
 const bookOrders: Record<BookSort, string> = {
@@ -115,7 +115,7 @@ export class Catalog {
       database.exec('BEGIN IMMEDIATE')
       const version = Number(database.prepare('PRAGMA user_version').get()?.user_version)
       if (version === 1 || version === 2) throw new Error(legacyLibraryMessage)
-      if (![0, 3, 4, 5, 6, 7].includes(version)) throw new Error('This library requires a newer version of Passalibre.')
+      if (![0, 3, 4, 5, 6, 7, 8].includes(version)) throw new Error('This library requires a newer version of Passalibre.')
       requireDirectory(booksFolder, true)
       if (version === 0) database.exec(`
         CREATE TABLE books (
@@ -172,6 +172,12 @@ export class Catalog {
         CREATE INDEX books_title ON books(${canonicalTitle}, id) WHERE trashed_at IS NULL;
         CREATE INDEX books_trash ON books(trashed_at DESC, id) WHERE trashed_at IS NOT NULL;
         PRAGMA user_version = 7;
+      `)
+      if (version < 8) database.exec(`
+        ALTER TABLE book_formats ADD COLUMN trashed_at TEXT;
+        DROP INDEX IF EXISTS book_formats_content;
+        CREATE INDEX book_formats_content ON book_formats(format, byte_length, sha256) WHERE trashed_at IS NULL;
+        PRAGMA user_version = 8;
       `)
       database.exec('CREATE INDEX IF NOT EXISTS books_imported_at ON books(imported_at, id) WHERE trashed_at IS NULL')
       const pendingFiles = database.prepare('SELECT * FROM pending_book_files').all() as unknown as PendingBookFile[]
@@ -284,17 +290,49 @@ export class Catalog {
       SELECT ${bookProjection}, metadata_json,
         COALESCE(last_modified, imported_at) AS modified,
         (SELECT record_id FROM book_record_ids WHERE book_id = books.id) AS record_id,
-        (SELECT json_group_object(format, byte_length) FROM book_formats WHERE book_id = books.id) AS sizes
+        (SELECT json_group_object(format, byte_length) FROM book_formats
+          WHERE book_id = books.id AND trashed_at IS NULL) AS sizes,
+        (SELECT json_group_array(format ORDER BY format) FROM book_formats
+          WHERE book_id = books.id AND trashed_at IS NOT NULL) AS trashed_formats
       FROM books WHERE id = ? AND trashed_at IS NULL
     `).get(id)
     if (!row) return null
+    const trashedFormats = JSON.parse(String(row.trashed_formats)) as BookFormat[]
     return {
       ...bookFromRow(row as unknown as BookRow),
       additional: JSON.parse(String(row.metadata_json)),
       lastModified: String(row.modified),
       recordId: Number(row.record_id),
       formatSizes: JSON.parse(String(row.sizes)),
+      ...(trashedFormats.length ? { trashedFormats } : {}),
     }
+  }
+
+  moveBookFormatsToTrash(id: string, formats: BookFormat[]): BookDetails {
+    return this.setBookFormatsTrashState(id, formats, true)
+  }
+
+  restoreBookFormats(id: string, formats: BookFormat[]): BookDetails {
+    return this.setBookFormatsTrashState(id, formats, false)
+  }
+
+  private setBookFormatsTrashState(id: string, formats: BookFormat[], trash: boolean): BookDetails {
+    const { id: bookId, formats: selected } = parseBookFormatSelection(id, formats)
+    return this.transaction(() => {
+      if (!this.bookDetails(bookId)) throw new Error('This book is no longer in the library.')
+      const update = this.database.prepare(trash
+        ? 'UPDATE book_formats SET trashed_at = ? WHERE book_id = ? AND format = ? AND trashed_at IS NULL'
+        : 'UPDATE book_formats SET trashed_at = ? WHERE book_id = ? AND format = ? AND trashed_at IS NOT NULL')
+      const now = new Date().toISOString()
+      for (const format of selected) {
+        if (!update.run(trash ? now : null, bookId, format).changes) {
+          const label = format.toUpperCase()
+          throw new Error(trash ? `This book has no active ${label} file.` : `This book has no ${label} file in Trash.`)
+        }
+      }
+      this.database.prepare('UPDATE books SET last_modified = ? WHERE id = ?').run(now, bookId)
+      return this.bookDetails(bookId)!
+    })
   }
 
   createBook(metadata: BookMetadata): BookDetails {
@@ -378,7 +416,8 @@ export class Catalog {
     const row = this.database.prepare('SELECT storage_path FROM books WHERE id = ? AND trashed_at IS NULL').get(id)
     if (!row) throw new Error('This book is no longer in the library.')
     const { format: selected, file_revision: revision } = this.database.prepare(`
-      SELECT format, file_revision FROM book_formats WHERE book_id = ? AND (? IS NULL OR format = ?) ORDER BY format LIMIT 1
+      SELECT format, file_revision FROM book_formats
+      WHERE book_id = ? AND trashed_at IS NULL AND (? IS NULL OR format = ?) ORDER BY format LIMIT 1
     `).get(id, format ?? null, format ?? null) ?? {}
     if (!isBookFormat(selected)) throw new Error('This book does not have the requested file.')
     const { file } = managedBookPath(this.booksFolder, id, String(row.storage_path), 'existing', selected, revision as string | null)
@@ -460,10 +499,11 @@ export class Catalog {
 
   private bookFileTarget(id: string, format: BookFormat, replacement: boolean) {
     const row = this.database.prepare(`
-      SELECT storage_path, format, file_revision FROM books
-      LEFT JOIN book_formats ON book_id = books.id AND format = ? WHERE id = ? AND trashed_at IS NULL
+      SELECT storage_path, format, file_revision, book_formats.trashed_at AS format_trashed_at FROM books
+      LEFT JOIN book_formats ON book_id = books.id AND format = ? WHERE id = ? AND books.trashed_at IS NULL
     `).get(format, id)
     if (!row) throw new Error('This book is no longer in the library.')
+    if (row.format_trashed_at) throw new Error(`Restore the ${format.toUpperCase()} file from Trash first.`)
     if (replacement && !row.format) throw new Error(`This book does not have a ${format.toUpperCase()} file to replace.`)
     if (!replacement && row.format) throw new Error(`This book already has a ${format.toUpperCase()} file.`)
     return { storagePath: String(row.storage_path), fileRevision: row.file_revision as string | null }
@@ -613,7 +653,7 @@ export class Catalog {
     const rows = this.database.prepare(`
       SELECT ${bookProjection}, active.file_revision
       FROM books JOIN book_formats AS active ON active.book_id = books.id
-      WHERE books.trashed_at IS NULL AND active.format = 'epub' AND active.byte_length = ? AND active.sha256 = ?
+      WHERE books.trashed_at IS NULL AND active.trashed_at IS NULL AND active.format = 'epub' AND active.byte_length = ? AND active.sha256 = ?
       ORDER BY imported_at, id
     `).iterate(byteLength, sha256)
     for (const row of rows) {
@@ -678,7 +718,7 @@ export class Catalog {
         const stored = await this.fingerprintManaged(existing.book.id, byteLength)
         const active = this.database.prepare(`
           SELECT 1 FROM book_formats JOIN books ON book_id = books.id
-          WHERE book_id = ? AND books.trashed_at IS NULL AND format = 'epub'
+          WHERE book_id = ? AND books.trashed_at IS NULL AND book_formats.trashed_at IS NULL AND format = 'epub'
           AND file_revision IS ? AND byte_length = ? AND sha256 = ?
         `).get(existing.book.id, existing.revision, byteLength, sha256)
         if (!active) continue
