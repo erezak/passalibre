@@ -110,10 +110,13 @@ export function MetadataEditor({ book, close, save }: {
         maxLength={listLimit} dir="auto" /></label>
       <label>Languages (one code per line)<textarea name="languages" rows={2} defaultValue={additional.languages?.join('\n')}
         maxLength={listLimit} placeholder={'en\npt-BR'} /></label>
-      <label>ISBN (ISBN-10 or ISBN-13, one per line)<textarea name="isbn" rows={2} value={isbns}
-        onChange={event => setIsbns(event.target.value)} maxLength={listLimit} placeholder="9780140328721"
-        aria-invalid={Boolean(invalidIsbn)} aria-describedby={invalidIsbn ? 'isbn-validation' : undefined} /></label>
-      {invalidIsbn && <p id="isbn-validation" className="metadata-error">Check the ISBN {invalidIsbn}.</p>}
+      <div className="isbn-field">
+        <label htmlFor="book-isbn">ISBN (ISBN-10 or ISBN-13, one per line)</label>
+        <textarea id="book-isbn" name="isbn" rows={2} value={isbns}
+          onChange={event => setIsbns(event.target.value)} maxLength={listLimit} placeholder="9780140328721"
+          aria-invalid={Boolean(invalidIsbn)} aria-describedby={invalidIsbn ? 'isbn-validation' : undefined} />
+        {invalidIsbn && <p id="isbn-validation" className="metadata-error">Check the ISBN {invalidIsbn}.</p>}
+      </div>
       <label>Other identifiers (one type:value per line)<textarea name="identifiers" rows={3} defaultValue={identifierText(otherIds)}
         maxLength={2 * listLimit} placeholder="doi:10.1000/example" /></label>
       <label>Comments format<select value={commentsFormat}

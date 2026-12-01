@@ -137,6 +137,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, .divider:focus-
   background: var(--surface); color: var(--ink); font: inherit;
 }
 .metadata-editor textarea { resize: vertical; }
+.isbn-field { display: grid; gap: 6px; }
 .metadata-editor .metadata-error { color: var(--error); }
 .metadata-download > p { margin: 10px 0; }
 .metadata-download .metadata-error { color: var(--error); }
