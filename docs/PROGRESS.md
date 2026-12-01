@@ -73,3 +73,7 @@ The packaged Linux benchmark covers four catalog sizes. Desktop CI also runs nat
 The workspace now offers Covers and List in each tab. The list shows titles and authors, and reuses the paged catalog, selection, inspector, and external-reader actions. Layout persists across relaunch and is copied when duplicating a tab. Older tabs open in Covers. Changing layout starts at the top because the grid and list use different row heights.
 
 Renderer and desktop tests cover switching layout without losing the search or selection, restoring a list tab after relaunch, and reaching the final row of a 1,000-book catalog by keyboard while keeping mounted rows bounded.
+
+## Slice 8 · Folder import
+
+**Import folder…** adds EPUBs from one directory or includes its subfolders (IMP-03 and IMP-04). The worker discovers files incrementally and reuses the file import pipeline. Symbolic links and the managed books directory are skipped. The status bar distinguishes cancellation, an empty selection, and completed imports with individual failures. Successful imports preserve source files byte for byte.

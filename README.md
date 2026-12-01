@@ -13,6 +13,8 @@ corepack pnpm dev
 
 Choose **Import EPUBs** to select one or more DRM-free EPUB files. Try the bundled [sample EPUB](examples/books/the-evergreen-door.epub). Search by title or author, select a book for details, and choose **Open in reader** to open the managed copy. Set a default EPUB reader in your OS first. Passalibre keeps its own byte-for-byte copy. The source you selected stays in place.
 
+Choose **Import folder…**, then **This folder only** or **Include subfolders**, and pick a directory. Passalibre skips other file types, symbolic links, and its managed books directory. If any EPUB fails, the status bar reports the result and **View import failures** shows the path relative to the folder you picked.
+
 **Appearance** switches between Parchment (Light) and Evergreen (Dark). **Sidebar** and **Details** in the workspace toolbar toggle the two panes. Drag their dividers or use the arrow keys when a divider is focused.
 
 ## Use workspace tabs

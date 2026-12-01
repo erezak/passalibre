@@ -60,6 +60,7 @@ export interface DesktopApi {
   bookPage(query: string, offset: number): Promise<BookPage>
   bookDetails(id: string): Promise<Book | null>
   importBooks(): Promise<ImportResult>
+  importFolder(recursive: boolean): Promise<ImportResult | null>
   openBook(id: string): Promise<void>
   setTheme(id: string): Promise<void>
   openExtensionsFolder(): Promise<void>

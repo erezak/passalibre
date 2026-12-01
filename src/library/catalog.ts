@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { constants } from 'node:fs'
-import { chmod, copyFile, lstat, mkdir, open, readdir, rename, rm } from 'node:fs/promises'
-import { basename, extname, join } from 'node:path'
+import { chmod, copyFile, lstat, mkdir, open, opendir, readdir, realpath, rename, rm } from 'node:fs/promises'
+import { basename, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { bookIdPattern, bookPageSize, parseBookPageRequest, type Book, type BookPage, type ImportResult, type Workspace } from '../shared/contracts.js'
 import type { Cover } from './epub.js'
@@ -170,16 +170,51 @@ export class Catalog {
   async importBooks(files: string[]): Promise<ImportResult> {
     const result: ImportResult = { imported: [], failures: [] }
     for (const file of files) {
-      try {
-        result.imported.push(await this.importBook(file))
-      } catch (error) {
-        result.failures.push({
-          name: basename(file),
-          reason: (error as NodeJS.ErrnoException).code ? 'The EPUB could not be copied or read.' : (error as Error).message,
-        })
-      }
+      await this.addImport(result, file, basename(file))
     }
     return result
+  }
+
+  async importFolder(folder: string, recursive: boolean): Promise<ImportResult> {
+    const result: ImportResult = { imported: [], failures: [] }
+    const root = resolve(folder)
+    const booksFolder = await realpath(this.booksFolder)
+
+    const visit = async (directory: string, label: string): Promise<void> => {
+      try {
+        const source = await lstat(directory)
+        if (source.isSymbolicLink()) return
+        if (!source.isDirectory()) throw new Error('Expected a directory.')
+        const canonical = await realpath(directory)
+        const fromBooks = relative(booksFolder, canonical)
+        if (!fromBooks || (fromBooks !== '..' && !fromBooks.startsWith(`..${sep}`) && !isAbsolute(fromBooks))) return
+
+        for await (const entry of await opendir(canonical)) {
+          const file = join(canonical, entry.name)
+          const name = label === '.' ? entry.name : `${label}/${entry.name}`
+          if (recursive && entry.isDirectory()) await visit(file, name)
+          else if (entry.isFile() && this.extensions.formats.has(extname(entry.name).slice(1).toLowerCase())) {
+            await this.addImport(result, file, name)
+          }
+        }
+      } catch {
+        result.failures.push({ name: label, reason: 'The folder could not be read.' })
+      }
+    }
+
+    await visit(root, '.')
+    return result
+  }
+
+  private async addImport(result: ImportResult, file: string, name: string) {
+    try {
+      result.imported.push(await this.importBook(file))
+    } catch (error) {
+      result.failures.push({
+        name,
+        reason: (error as NodeJS.ErrnoException).code ? 'The EPUB could not be copied or read.' : (error as Error).message,
+      })
+    }
   }
 
   private async importBook(file: string): Promise<Book> {

@@ -1,6 +1,6 @@
 const { test } = require('node:test')
 const { deepEqual, equal, match, rejects, ok, throws } = require('node:assert/strict')
-const { copyFile, cp, mkdtemp, mkdir, readdir, readFile, rename, rm, writeFile } = require('node:fs/promises')
+const { copyFile, cp, mkdtemp, mkdir, readdir, readFile, rename, rm, symlink, writeFile } = require('node:fs/promises')
 const { join } = require('node:path')
 const { tmpdir } = require('node:os')
 const { DatabaseSync } = require('node:sqlite')
@@ -126,6 +126,64 @@ test('rejects malformed, traversing and DRM-protected EPUBs while importing safe
     match(result.failures[3].reason, /DRM-protected/)
     deepEqual(result.imported.map(book => book.hasCover), [true, false, false, true])
     equal((await readdir(join(library, 'books'))).length, 4)
+  } finally {
+    catalog.close()
+  }
+})
+
+test('imports a folder at the selected depth and reports invalid EPUBs relative to it', async t => {
+  const { folder, library } = await workspace(t)
+  const nested = join(folder, 'nested')
+  const topFile = join(folder, 'top.EPUB')
+  const nestedFile = join(nested, 'nested.epub')
+  await mkdir(nested)
+  await Promise.all([
+    makeEpub(topFile, { title: 'Top Shelf' }),
+    makeEpub(nestedFile, { title: 'Nested Shelf' }),
+    writeFile(join(nested, 'invalid.epub'), 'not a zip file'),
+    writeFile(join(folder, 'notes.txt'), 'leave this alone'),
+  ])
+  const catalog = await Catalog.open(library)
+  try {
+    const top = await catalog.importFolder(folder, false)
+    deepEqual(top.imported.map(book => book.title), ['Top Shelf'])
+    deepEqual(top.failures, [])
+
+    const all = await catalog.importFolder(folder, true)
+    deepEqual(all.imported.map(book => book.title).sort(), ['Nested Shelf', 'Top Shelf'])
+    deepEqual(all.failures.map(item => item.name), ['nested/invalid.epub'])
+    deepEqual(await catalog.importFolder(join(library, 'books'), true), { imported: [], failures: [] })
+    equal(catalog.workspace().bookCount, 3)
+    for (const book of all.imported) {
+      const source = book.title === 'Nested Shelf' ? nestedFile : topFile
+      deepEqual(await readFile(await catalog.original(book.id)), await readFile(source))
+    }
+    equal((await catalog.importFolder(join(folder, 'missing'), true)).failures[0].name, '.')
+  } finally {
+    catalog.close()
+  }
+})
+
+test('skips symbolic links during folder import', async t => {
+  const { folder, library } = await workspace(t)
+  const source = join(folder, 'source')
+  const elsewhere = join(folder, 'elsewhere')
+  await Promise.all([mkdir(source), mkdir(elsewhere)])
+  const book = join(elsewhere, 'outside.epub')
+  await makeEpub(book)
+  await symlink(elsewhere, join(source, 'linked-folder'), 'junction')
+  if (process.platform !== 'win32') await symlink(book, join(source, 'linked.epub'), 'file')
+
+  const catalog = await Catalog.open(library)
+  try {
+    const empty = { imported: [], failures: [] }
+    deepEqual(await catalog.importFolder(source, true), empty)
+    deepEqual(await catalog.importFolder(join(source, 'linked-folder'), true), empty)
+    await catalog.importBooks([book])
+    const libraryAlias = join(folder, 'linked-library')
+    await symlink(library, libraryAlias, 'junction')
+    deepEqual(await catalog.importFolder(join(libraryAlias, 'books'), true), empty)
+    equal(catalog.workspace().bookCount, 1)
   } finally {
     catalog.close()
   }

@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { app, BrowserWindow, dialog, ipcMain, protocol, shell } from 'electron'
 import { CoverCache } from './cover-cache.js'
 import { LibraryClient } from './library-client.js'
-import { bookIdPattern, parseBookPageRequest } from '../shared/contracts.js'
+import { bookIdPattern, parseBookPageRequest, type ImportResult } from '../shared/contracts.js'
 import { rendererScheme, rendererUrl, serveRenderer } from './renderer-protocol.js'
 import { serveTheme, themeScheme } from './theme-protocol.js'
 
@@ -83,22 +83,35 @@ function registerHandlers(client: LibraryClient) {
     if (typeof id !== 'string' || id.length > 80) throw new Error('Invalid theme ID.')
     return client.call('setTheme', id)
   })
-  handle('import-books', async () => {
+  async function runImport(pickAndImport: (owner: BrowserWindow) => Promise<ImportResult | null>) {
     if (importing || !window) throw new Error('An import is already running.')
     importing = true
     try {
-      const { canceled, filePaths } = await dialog.showOpenDialog(window, {
-        title: 'Import EPUB books',
-        properties: ['openFile', 'multiSelections'],
-        filters: [{ name: 'EPUB books', extensions: ['epub'] }],
-      })
-      if (canceled) return { imported: [], failures: [] }
-      const result = await client.call('importBooks', filePaths)
-      log(`Import completed. Imported ${result.imported.length}, rejected ${result.failures.length}.`)
+      const result = await pickAndImport(window)
+      if (result) log(`Import completed. Imported ${result.imported.length}, rejected ${result.failures.length}.`)
       return result
     } finally {
       importing = false
     }
+  }
+  handle('import-books', async () => (await runImport(async owner => {
+    const { canceled, filePaths } = await dialog.showOpenDialog(owner, {
+      title: 'Import EPUB books',
+      properties: ['openFile', 'multiSelections'],
+      filters: [{ name: 'EPUB books', extensions: ['epub'] }],
+    })
+    return canceled ? null : client.call('importBooks', filePaths)
+  })) ?? { imported: [], failures: [] })
+  handle('import-folder', recursive => {
+    if (typeof recursive !== 'boolean') throw new Error('Invalid folder import option.')
+    return runImport(async owner => {
+      const { canceled, filePaths } = await dialog.showOpenDialog(owner, {
+        title: recursive ? 'Import EPUBs from a folder and its subfolders' : 'Import EPUBs from a folder',
+        properties: ['openDirectory'],
+      })
+      const [folder] = filePaths
+      return canceled || !folder ? null : client.call('importFolder', folder, recursive)
+    })
   })
   handle('open-book', async id => {
     if (typeof id !== 'string' || !bookIdPattern.test(id)) throw new Error('Invalid book ID.')

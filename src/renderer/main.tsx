@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react'
 import { createRoot } from 'react-dom/client'
-import { themeColorNames, type Book, type BookPage, type DesktopApi, type ExtensionCommand, type Theme, type Workspace } from '../shared/contracts'
+import { themeColorNames, type Book, type BookPage, type DesktopApi, type ExtensionCommand, type ImportResult, type Theme, type Workspace } from '../shared/contracts'
 import icon from '../../resources/branding/icon.png'
 import './style.css'
 import { VirtualBookGrid } from './virtual-book-grid'
@@ -49,6 +49,35 @@ function Divider({ label, size, min, max, change, direction }: {
     onKeyDown={keyboard} />
 }
 
+function FolderImport({ disabled, pick }: { disabled: boolean; pick: (recursive: boolean) => void }) {
+  const [open, setOpen] = useState(false)
+  const trigger = useRef<HTMLButtonElement>(null)
+  function close() {
+    trigger.current?.focus()
+    setOpen(false)
+  }
+  return <div className="folder-import" onBlur={event => {
+    if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false)
+  }} onKeyDown={event => {
+    if (open && event.key === 'Escape') close()
+  }}>
+    <button className="outline" ref={trigger} aria-disabled={disabled} aria-expanded={open}
+      onClick={() => { if (!disabled) setOpen(value => !value) }}>Import folder…</button>
+    {open && <div className="folder-import-options" role="group" aria-label="Folder import options">
+      <button className="text-button" onClick={() => { close(); pick(false) }}>This folder only</button>
+      <button className="text-button" onClick={() => { close(); pick(true) }}>Include subfolders</button>
+    </div>}
+  </div>
+}
+
+function ImportFailures({ failures }: { failures: ImportResult['failures'] }) {
+  const [open, setOpen] = useState(false)
+  return <details className="import-failures" onToggle={event => setOpen(event.currentTarget.open)}>
+    <summary>View import failures</summary>
+    {open && <ul>{failures.map(({ name, reason }, index) => <li key={index}>{name} · {reason}</li>)}</ul>}
+  </details>
+}
+
 function App({ api }: { api: DesktopApi }) {
   const [workspace, setWorkspace] = useState<Workspace>()
   const [results, setResults] = useState<{ revision: number; pages: Map<string, BookPage> }>()
@@ -65,7 +94,7 @@ function App({ api }: { api: DesktopApi }) {
   const [total, setTotal] = useState(0)
   const [theme, setTheme] = useState(defaultTheme)
   const [busy, setBusy] = useState(false)
-  const [notice, setNotice] = useState<{ tone: 'normal' | 'error'; text: string }>()
+  const [notice, setNotice] = useState<{ tone: 'normal' | 'error'; text: string; failures?: ImportResult['failures'] }>()
   const [refresh, setRefresh] = useState(0)
   const page = results?.revision === refresh ? results.pages.get(query) : undefined
   const searchFailed = failedSearch?.query === query && failedSearch.revision === refresh
@@ -187,24 +216,26 @@ function App({ api }: { api: DesktopApi }) {
     setInspector(true)
   }
 
-  async function importBooks() {
+  async function importBooks(recursive?: boolean) {
     setBusy(true)
-    setNotice(undefined)
     try {
-      const result = await api.importBooks()
-      if (!result.imported.length && !result.failures.length) return
-      updateTab({ query: '', ...(result.imported[0] ? { selected: result.imported[0].id } : {}) })
-      setTotal(count => count + result.imported.length)
-      setRefresh(value => value + 1)
-      if (result.imported[0]) {
-        setSelection(result.imported[0])
+      const result = await (recursive === undefined ? api.importBooks() : api.importFolder(recursive))
+      if (!result) return
+      const { imported, failures } = result
+      const count = imported.length
+      if (!count && !failures.length) {
+        if (recursive !== undefined) setNotice({ tone: 'normal', text: 'No EPUBs found in the selected folder.' })
+        return
+      }
+      if (imported[0]) {
+        updateTab({ query: '', selected: imported[0].id })
+        setTotal(total => total + count)
+        setRefresh(value => value + 1)
         setInspector(true)
       }
-      const count = result.imported.length
       const summary = `Imported ${count} ${count === 1 ? 'book' : 'books'}.`
-      const failures = result.failures.slice(0, 3).map(failure => `${failure.name} · ${failure.reason}`)
-      if (result.failures.length > failures.length) failures.push(`${result.failures.length - failures.length} more rejected.`)
-      setNotice({ tone: failures.length ? 'error' : 'normal', text: [summary, ...failures].join(' ') })
+      const rejected = failures.length ? ` ${failures.length} could not be imported.` : ''
+      setNotice({ tone: failures.length ? 'error' : 'normal', text: summary + rejected, failures })
     } catch {
       setNotice({ tone: 'error', text: 'Could not start the import. Try again.' })
     } finally {
@@ -237,6 +268,7 @@ function App({ api }: { api: DesktopApi }) {
   }
 
   const words = total === 1 ? 'book' : 'books'
+  const importFailures = notice?.failures ?? []
   const themeStyle = Object.fromEntries(themeColorNames.flatMap(name => {
     const value = theme.colors?.[name]
     return value ? [[`--${name}`, value]] : []
@@ -254,9 +286,12 @@ function App({ api }: { api: DesktopApi }) {
           <input ref={search} type="search" aria-label="Search library" placeholder="Search titles or authors"
             value={query} maxLength={256} onChange={event => setQuery(event.target.value)} disabled={!workspace} />
         </div>
-        <button className="primary" disabled={busy || !workspace} onClick={importBooks}>
-          {busy ? 'Importing…' : '+ Import EPUBs'}
-        </button>
+        <div className="import-actions">
+          <button className="primary" disabled={busy || !workspace} onClick={() => void importBooks()}>
+            {busy ? 'Importing…' : '+ Import EPUBs'}
+          </button>
+          <FolderImport disabled={busy || !workspace} pick={recursive => void importBooks(recursive)} />
+        </div>
       </header>
       <div className="workarea">
         {sidebar && (
@@ -329,7 +364,7 @@ function App({ api }: { api: DesktopApi }) {
                   : !page ? <><p>Search unavailable</p>
                     <button className="outline" onClick={() => setRefresh(value => value + 1)}>Retry search</button></> : <>
                   <img src={icon} alt="" /><h2>{query ? 'No matching books' : 'Your library is empty'}</h2>
-                  <button className="outline" disabled={busy} onClick={query ? () => setQuery('') : importBooks}>
+                  <button className="outline" disabled={busy} onClick={query ? () => setQuery('') : () => void importBooks()}>
                     {query ? 'Clear search' : 'Import your first EPUB'}
                   </button>
                 </> : <p>{notice ? 'Library unavailable' : 'Opening library…'}</p>}
@@ -353,8 +388,9 @@ function App({ api }: { api: DesktopApi }) {
           </div>
         )}
       </div>
-      <footer className="status" aria-live="polite" data-tone={notice?.tone}>
-        {notice?.text ?? (busy ? 'Importing EPUBs…' : workspace ? 'Local library' : 'Opening library…')}
+      <footer className="status" data-tone={!busy ? notice?.tone : undefined}>
+        <span aria-live="polite">{busy ? 'Importing EPUBs…' : notice?.text ?? (workspace ? 'Local library' : 'Opening library…')}</span>
+        {!busy && importFailures.length > 0 && <ImportFailures failures={importFailures} />}
       </footer>
     </div>
   )

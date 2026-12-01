@@ -102,6 +102,52 @@ test('desktop imports, displays, searches, switches theme and retrieves the same
   }
 })
 
+test('native folder import distinguishes cancel, folder-only, and recursive import', { timeout: 90_000 }, async t => {
+  const folder = await mkdtemp(join(tmpdir(), 'passalibre-folder-'))
+  t.after(() => rm(folder, { recursive: true, force: true }))
+  const source = join(folder, 'source')
+  const nested = join(source, 'nested')
+  const top = join(folder, 'top')
+  await Promise.all([mkdir(nested, { recursive: true }), mkdir(top)])
+  await Promise.all([
+    makeEpub(join(top, 'top.epub'), { title: 'Top Shelf' }),
+    makeEpub(join(nested, 'nested.epub'), { title: 'Nested Shelf' }),
+    writeFile(join(nested, 'broken.epub'), 'invalid EPUB'),
+  ])
+  const app = await launchDesktop(join(folder, 'profile'))
+  try {
+    await app.evaluate(({ dialog }, { source, top }) => {
+      const selections = [null, source, top, source]
+      dialog.showOpenDialog = async (_, options) => {
+        if (!options.properties.includes('openDirectory')) throw new Error('Expected a native directory picker.')
+        const selected = selections.shift()
+        return { canceled: selected === null, filePaths: selected ? [selected] : [] }
+      }
+    }, { source, top })
+    const page = await app.firstWindow()
+    const folderButton = page.getByRole('button', { name: 'Import folder…' })
+    const importFrom = async label => {
+      await folderButton.click()
+      await page.getByRole('button', { name: label }).click()
+      await page.waitForFunction(() => document.querySelector('.folder-import button').getAttribute('aria-disabled') === 'false')
+    }
+    const bottom = page.locator('.status')
+    await importFrom('This folder only')
+    equal(await bottom.innerText(), 'Local library')
+    await importFrom('This folder only')
+    await bottom.getByText('No EPUBs found in the selected folder.').waitFor()
+    await importFrom('This folder only')
+    await page.getByRole('button', { name: /Top Shelf Ada Grove/ }).waitFor()
+    await importFrom('Include subfolders')
+    await page.getByRole('button', { name: /Nested Shelf Ada Grove/ }).waitFor()
+    await bottom.getByText('Imported 1 book. 1 could not be imported.').waitFor()
+    await bottom.getByText('View import failures').click()
+    await bottom.getByText(/nested\/broken\.epub/).waitFor()
+  } finally {
+    await app.close()
+  }
+})
+
 test('native cover grid reaches a distant page and leaves the inspector selection intact', { timeout: 90_000 }, async t => {
   const profile = await mkdtemp(join(tmpdir(), 'passalibre-grid-'))
   t.after(() => rm(profile, { recursive: true, force: true }))
