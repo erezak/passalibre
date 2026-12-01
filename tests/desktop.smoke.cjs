@@ -1,6 +1,6 @@
 const { test } = require('node:test')
 const { deepEqual, equal, match, ok } = require('node:assert/strict')
-const { copyFile, cp, mkdir, mkdtemp, readFile, rm, writeFile } = require('node:fs/promises')
+const { copyFile, cp, mkdir, mkdtemp, readFile, realpath, rm, writeFile } = require('node:fs/promises')
 const { join, relative, resolve, sep } = require('node:path')
 const { tmpdir } = require('node:os')
 const { DatabaseSync } = require('node:sqlite')
@@ -97,7 +97,8 @@ test('desktop imports, displays, searches, switches theme and retrieves the same
     await reopened.getByRole('button', { name: 'Open in reader' }).click()
     const managed = await app.evaluate(() => globalThis.passalibreOpened)
     deepEqual(await readFile(managed), await readFile(first))
-    match(relative(join(profile, 'library', 'books'), managed).split(sep).join('/'),
+    const booksFolder = await realpath(join(profile, 'library', 'books'))
+    match(relative(booksFolder, managed).split(sep).join('/'),
       /^Ada Grove\/The Evergreen Door \[[0-9a-f-]{36}\]\/book\.epub$/)
   } finally {
     await app.close()
