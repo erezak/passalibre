@@ -267,6 +267,7 @@ export interface DesktopApi {
   importBooks(): Promise<ImportResult>
   importFolder(recursive: boolean): Promise<ImportResult | null>
   openBook(id: string, format?: BookFormat): Promise<void>
+  saveBookCopy(id: string, format: BookFormat): Promise<boolean>
   setTheme(id: string): Promise<void>
   openExtensionsFolder(): Promise<void>
 }

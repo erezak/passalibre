@@ -1,9 +1,11 @@
 import { appendFile } from 'node:fs/promises'
-import { basename, join } from 'node:path'
+import { basename, extname, join } from 'node:path'
 import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, shell } from 'electron'
 import { CoverCache } from './cover-cache.js'
 import { LibraryClient } from './library-client.js'
 import { createOpenLibraryLookup } from './open-library.js'
+import { saveBookCopy } from './save-book-copy.js'
+import { bookCopyFilename } from '../library/book-storage.js'
 import { bookIdPattern, isBookFormat, parseBookEditRequest, parseBookFormatSelection, parseBookMetadata, parseBookPageRequest, parseTrashIds, type ImportResult } from '../shared/contracts.js'
 import { parseMetadataLookupRequest } from '../shared/metadata-lookup.js'
 import { rendererScheme, rendererUrl, serveRenderer } from './renderer-protocol.js'
@@ -194,6 +196,30 @@ function registerHandlers(client: LibraryClient) {
     const file = await client.call('original', id, format)
     const error = await shell.openPath(file)
     if (error) throw new Error('Could not open the book file. Check that a default reader is installed.')
+  })
+  handle('save-book-copy', (id, format) => {
+    if (typeof id !== 'string' || !bookIdPattern.test(id)) throw new Error('Invalid book ID.')
+    if (!isBookFormat(format)) throw new Error('Unsupported book format.')
+    return withFilePicker(async owner => {
+      const book = await client.call('bookDetails', id)
+      if (!book?.formats.includes(format)) throw new Error('This book does not have the requested file.')
+      const label = format.toUpperCase()
+      const { canceled, filePath } = await dialog.showSaveDialog(owner, {
+        title: `Save ${label} copy`,
+        defaultPath: bookCopyFilename(book.title, format),
+        filters: [{ name: `${label} files`, extensions: [format] }],
+      })
+      if (canceled || !filePath) return false
+      if (extname(filePath).toLowerCase() !== `.${format}`) throw new Error(`Use the .${format} extension for this copy.`)
+      const source = await client.call('original', id, format)
+      try {
+        await saveBookCopy(source, filePath, libraryFolder)
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code) throw new Error('Could not save the copy. Check the destination and try again.')
+        throw error
+      }
+      return true
+    })
   })
   handle('open-extensions', async () => {
     const error = await shell.openPath(join(libraryFolder, 'extensions'))

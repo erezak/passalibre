@@ -255,6 +255,26 @@ test('desktop imports, edits, reopens and replaces an EPUB', { timeout: 90_000 }
     await details.getByText('No files attached').waitFor()
     await details.getByRole('button', { name: 'Restore PDF', exact: true }).click()
     await reopened.getByText('PDF restored.', { exact: true }).waitFor()
+
+    const existingCopy = join(folder, 'existing.pdf')
+    const exportedCopy = join(folder, 'exported.pdf')
+    await writeFile(existingCopy, 'Keep this file')
+    await app.evaluate(({ dialog }, paths) => {
+      dialog.showSaveDialog = async (_, options) => {
+        globalThis.passalibreSaveOptions = options
+        const filePath = paths.shift()
+        return { canceled: !filePath, filePath }
+      }
+    }, [null, existingCopy, exportedCopy])
+    const savePdf = details.getByRole('button', { name: 'Save PDF copy…', exact: true })
+    await savePdf.click()
+    await savePdf.click()
+    await reopened.getByText('A file already exists at that location. Choose a new file name.', { exact: true }).waitFor()
+    equal(await readFile(existingCopy, 'utf8'), 'Keep this file')
+    await savePdf.click()
+    await reopened.getByText('PDF copy saved.', { exact: true }).waitFor()
+    equal((await app.evaluate(() => globalThis.passalibreSaveOptions)).defaultPath, 'Book record only.pdf')
+    deepEqual(await readFile(exportedCopy), await readFile(managedPdf))
   } finally {
     await app.close()
   }

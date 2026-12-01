@@ -45,13 +45,15 @@ test('the compiled preload exposes the IPC bridge without Node module globals', 
   await api.chooseBookCover('one')
   await api.removeBookCover('one')
   await api.openBook('one', 'pdf')
+  await api.saveBookCopy('one', 'pdf')
   await api.importFolder(true)
   deepEqual(calls, [['workspace'], ['book-page', 'Ada Grove', 200, 'title-desc'], ['trash-page', 100],
     ['move-books-to-trash', ['one', 'two']], ['restore-books', ['two']], ['book-details', 'one'],
     ['edit-book', 'one', metadata], ['lookup-book-metadata', lookup], ['create-book', metadata],
     ['attach-book-file', 'one'], ['replace-book-file', 'one', 'epub'],
     ['move-book-formats-to-trash', 'one', ['epub', 'pdf']], ['restore-book-formats', 'one', ['pdf']],
-    ['choose-book-cover', 'one'], ['remove-book-cover', 'one'], ['open-book', 'one', 'pdf'], ['import-folder', true]])
+    ['choose-book-cover', 'one'], ['remove-book-cover', 'one'], ['open-book', 'one', 'pdf'],
+    ['save-book-copy', 'one', 'pdf'], ['import-folder', true]])
 })
 
 test('the workspace origin serves the built page and its assets with strict MIME types', async () => {

@@ -82,11 +82,12 @@ function ImportFailures({ failures }: { failures: ImportResult['failures'] }) {
   </details>
 }
 
-function InspectorBook({ book, open, save, lookup, attach, replace, changeFormats, changeCover }: {
+function InspectorBook({ book, open, save, lookup, attach, replace, changeFormats, saveCopy, changeCover }: {
   book: BookDetails; open: (format: BookFormat) => void; save: (metadata: BookMetadata) => Promise<void>; attach: () => Promise<void>
   lookup: DesktopApi['lookupBookMetadata']
   replace: (format: BookFormat) => Promise<void>
   changeFormats: (formats: BookFormat[], restore: boolean) => Promise<void>
+  saveCopy: (format: BookFormat) => Promise<void>
   changeCover: (remove: boolean) => Promise<void>
 }) {
   const [editing, setEditing] = useState(false)
@@ -94,8 +95,9 @@ function InspectorBook({ book, open, save, lookup, attach, replace, changeFormat
   const [attaching, setAttaching] = useState(false)
   const [replacing, setReplacing] = useState<BookFormat>()
   const [changingFormats, setChangingFormats] = useState(false)
+  const [savingCopy, setSavingCopy] = useState<BookFormat>()
   const [changingCover, setChangingCover] = useState(false)
-  const unavailable = attaching || replacing !== undefined || changingFormats || changingCover
+  const unavailable = attaching || replacing !== undefined || changingFormats || savingCopy !== undefined || changingCover
   const trashedFormats = book.trashedFormats ?? []
   const filesSummary = useRef<HTMLElement>(null)
   const editButton = useRef<HTMLButtonElement>(null)
@@ -164,6 +166,10 @@ function InspectorBook({ book, open, save, lookup, attach, replace, changeFormat
           <button className="outline" disabled={unavailable} onClick={() => void replaceFormat(format)}>
             {replacing === format ? 'Replacing…' : `Replace ${format.toUpperCase()}…`}
           </button>
+          <button className="outline" disabled={unavailable} onClick={async () => {
+            setSavingCopy(format)
+            try { await saveCopy(format) } finally { setSavingCopy(undefined) }
+          }}>{savingCopy === format ? 'Saving…' : `Save ${format.toUpperCase()} copy…`}</button>
           <button className="outline" disabled={unavailable} onClick={() => void changeFormatTrash([format], false)}>
             Move {format.toUpperCase()} to Trash
           </button>
@@ -501,6 +507,16 @@ function App({ api }: { api: DesktopApi }) {
     }
   }
 
+  async function saveCopy(id: string, format: BookFormat) {
+    try {
+      if (await api.saveBookCopy(id, format)) setNotice({ tone: 'normal', text: `${format.toUpperCase()} copy saved.` })
+    } catch (error) {
+      const message = error instanceof Error
+        ? error.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '') : ''
+      setNotice({ tone: 'error', text: message || 'Could not save the book copy.' })
+    }
+  }
+
   async function changeCover(id: string, remove: boolean) {
     try {
       const updated = await (remove ? api.removeBookCover(id) : api.chooseBookCover(id))
@@ -717,6 +733,7 @@ function App({ api }: { api: DesktopApi }) {
                   lookup={api.lookupBookMetadata}
                   attach={() => updateBookFile(book.id)} replace={format => updateBookFile(book.id, format)}
                   changeFormats={(formats, restore) => changeBookFormats(book.id, formats, restore)}
+                  saveCopy={format => saveCopy(book.id, format)}
                   changeCover={remove => changeCover(book.id, remove)} />
                 : <p className="inspector-empty">{selected ? 'Loading book details…' : 'Select a book to see its details.'}</p>}
             </aside>

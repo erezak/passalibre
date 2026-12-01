@@ -49,6 +49,8 @@ To remove books from the library view, choose **Select books**, click the books 
 
 To remove files from a book while keeping its catalog entry, use **Manage files** in the inspector. Move an individual format or all active formats to Trash and restore each format from the same menu. A trashed format must be restored before you can replace it.
 
+To export a file, open **Manage files** and choose **Save EPUB copy…** or **Save PDF copy…**. Pick a new file name outside the library. Passalibre copies the current file byte for byte and protects any file already at the destination.
+
 ## Store and move a library
 
 The library folder lives inside Electron's per-user application data directory. It contains `catalog.sqlite`, `books/`, and `extensions/`. Quit Passalibre before copying the entire library folder. Book locations are relative to that folder. Treat `books/` as managed storage and keep personal files outside it. The app records startup and import outcomes in `application.log` alongside the library folder.

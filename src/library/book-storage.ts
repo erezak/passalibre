@@ -29,6 +29,10 @@ export function bookStoragePath(id: string, title: string, author?: string) {
   return `${storageLabel(author ?? '', 'Unknown Author')}/${storageLabel(title, 'Untitled')} [${id}]/${managedFilename}`
 }
 
+export function bookCopyFilename(title: string, format: BookFormat) {
+  return `${storageLabel(title, 'Untitled')}.${format}`
+}
+
 function isStorageLabel(value: string) {
   const normalized = value.normalize('NFC')
   return normalized !== '' && storageLabel(normalized, '') === normalized

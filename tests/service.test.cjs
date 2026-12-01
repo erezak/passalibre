@@ -1,10 +1,11 @@
 const { test } = require('node:test')
 const { deepEqual, equal, rejects } = require('node:assert/strict')
-const { mkdir, mkdtemp, readFile, rm, writeFile } = require('node:fs/promises')
-const { join } = require('node:path')
+const { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } = require('node:fs/promises')
+const { basename, join } = require('node:path')
 const { tmpdir } = require('node:os')
 const { LibraryClient } = require('../dist/desktop/desktop/library-client.js')
 const { createOpenLibraryLookup } = require('../dist/desktop/desktop/open-library.js')
+const { saveBookCopy } = require('../dist/desktop/desktop/save-book-copy.js')
 const { makeEpub } = require('./fixtures.cjs')
 
 test('the desktop library client can send imports, covers and reader requests to the worker', async t => {
@@ -145,4 +146,101 @@ test('Open Library lookup rejects unexpected responses and observes a rate-limit
   clock += 1
   deepEqual(await limited(request), [])
   equal(calls, 2)
+})
+
+test('saves a byte-identical book copy and rejects an existing destination without changing either file', async t => {
+  const base = await mkdtemp(join(tmpdir(), 'passalibre-copy-'))
+  t.after(() => rm(base, { recursive: true, force: true }))
+  const library = join(base, 'library')
+  const downloads = join(base, 'library downloads')
+  await Promise.all([mkdir(library), mkdir(downloads)])
+  const source = join(library, 'source.epub')
+  const destination = join(downloads, 'My Book.epub')
+  const bytes = Buffer.alloc(1024 * 1024 + 23)
+  for (let index = 0; index < bytes.length; index++) bytes[index] = index % 251
+  await writeFile(source, bytes)
+
+  await saveBookCopy(source, destination, library)
+  deepEqual(await readFile(destination), bytes)
+  await writeFile(destination, 'User edited copy')
+  await rejects(saveBookCopy(source, destination, library), /already exists/)
+  equal(await readFile(destination, 'utf8'), 'User edited copy')
+  deepEqual(await readFile(source), bytes)
+  deepEqual(await readdir(downloads), ['My Book.epub'])
+})
+
+test('save copy rejects library destinations by direct path or alias and rejects unsafe source types', async t => {
+  const base = await mkdtemp(join(tmpdir(), 'passalibre-copy-paths-'))
+  t.after(() => rm(base, { recursive: true, force: true }))
+  const library = join(base, 'Library')
+  const nested = join(library, 'books')
+  const libraryAlias = join(base, 'library-alias')
+  const downloads = join(base, 'downloads')
+  const downloadsAlias = join(base, 'downloads-alias')
+  const source = join(nested, 'source.pdf')
+  await Promise.all([mkdir(nested, { recursive: true }), mkdir(downloads)])
+  await Promise.all([symlink(library, libraryAlias, 'junction'), symlink(downloads, downloadsAlias, 'junction')])
+  await writeFile(source, 'Managed PDF')
+
+  await rejects(saveBookCopy(source, join(library, 'copy.pdf'), library), /outside the Passalibre library/)
+  await rejects(saveBookCopy(source, join(libraryAlias, 'books', 'copy.pdf'), library), /outside the Passalibre library/)
+  if (process.platform === 'win32') {
+    await rejects(saveBookCopy(source, join(base, 'LIBRARY', 'BOOKS', 'copy.pdf'), library), /outside the Passalibre library/)
+  }
+  const destination = join(downloadsAlias, 'copy.pdf')
+  await rejects(saveBookCopy(nested, destination, library), /regular file/)
+  if (process.platform !== 'win32') {
+    const sourceAlias = join(nested, 'source-alias.pdf')
+    await symlink(source, sourceAlias)
+    await rejects(saveBookCopy(sourceAlias, destination, library), /regular file/)
+    await symlink(join(downloads, 'missing.pdf'), destination)
+    await rejects(saveBookCopy(source, destination, library), /already exists/)
+    await rm(destination)
+  }
+  await saveBookCopy(source, destination, library)
+  equal(await readFile(join(downloads, 'copy.pdf'), 'utf8'), 'Managed PDF')
+  deepEqual(await readdir(downloads), ['copy.pdf'])
+})
+
+test('concurrent book saves publish one complete copy and clean up staged files', async t => {
+  const base = await mkdtemp(join(tmpdir(), 'passalibre-copy-race-'))
+  t.after(() => rm(base, { recursive: true, force: true }))
+  const library = join(base, 'library')
+  const downloads = join(base, 'downloads')
+  await Promise.all([mkdir(library), mkdir(downloads)])
+  const payloads = [Buffer.alloc(2 * 1024 * 1024, 0x39), Buffer.alloc(3 * 1024 * 1024, 0x42)]
+  const sources = payloads.map((_, index) => join(library, `${index}.epub`))
+  await Promise.all(sources.map((source, index) => writeFile(source, payloads[index])))
+  const destination = join(downloads, 'copy.epub')
+
+  const results = await Promise.allSettled(sources.map(source => saveBookCopy(source, destination, library)))
+  const winner = results.findIndex(result => result.status === 'fulfilled')
+  equal(results.filter(result => result.status === 'fulfilled').length, 1)
+  const failure = results.find(result => result.status === 'rejected')
+  equal(failure.reason.message, 'A file already exists at that location. Choose a new file name.')
+  deepEqual(await readFile(destination), payloads[winner])
+  deepEqual(await readdir(downloads), ['copy.epub'])
+})
+
+test('save copy falls back on filesystems without links and preserves a destination created during export', async t => {
+  const base = await mkdtemp(join(tmpdir(), 'passalibre-copy-fallback-'))
+  t.after(() => rm(base, { recursive: true, force: true }))
+  const library = join(base, 'library')
+  const downloads = join(base, 'downloads')
+  await Promise.all([mkdir(library), mkdir(downloads)])
+  const source = join(library, 'source.epub')
+  const first = join(downloads, 'copy.epub')
+  const conflict = join(downloads, 'conflict.epub')
+  await writeFile(source, 'Managed bytes')
+  const fs = require('node:fs/promises')
+  t.mock.method(fs, 'link', async (_, destination) => {
+    if (basename(destination) === 'conflict.epub') await writeFile(destination, 'User copy', { flag: 'wx' })
+    throw Object.assign(new Error('Hard links unsupported'), { code: 'EPERM' })
+  })
+
+  await saveBookCopy(source, first, library)
+  equal(await readFile(first, 'utf8'), 'Managed bytes')
+  await rejects(saveBookCopy(source, conflict, library), /already exists/)
+  equal(await readFile(conflict, 'utf8'), 'User copy')
+  deepEqual((await readdir(downloads)).sort(), ['conflict.epub', 'copy.epub'])
 })

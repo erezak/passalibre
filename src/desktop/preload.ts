@@ -20,6 +20,7 @@ const api: import('../shared/contracts.js').DesktopApi = {
   importBooks: () => ipcRenderer.invoke('import-books'),
   importFolder: recursive => ipcRenderer.invoke('import-folder', recursive),
   openBook: (id, format) => ipcRenderer.invoke('open-book', id, format),
+  saveBookCopy: (id, format) => ipcRenderer.invoke('save-book-copy', id, format),
   setTheme: id => ipcRenderer.invoke('set-theme', id),
   openExtensionsFolder: () => ipcRenderer.invoke('open-extensions'),
 }
