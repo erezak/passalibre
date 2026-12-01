@@ -61,7 +61,7 @@ test('imports EPUB 2 and 3, searches metadata and reopens byte-identical books a
   }
 })
 
-test('paginates catalog results in title and ID order and reports the matching total', async t => {
+test('paginates catalog results by title and date added and reports the matching total', async t => {
   const { folder, library } = await workspace(t)
   const initial = await Catalog.open(library)
   initial.close()
@@ -69,12 +69,15 @@ test('paginates catalog results in title and ID order and reports the matching t
   const count = bookPageSize + 2
   const ids = Array.from({ length: count }, (_, index) => `00000000-0000-4000-a000-${String(index).padStart(12, '0')}`)
   try {
+    seed.exec('DROP INDEX books_imported_at')
     const insert = seed.prepare(
-      "INSERT INTO books VALUES (?, 'Mill Lane', ?, ?, '2026-11-01', NULL, NULL, ?)",
+      'INSERT INTO books VALUES (?, ?, ?, ?, ?, NULL, NULL, ?)',
     )
     for (let index = ids.length - 1; index >= 0; index--) {
       const author = index % 2 === 0 ? 'Élan' : 'Lark'
-      insert.run(ids[index], JSON.stringify([author]), `mill lane\n${author.toLowerCase()}`, bookStoragePath(ids[index], 'Mill Lane', author))
+      const title = index === count - 1 ? 'Wren Lane' : index % 2 === 0 ? 'Mill Lane' : 'mill lane'
+      const importedAt = index % 2 === 0 ? '2026-11-02' : '2026-11-01'
+      insert.run(ids[index], title, JSON.stringify([author]), `${title.toLowerCase()}\n${author.toLowerCase()}`, importedAt, bookStoragePath(ids[index], title, author))
     }
   } finally {
     seed.close()
@@ -97,6 +100,25 @@ test('paginates catalog results in title and ID order and reports the matching t
     const authorIds = ids.filter((_, index) => index % 2 === 0)
     equal(matching.total, authorIds.length)
     deepEqual(matching.books.map(book => book.id), authorIds.slice(10))
+    const byDate = [...ids.filter((_, index) => index % 2 !== 0), ...authorIds]
+    for (const [sort, ordered] of [
+      ['title-asc', ids],
+      ['title-desc', [...ids].reverse()],
+      ['added-asc', byDate],
+      ['added-desc', [...byDate].reverse()],
+    ]) {
+      const firstPage = catalog.bookPage('', 0, sort)
+      const lastPage = catalog.bookPage('', bookPageSize, sort)
+      equal(firstPage.total, count)
+      equal(lastPage.total, count)
+      deepEqual(firstPage.books.map(book => book.id), ordered.slice(0, bookPageSize))
+      deepEqual(lastPage.books.map(book => book.id), ordered.slice(bookPageSize))
+      const filtered = catalog.bookPage('Élan', 10, sort)
+      equal(filtered.total, authorIds.length)
+      deepEqual(filtered.books.map(book => book.id), ordered.filter(id => authorIds.includes(id)).slice(10))
+    }
+    deepEqual(catalog.books('').map(book => book.id), ids)
+    throws(() => catalog.bookPage('', 0, 'title; DROP TABLE books'), /sort/i)
     throws(() => catalog.bookPage('x'.repeat(maxBookQueryLength + 1), 0), /Invalid search query/)
     for (const offset of [-1, 0.5, NaN, Infinity, '0', maxBookPageOffset + 1]) {
       throws(() => catalog.bookPage('', offset), /Invalid book page offset/)
@@ -112,6 +134,54 @@ test('paginates catalog results in title and ID order and reports the matching t
     equal(updated.books[0].id, imported[0].id)
   } finally {
     catalog.close()
+  }
+})
+
+test('edits catalog metadata and search results while preserving the managed EPUB and fingerprint', async t => {
+  const { folder, library } = await workspace(t)
+  const source = join(folder, 'book.epub')
+  await makeEpub(source, { title: 'Old Title', authors: ['Old Author'] })
+  const catalog = await Catalog.open(library)
+  let saved
+  try {
+    const { imported: [book], failures } = await catalog.importBooks([source])
+    deepEqual(failures, [])
+    const path = await catalog.original(book.id)
+    const database = new DatabaseSync(join(library, 'catalog.sqlite'), { readOnly: true })
+    try {
+      const fingerprint = database.prepare('SELECT byte_length, sha256 FROM book_fingerprints WHERE book_id = ?')
+      const identity = fingerprint.get(book.id)
+      ok(identity)
+      deepEqual(catalog.bookPage('old author', 0), { books: [book], total: 1 })
+      equal(catalog.workspace().bookCount, 1)
+
+      const metadata = { title: 'Renamed Book', authors: ['Naomi Élan', 'Ada Grove'] }
+      saved = catalog.editBook(book.id, metadata)
+      deepEqual(saved, { ...book, ...metadata })
+      deepEqual(catalog.bookPage('old author', 0), { books: [], total: 0 })
+      deepEqual(catalog.bookPage('e\u0301lan', 0, 'added-desc'), { books: [saved], total: 1 })
+      deepEqual(catalog.books('renamed'), [saved])
+      deepEqual(catalog.bookDetails(book.id), saved)
+      equal(catalog.workspace().bookCount, 1)
+      equal(await catalog.original(book.id), path)
+      equal(catalog.cover(book.id).mime, 'image/png')
+      deepEqual(Buffer.from(catalog.cover(book.id).bytes), png)
+      deepEqual(await readFile(path), await readFile(source))
+      deepEqual(fingerprint.get(book.id), identity)
+      deepEqual(await catalog.importBooks([source]), { imported: [], existing: [saved], failures: [] })
+      throws(() => catalog.editBook(randomUUID(), metadata), /no longer in the library/)
+    } finally {
+      database.close()
+    }
+  } finally {
+    catalog.close()
+  }
+
+  const reopened = await Catalog.open(library)
+  try {
+    deepEqual(reopened.bookDetails(saved.id), saved)
+  } finally {
+    reopened.close()
   }
 })
 

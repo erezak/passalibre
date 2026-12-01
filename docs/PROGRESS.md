@@ -85,3 +85,9 @@ File and folder imports reuse the existing record for an EPUB with identical byt
 ## Slice 10 · Managed book folders
 
 New libraries group each book in an author and title directory, with a stable ID in the title folder (LIB-12). The catalog records relative paths so the entire library remains portable. Existing flat libraries can be backed up and recreated from the original EPUBs.
+
+## Slice 11 · Edit details, sorting, and desktop branding
+
+The inspector now edits title and authors (MED-02, MET-01, MET-03). Saves update catalog display and search together while preserving the managed EPUB. The workspace sorts by title or date added in either direction, with stable pagination and a saved preference per tab (UI-08).
+
+The macOS application menu and Dock use Passalibre branding. Windows uses the packaged app's taskbar identity and the Passalibre window icon. The existing library profile path is retained.

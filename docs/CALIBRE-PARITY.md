@@ -26,6 +26,8 @@ These are entry points in the current Passalibre build. Treat them as partial wh
 | Reimport an EPUB | IMP-18 (partial) | Reuses a record with identical file bytes in the current library. Title-and-author matching and merge decisions remain open. |
 | Read metadata and covers on import | IMP-13–15, MET-01, MET-03, MET-10, MET-19, COV-01 | Reads EPUB titles, authors, and supported raster covers, with a filename fallback for title. Records import date. |
 | Search and browse | SRC-01, SRC-03, SRC-04, SRC-14, UI-01, UI-02, UI-19, UI-23, UI-29, UI-32 | Title and author substring search, a compact title and author list, a cover grid, a collapsible inspector, keyboard navigation, and result counts. |
+| Edit book details | MED-02, MET-01, MET-03 | Update the title and ordered authors from the inspector. Edits persist and refresh search while preserving the managed EPUB. Other metadata fields and bulk editing remain open. |
+| Sort library results | UI-08 | Sort by title or date added in either direction, including across filtered pages. Each tab saves its own sort order. |
 | Inspect and open a book | REC-03, DET-01, DET-02, DET-04, DET-09, FNT-06 | Inspect title, authors, cover, format, and import date. Hand an EPUB to the operating system's default reader. The integrated reader remains open under RDR. |
 | Change appearance | CFG-01, CFG-02 | Bundled Parchment and Evergreen themes. |
 | Run on desktop | SYS-01–03, SYS-14 | Windows, macOS, and Linux source and packaged smoke tests pass. Interactive installation and accessibility acceptance remain open. |
@@ -39,8 +41,8 @@ Start with local workflows that build on the existing store. Finish each work sl
 | Order | Work slice | Starting inventory IDs | Acceptance |
 | --- | --- | --- | --- |
 | 1 | Folder import | IMP-03, IMP-04 | Implemented for EPUBs. Catalog tests cover traversal depth, mixed results, symlinks, and byte-for-byte copies. Desktop smoke tests cover the native picker routes. |
-| 2 | Edit book metadata | MED-02, MET-01, MET-03 | Edit a title and multiple authors. Refresh cached search results and verify the changes in list and details after restart. Preserve the original EPUB. |
-| 3 | Sort library results | UI-08 | Ascending and descending title and date-added sorting across catalog pages, including filtered results. Restore each tab's sort choice. |
+| 2 | Edit book metadata | MED-02, MET-01, MET-03 | Implemented for title and authors. Catalog tests cover search invalidation, persistence and byte-exact originals. |
+| 3 | Sort library results | UI-08 | Implemented for title and date added. Tests cover filtering, stable page boundaries, and restoring each tab's choice. |
 | 4 | Expand the record and file model | IMP-20–22, REC-01, REC-02 | Migrate existing libraries with stable record IDs and original bytes. Support metadata-only records and multiple format files per book. |
 | 5 | Manage books safely | UI-27, REC-12–14, REC-16, REC-18–20 | Select multiple records or choose a format, move them to recoverable trash, and restore them with metadata and files intact. |
 

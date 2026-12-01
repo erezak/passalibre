@@ -25,6 +25,8 @@ Importing the exact same EPUB again reuses its existing library entry, even when
 
 Choose **Covers** for the cover grid or **List** for a compact title and author view. Click a book to see its details or double-click to open it in your EPUB reader. In List, use Up and Down to move between books and Home or End to jump to the first or last result. Changing layout starts at the top of the current results.
 
+Choose a sort order by title or date added in the workspace toolbar. Sorting applies to the entire result set and each tab remembers its own choice. To correct a book's title or authors, select it and choose **Edit details**. Enter one author per line. The changes apply to the catalog and search. The managed EPUB stays byte-for-byte intact.
+
 Use the arrow keys, Home, and End to move among tabs. Delete closes a focused secondary tab.
 
 ## Store and move a library

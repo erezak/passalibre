@@ -3,7 +3,7 @@ import { constants, renameSync } from 'node:fs'
 import { chmod, copyFile, lstat, mkdir, open, opendir, realpath, rm, type FileHandle } from 'node:fs/promises'
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { bookIdPattern, bookPageSize, legacyLibraryMessage, parseBookPageRequest, type Book, type BookPage, type ImportResult, type Workspace } from '../shared/contracts.js'
+import { bookIdPattern, bookPageSize, legacyLibraryMessage, parseBookEditRequest, parseBookPageRequest, type Book, type BookMetadata, type BookPage, type BookSort, type ImportResult, type Workspace } from '../shared/contracts.js'
 import { bookStoragePath, managedBookPath, reconcilePendingCopies, removeEmptyBookFolder, removeInterruptedBook, requireDirectory } from './book-storage.js'
 import type { Cover } from './epub.js'
 import { loadExtensions } from './extensions.js'
@@ -14,7 +14,12 @@ export { bookStoragePath } from './book-storage.js'
 const maxBookBytes = 512 * 1024 * 1024
 const defaultTheme = 'passalibre.light'
 const bookProjection = 'id, title, authors_json, imported_at, cover IS NOT NULL AS has_cover'
-const bookOrder = 'ORDER BY title COLLATE NOCASE, id'
+const bookOrders: Record<BookSort, string> = {
+  'title-asc': 'ORDER BY title COLLATE NOCASE, id',
+  'title-desc': 'ORDER BY title COLLATE NOCASE DESC, id DESC',
+  'added-asc': 'ORDER BY imported_at, id',
+  'added-desc': 'ORDER BY imported_at DESC, id DESC',
+}
 const fingerprintSchema = `
   CREATE TABLE book_fingerprints (
     book_id TEXT PRIMARY KEY REFERENCES books(id) ON DELETE CASCADE,
@@ -99,6 +104,7 @@ export class Catalog {
         ) STRICT;
         PRAGMA user_version = 3;
       `)
+      database.exec('CREATE INDEX IF NOT EXISTS books_imported_at ON books(imported_at, id)')
       reconcilePendingCopies(booksFolder)
       const abandoned = database.prepare(`
         SELECT id, process_id, storage_path FROM pending_books
@@ -125,7 +131,7 @@ export class Catalog {
     const rows = this.database.prepare(`
       SELECT ${bookProjection}
       FROM books WHERE instr(search_text, ?) > 0
-      ${bookOrder}
+      ${bookOrders['title-asc']}
     `).all(searchKey(query.trim()))
     return (rows as unknown as BookRow[]).map(bookFromRow)
   }
@@ -135,8 +141,8 @@ export class Catalog {
     return this.bookCount
   }
 
-  bookPage(query: string, offset: number): BookPage {
-    parseBookPageRequest(query, offset)
+  bookPage(query: string, offset: number, sort?: BookSort): BookPage {
+    const request = parseBookPageRequest(query, offset, sort)
     const key = searchKey(query.trim())
     const where = key ? 'WHERE instr(search_text, ?) > 0' : ''
     const parameters = key ? [key] : []
@@ -152,7 +158,7 @@ export class Catalog {
     if (offset >= total) return { books: [], total }
     const rows = this.database.prepare(`
       SELECT ${bookProjection} FROM books ${where}
-      ${bookOrder} LIMIT ? OFFSET ?
+      ${bookOrders[request.sort]} LIMIT ? OFFSET ?
     `).all(...parameters, bookPageSize, offset)
     return { books: (rows as unknown as BookRow[]).map(bookFromRow), total }
   }
@@ -161,6 +167,17 @@ export class Catalog {
     if (!bookIdPattern.test(id)) throw new Error('Invalid book ID.')
     const row = this.database.prepare(`SELECT ${bookProjection} FROM books WHERE id = ?`).get(id)
     return row ? bookFromRow(row as unknown as BookRow) : null
+  }
+
+  editBook(id: string, metadata: BookMetadata): Book {
+    const { id: bookId, metadata: { title, authors } } = parseBookEditRequest(id, metadata)
+    const row = this.database.prepare(`
+      UPDATE books SET title = ?, authors_json = ?, search_text = ? WHERE id = ?
+      RETURNING ${bookProjection}
+    `).get(title, JSON.stringify(authors), searchKey([title, ...authors].join('\n')), bookId)
+    if (!row) throw new Error('This book is no longer in the library.')
+    this.matchingCount = undefined
+    return bookFromRow(row as unknown as BookRow)
   }
 
   workspace(): Workspace {

@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent, type PointerEvent } from 'react'
 import { createRoot } from 'react-dom/client'
-import { legacyLibraryMessage, themeColorNames, type Book, type BookPage, type DesktopApi, type ExtensionCommand, type ImportResult, type Theme, type Workspace } from '../shared/contracts'
+import { defaultBookSort, isBookSort, legacyLibraryMessage, maxBookAuthors, maxBookMetadataLength, parseBookMetadata, themeColorNames,
+  type Book, type BookMetadata, type BookPage, type BookSort, type DesktopApi, type ExtensionCommand, type ImportResult, type Theme, type Workspace } from '../shared/contracts'
 import icon from '../../resources/branding/icon.png'
 import './style.css'
 import { VirtualBookGrid } from './virtual-book-grid'
@@ -78,10 +79,84 @@ function ImportFailures({ failures }: { failures: ImportResult['failures'] }) {
   </details>
 }
 
+function InspectorBook({ book, open, save }: { book: Book; open: () => void; save: (metadata: BookMetadata) => Promise<void> }) {
+  const [draft, setDraft] = useState<{ title: string; authors: string }>()
+  const [problem, setProblem] = useState('')
+  const [saving, setSaving] = useState(false)
+  const editButton = useRef<HTMLButtonElement>(null)
+  const returnFocus = useRef(false)
+
+  useLayoutEffect(() => {
+    if (!draft && returnFocus.current) {
+      returnFocus.current = false
+      editButton.current?.focus()
+    }
+  }, [draft])
+
+  function closeEditor() {
+    returnFocus.current = true
+    setDraft(undefined)
+    setProblem('')
+  }
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!draft || saving) return
+    let metadata: BookMetadata
+    try {
+      const authors = draft.authors === book.authors.join('\n')
+        ? book.authors : draft.authors.split(/\r?\n/).map(name => name.trim()).filter(Boolean)
+      metadata = parseBookMetadata({ title: draft.title, authors })
+    } catch (error) {
+      setProblem((error as Error).message)
+      return
+    }
+    setProblem('')
+    setSaving(true)
+    try {
+      await save(metadata)
+      closeEditor()
+    } catch {
+      setProblem('Could not save book details. Try again.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  if (draft) return <form className="metadata-editor" onSubmit={submit} onKeyDown={event => {
+    if (event.key === 'Escape' && !saving) {
+      event.preventDefault()
+      closeEditor()
+    }
+  }}>
+    <h2>Edit details</h2>
+    <label>Title<input autoFocus value={draft.title} maxLength={maxBookMetadataLength} disabled={saving} dir="auto"
+      onChange={event => setDraft({ ...draft, title: event.target.value })} /></label>
+    <label>Authors (one per line)<textarea rows={4} value={draft.authors} disabled={saving} dir="auto"
+      maxLength={maxBookAuthors * (maxBookMetadataLength + 1)}
+      onChange={event => setDraft({ ...draft, authors: event.target.value })} /></label>
+    {problem && <p className="metadata-error" role="alert">{problem}</p>}
+    <button className="primary" disabled={saving}>{saving ? 'Saving…' : 'Save details'}</button>
+    <button type="button" className="outline" disabled={saving} onClick={closeEditor}>Cancel</button>
+  </form>
+
+  return <>
+    <Cover book={book} compact />
+    <h2>{book.title}</h2>
+    <p>{book.authors.join(', ') || 'Unknown author'}</p>
+    <dl><div><dt>Format</dt><dd>EPUB</dd></div>
+      <div><dt>Imported</dt><dd>{new Date(book.importedAt).toLocaleDateString()}</dd></div></dl>
+    <div className="inspector-actions">
+      <button className="primary" onClick={open}>Open in reader</button>
+      <button className="outline" ref={editButton} onClick={() => setDraft({ title: book.title, authors: book.authors.join('\n') })}>Edit details</button>
+    </div>
+  </>
+}
+
 function App({ api }: { api: DesktopApi }) {
   const [workspace, setWorkspace] = useState<Workspace>()
   const [results, setResults] = useState<{ revision: number; pages: Map<string, BookPage> }>()
-  const [failedSearch, setFailedSearch] = useState<{ query: string; revision: number }>()
+  const [failedSearch, setFailedSearch] = useState<{ key: string; revision: number }>()
   const [initialTabs] = useState(loadTabSession)
   const [session, setSession] = useState(initialTabs.session)
   const scroll = useRef(initialTabs.scroll)
@@ -90,14 +165,15 @@ function App({ api }: { api: DesktopApi }) {
   const focusTabs = useRef(false)
   const newTabButton = useRef<HTMLButtonElement>(null)
   const activeTab = session.tabs.find(tab => tab.id === session.active) ?? session.tabs[0]
-  const { query, selected, view = 'covers' } = activeTab
+  const { query, selected, view = 'covers', sort = defaultBookSort } = activeTab
   const [total, setTotal] = useState(0)
   const [theme, setTheme] = useState(defaultTheme)
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState<{ tone: 'normal' | 'error'; text: string; failures?: ImportResult['failures'] }>()
   const [refresh, setRefresh] = useState(0)
-  const page = results?.revision === refresh ? results.pages.get(query) : undefined
-  const searchFailed = failedSearch?.query === query && failedSearch.revision === refresh
+  const pageKey = `${sort}:${query}`
+  const page = results?.revision === refresh ? results.pages.get(pageKey) : undefined
+  const searchFailed = failedSearch?.key === pageKey && failedSearch.revision === refresh
   const [selection, setSelection] = useState<Book | null>(null)
   const [sidebar, setSidebar] = useState(true)
   const [inspector, setInspector] = useState(true)
@@ -105,7 +181,7 @@ function App({ api }: { api: DesktopApi }) {
   const [rightWidth, setRightWidth] = useState(282)
   const search = useRef<HTMLInputElement>(null)
   const book = selection?.id === selected ? selection : null
-  const loadPage = useCallback((offset: number) => api.bookPage(query, offset), [api, query])
+  const loadPage = useCallback((offset: number) => api.bookPage(query, offset, sort), [api, query, sort])
 
   useEffect(() => {
     let active = true
@@ -133,7 +209,7 @@ function App({ api }: { api: DesktopApi }) {
         setFailedSearch(undefined)
         setResults(current => {
           const pages = current?.revision === refresh ? new Map(current.pages) : new Map<string, BookPage>()
-          pages.set(query, result)
+          pages.set(pageKey, result)
           if (pages.size > cachedSearches) {
             const oldest = pages.keys().next()
             if (!oldest.done) pages.delete(oldest.value)
@@ -141,11 +217,11 @@ function App({ api }: { api: DesktopApi }) {
           return { revision: refresh, pages }
         })
       }).catch(() => {
-        if (active) setFailedSearch({ query, revision: refresh })
+        if (active) setFailedSearch({ key: pageKey, revision: refresh })
       })
     }, query ? 20 : 0)
     return () => { active = false; window.clearTimeout(timer) }
-  }, [loadPage, page, query, refresh, workspace])
+  }, [loadPage, page, pageKey, query, refresh, workspace])
 
   useEffect(() => {
     if (!selected) return
@@ -156,7 +232,7 @@ function App({ api }: { api: DesktopApi }) {
       if (active) setNotice({ tone: 'error', text: 'Could not load book details.' })
     })
     return () => { active = false }
-  }, [api, selected])
+  }, [api, selected, refresh])
 
   useEffect(() => {
     const keep = new Set([...session.tabs, ...session.closed].map(tab => tab.id))
@@ -185,18 +261,27 @@ function App({ api }: { api: DesktopApi }) {
     }))
   }
 
-  function setQuery(value: string) {
+  function resetActiveScroll() {
+    restoredTab.current = null
     scroll.current[activeTab.id] = 0
     if (panel.current) panel.current.scrollTop = 0
+  }
+
+  function setQuery(value: string) {
+    resetActiveScroll()
     updateTab({ query: value })
   }
 
   function setView(next: LibraryView) {
     if (next === view) return
-    restoredTab.current = null
-    scroll.current[activeTab.id] = 0
-    if (panel.current) panel.current.scrollTop = 0
+    resetActiveScroll()
     updateTab({ view: next })
+  }
+
+  function setSort(next: BookSort) {
+    if (next === sort) return
+    resetActiveScroll()
+    updateTab({ sort: next })
   }
 
   function activateTab(id: number) {
@@ -218,6 +303,13 @@ function App({ api }: { api: DesktopApi }) {
     setSelection(item)
     updateTab({ selected: item.id })
     setInspector(true)
+  }
+
+  async function saveBook(id: string, metadata: BookMetadata) {
+    const saved = await api.editBook(id, metadata)
+    setSelection(current => current?.id === saved.id ? saved : current)
+    setRefresh(value => value + 1)
+    setNotice({ tone: 'normal', text: 'Book details saved.' })
   }
 
   async function importBooks(recursive?: boolean) {
@@ -348,6 +440,14 @@ function App({ api }: { api: DesktopApi }) {
                   <button className="outline" aria-pressed={view === 'covers'} onClick={() => setView('covers')}>Covers</button>
                   <button className="outline" aria-pressed={view === 'list'} onClick={() => setView('list')}>List</button>
                 </div>
+                <select className="outline" aria-label="Sort books" value={sort} disabled={!workspace} onChange={event => {
+                  if (isBookSort(event.target.value)) setSort(event.target.value)
+                }}>
+                  <option value="title-asc">Title (A–Z)</option>
+                  <option value="title-desc">Title (Z–A)</option>
+                  <option value="added-desc">Newest added</option>
+                  <option value="added-asc">Oldest added</option>
+                </select>
                 <button ref={newTabButton} className="outline" disabled={!hasTabSpace(session)} onClick={() => applyTabAction(addTab)}>New tab</button>
                 {session.closed.length > 0 && <button className="outline" disabled={!hasTabSpace(session)}
                   onClick={() => applyTabAction(restoreTab)}>Reopen closed tab</button>}
@@ -356,7 +456,7 @@ function App({ api }: { api: DesktopApi }) {
               </div>
             </div>
             {workspace && page && page.total > 0 ? (
-              <VirtualBookGrid key={`${activeTab.id}:${view}:${refresh}:${query}`} view={view} firstPage={page} container={panel.current}
+              <VirtualBookGrid key={`${activeTab.id}:${view}:${refresh}:${pageKey}`} view={view} firstPage={page} container={panel.current}
                 restoreScroll={scroll.current[activeTab.id] ?? 0} onRestored={() => { restoredTab.current = activeTab.id }}
                 loadPage={loadPage} renderBook={item => (
                   <button className={`${view === 'list' ? 'book-row' : 'book-tile'}${selected === item.id ? ' selected' : ''}`}
@@ -385,14 +485,9 @@ function App({ api }: { api: DesktopApi }) {
           <div className="inspector-wrap">
             <Divider label="Resize book details" size={rightWidth} min={200} max={340} change={setRightWidth} direction={-1} />
             <aside className="inspector" aria-label="Book details">
-              {book ? <>
-                <Cover key={book.id} book={book} compact />
-                <h2>{book.title}</h2>
-                <p>{book.authors.join(', ') || 'Unknown author'}</p>
-                <dl><div><dt>Format</dt><dd>EPUB</dd></div>
-                  <div><dt>Imported</dt><dd>{new Date(book.importedAt).toLocaleDateString()}</dd></div></dl>
-                <button className="primary" onClick={() => void openBook(book.id)}>Open in reader</button>
-              </> : <p className="inspector-empty">Select a book to see its details.</p>}
+              {book ? <InspectorBook key={`${activeTab.id}:${book.id}`} book={book}
+                open={() => void openBook(book.id)} save={metadata => saveBook(book.id, metadata)} />
+                : <p className="inspector-empty">Select a book to see its details.</p>}
             </aside>
           </div>
         )}

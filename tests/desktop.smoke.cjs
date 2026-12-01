@@ -38,6 +38,10 @@ test('desktop imports, displays, searches, switches theme and retrieves the same
   try {
     const page = await app.firstWindow()
     equal(await app.evaluate(({ app }) => app.getPath('userData')), profile)
+    equal(await app.evaluate(({ app }) => app.getName()), 'Passalibre')
+    if (process.platform === 'darwin') {
+      equal(await app.evaluate(({ Menu }) => Menu.getApplicationMenu().items[0].label), 'Passalibre')
+    }
     await app.evaluate(({ dialog }, filePaths) => {
       dialog.showOpenDialog = async () => ({ canceled: false, filePaths })
     }, [first, second])
@@ -47,6 +51,9 @@ test('desktop imports, displays, searches, switches theme and retrieves the same
     await page.getByRole('button', { name: 'Import EPUBs', exact: false }).click()
     await page.getByRole('button', { name: /The Evergreen Door Ada Grove/ }).waitFor()
     await page.getByRole('button', { name: /A Different Shelf Lea Ash/ }).waitFor()
+    const sort = page.getByRole('combobox', { name: 'Sort books' })
+    await sort.selectOption('title-desc')
+    await page.waitForFunction(() => document.querySelector('.book-tile > strong')?.textContent === 'The Evergreen Door')
     await page.waitForFunction(() => [...document.querySelectorAll('.book-grid img')]
       .some(item => item.complete && item.naturalWidth > 0))
     const search = page.getByRole('searchbox')
@@ -72,6 +79,8 @@ test('desktop imports, displays, searches, switches theme and retrieves the same
     await page.locator('[data-theme=dark]').waitFor()
     await page.getByRole('button', { name: 'New tab' }).click()
     await page.getByRole('tab', { name: 'Library 1', selected: true }).waitFor()
+    equal(await sort.inputValue(), 'title-asc')
+    await sort.selectOption('added-asc')
     await search.fill('Ada Grove')
     await page.getByRole('button', { name: 'List', exact: true }).click()
     await page.locator('.book-list').waitFor()
@@ -84,8 +93,22 @@ test('desktop imports, displays, searches, switches theme and retrieves the same
     await reopened.getByRole('tab', { name: 'Library 1', selected: true }).waitFor()
     equal(await reopened.getByRole('searchbox').inputValue(), 'Ada Grove')
     await reopened.locator('.book-list').waitFor()
+    const reopenedSort = reopened.getByRole('combobox', { name: 'Sort books' })
+    equal(await reopenedSort.inputValue(), 'added-asc')
+    await reopened.getByRole('tab', { name: 'All Books' }).click()
+    equal(await reopenedSort.inputValue(), 'title-desc')
+    await reopened.getByRole('tab', { name: 'Library 1' }).click()
     await reopened.getByRole('button', { name: /The Evergreen Door Ada Grove/ }).click()
     await reopened.locator('[data-theme=dark]').waitFor()
+    const details = reopened.getByRole('complementary', { name: 'Book details' })
+    await details.getByRole('button', { name: 'Edit details' }).click()
+    await details.getByLabel('Title', { exact: true }).fill('The Revised Door')
+    await details.getByLabel('Authors (one per line)').fill('Grove, Ada\nNaomi Élan')
+    await details.getByRole('button', { name: 'Save details' }).click()
+    await details.getByRole('heading', { name: 'The Revised Door' }).waitFor()
+    await reopened.getByRole('heading', { name: 'No matching books' }).waitFor()
+    await reopened.getByRole('searchbox').fill('Élan')
+    await reopened.getByRole('button', { name: /The Revised Door Grove, Ada, Naomi Élan/ }).waitFor()
     await app.evaluate(({ shell }) => {
       globalThis.passalibreOpened = new Promise(resolveOpened => {
         shell.openPath = async file => {

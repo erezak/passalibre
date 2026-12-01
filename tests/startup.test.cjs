@@ -28,10 +28,13 @@ test('the compiled preload exposes the IPC bridge without Node module globals', 
     },
   })
   await api.workspace()
-  await api.bookPage('Ada Grove', 200)
+  await api.bookPage('Ada Grove', 200, 'title-desc')
   await api.bookDetails('one')
+  const metadata = { title: 'New title', authors: ['Grove, Ada'] }
+  await api.editBook('one', metadata)
   await api.importFolder(true)
-  deepEqual(calls, [['workspace'], ['book-page', 'Ada Grove', 200], ['book-details', 'one'], ['import-folder', true]])
+  deepEqual(calls, [['workspace'], ['book-page', 'Ada Grove', 200, 'title-desc'], ['book-details', 'one'],
+    ['edit-book', 'one', metadata], ['import-folder', true]])
 })
 
 test('the workspace origin serves the built page and its assets with strict MIME types', async () => {

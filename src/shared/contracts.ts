@@ -3,19 +3,51 @@ export const bookPageSize = 100
 export const maxBookPageOffset = 1_000_000
 export const maxBookQueryLength = 256
 export const legacyLibraryMessage = 'This library uses an older storage layout. Back it up and create a new library.'
+export const bookSorts = ['title-asc', 'title-desc', 'added-asc', 'added-desc'] as const
+export type BookSort = typeof bookSorts[number]
+export const defaultBookSort: BookSort = 'title-asc'
+export const maxBookMetadataLength = 500
+export const maxBookAuthors = 50
 
-export function parseBookPageRequest(query: unknown, offset: unknown) {
+export function isBookSort(sort: unknown): sort is BookSort {
+  return typeof sort === 'string' && (bookSorts as readonly string[]).includes(sort)
+}
+
+export function parseBookPageRequest(query: unknown, offset: unknown, sort: unknown = defaultBookSort) {
   if (typeof query !== 'string' || query.length > maxBookQueryLength) throw new Error('Invalid search query.')
   if (typeof offset !== 'number' || !Number.isSafeInteger(offset) || offset < 0 || offset > maxBookPageOffset) {
     throw new Error('Invalid book page offset.')
   }
-  return { query, offset }
+  if (!isBookSort(sort)) throw new Error('Invalid book sort order.')
+  return { query, offset, sort }
 }
 
-export interface Book {
-  id: string
+export interface BookMetadata {
   title: string
   authors: string[]
+}
+
+export function parseBookMetadata(value: unknown): BookMetadata {
+  if (!value || typeof value !== 'object') throw new Error('Enter a book title and authors.')
+  const { title, authors } = value as { title?: unknown; authors?: unknown }
+  if (typeof title !== 'string' || !title.trim() || title.length > maxBookMetadataLength) {
+    throw new Error(`Enter a title from 1 to ${maxBookMetadataLength} characters.`)
+  }
+  if (!Array.isArray(authors) || authors.length > maxBookAuthors || Array.from(authors).some(
+    author => typeof author !== 'string' || !author.trim() || author.length > maxBookMetadataLength,
+  )) {
+    throw new Error(`Enter up to ${maxBookAuthors} authors with at most ${maxBookMetadataLength} characters each.`)
+  }
+  return { title: title.trim(), authors: authors.map(author => author.trim()) }
+}
+
+export function parseBookEditRequest(id: unknown, metadata: unknown) {
+  if (typeof id !== 'string' || !bookIdPattern.test(id)) throw new Error('Invalid book ID.')
+  return { id, metadata: parseBookMetadata(metadata) }
+}
+
+export interface Book extends BookMetadata {
+  id: string
   importedAt: string
   hasCover: boolean
 }
@@ -59,8 +91,9 @@ export interface ImportResult {
 
 export interface DesktopApi {
   workspace(): Promise<Workspace>
-  bookPage(query: string, offset: number): Promise<BookPage>
+  bookPage(query: string, offset: number, sort?: BookSort): Promise<BookPage>
   bookDetails(id: string): Promise<Book | null>
+  editBook(id: string, metadata: BookMetadata): Promise<Book>
   importBooks(): Promise<ImportResult>
   importFolder(recursive: boolean): Promise<ImportResult | null>
   openBook(id: string): Promise<void>

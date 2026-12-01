@@ -126,6 +126,13 @@ button:focus-visible, input:focus-visible, select:focus-visible, .divider:focus-
 .inspector dt { color: var(--muted); }
 .inspector dd { margin: 0; }
 .inspector .primary { width: 100%; }
+.inspector-actions, .metadata-editor, .metadata-editor label { display: grid; gap: 8px; }
+.metadata-editor input, .metadata-editor textarea {
+  min-width: 0; width: 100%; padding: 6px; border: 1px solid var(--border); border-radius: 5px;
+  background: var(--surface); color: var(--ink); font: inherit;
+}
+.metadata-editor textarea { resize: vertical; }
+.metadata-editor .metadata-error { color: var(--error); }
 .status { min-height: 27px; max-height: 90px; overflow: auto; border-top: 1px solid var(--border); padding: 5px 25px; color: var(--muted); font-size: 12px; background: var(--surface); overflow-wrap: anywhere; }
 .status[data-tone="error"] { color: var(--error); }
 .import-failures { margin-top: 3px; }

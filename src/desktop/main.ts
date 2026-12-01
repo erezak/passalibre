@@ -1,11 +1,14 @@
 import { appendFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { app, BrowserWindow, dialog, ipcMain, protocol, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, shell } from 'electron'
 import { CoverCache } from './cover-cache.js'
 import { LibraryClient } from './library-client.js'
-import { bookIdPattern, parseBookPageRequest, type ImportResult } from '../shared/contracts.js'
+import { bookIdPattern, parseBookEditRequest, parseBookPageRequest, type ImportResult } from '../shared/contracts.js'
 import { rendererScheme, rendererUrl, serveRenderer } from './renderer-protocol.js'
 import { serveTheme, themeScheme } from './theme-protocol.js'
+
+const appName = 'Passalibre'
+const appIcon = join(app.getAppPath(), 'resources/branding/icon.png')
 
 protocol.registerSchemesAsPrivileged([
   { scheme: rendererScheme, privileges: { standard: true, secure: true, corsEnabled: true, supportFetchAPI: true } },
@@ -25,13 +28,13 @@ function log(message: string) {
 
 function createWindow() {
   window = new BrowserWindow({
-    title: 'Passalibre',
+    title: appName,
     width: 1360,
     height: 900,
     minWidth: 720,
     minHeight: 540,
     backgroundColor: '#f5f2eb',
-    icon: join(app.getAppPath(), 'resources/branding/icon.png'),
+    icon: appIcon,
     webPreferences: {
       preload: join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -71,13 +74,17 @@ function registerHandlers(client: LibraryClient) {
     })
   }
   handle('workspace', () => client.call('workspace'))
-  handle('book-page', (query, offset) => {
-    const request = parseBookPageRequest(query, offset)
-    return client.call('bookPage', request.query, request.offset)
+  handle('book-page', (query, offset, sort) => {
+    const request = parseBookPageRequest(query, offset, sort)
+    return client.call('bookPage', request.query, request.offset, request.sort)
   })
   handle('book-details', id => {
     if (typeof id !== 'string' || !bookIdPattern.test(id)) throw new Error('Invalid book ID.')
     return client.call('bookDetails', id)
+  })
+  handle('edit-book', (id, metadata) => {
+    const request = parseBookEditRequest(id, metadata)
+    return client.call('editBook', request.id, request.metadata)
   })
   handle('set-theme', id => {
     if (typeof id !== 'string' || id.length > 80) throw new Error('Invalid theme ID.')
@@ -147,7 +154,10 @@ function registerHandlers(client: LibraryClient) {
 }
 
 const customProfile = app.commandLine.getSwitchValue('user-data-dir')
-if (customProfile) app.setPath('userData', customProfile)
+const profile = customProfile || app.getPath('userData')
+app.setName(appName)
+if (customProfile || profile !== app.getPath('userData')) app.setPath('userData', profile)
+if (process.platform === 'win32') app.setAppUserModelId('com.booklanelabs.passalibre')
 
 if (!app.requestSingleInstanceLock()) {
   app.quit()
@@ -157,6 +167,17 @@ if (!app.requestSingleInstanceLock()) {
     window?.focus()
   })
   void app.whenReady().then(() => {
+    if (process.platform === 'darwin') {
+      app.dock?.setIcon(appIcon)
+      Menu.setApplicationMenu(Menu.buildFromTemplate([
+        { label: appName, role: 'appMenu' },
+        { role: 'fileMenu' },
+        { role: 'editMenu' },
+        { role: 'viewMenu' },
+        { role: 'windowMenu' },
+        { role: 'help', submenu: [] },
+      ]))
+    }
     libraryFolder = join(app.getPath('userData'), 'library')
     library = new LibraryClient(libraryFolder)
     protocol.handle(rendererScheme, serveRenderer(join(__dirname, '../../renderer')))
