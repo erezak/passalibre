@@ -3,15 +3,17 @@ import { constants } from 'node:fs'
 import { lstat, mkdir, open, rename, unlink } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import type { ProxyConfig, Session } from 'electron'
+import type { BookDetails } from '../shared/contracts.js'
 import type { MetadataLookupRequest } from '../shared/metadata-lookup.js'
 import { parseNetworkProxy, type NetworkProxy } from '../shared/network-proxy.js'
+import { findBookCovers } from './cover-download.js'
 import { createOpenLibraryLookup } from './open-library.js'
 
 const settingsFile = 'network-proxy.json'
 const settingsLimit = 4096
 const defaultProxy: NetworkProxy = { mode: 'system' }
-const busy = 'Wait for the current metadata network action to finish.'
-const unavailable = 'Metadata networking is unavailable. Check and save your proxy settings.'
+const busy = 'Wait for the current network action to finish.'
+const unavailable = 'Passalibre networking is unavailable. Check and save your proxy settings.'
 
 async function readProxy(file: string): Promise<NetworkProxy> {
   const initial = await lstat(file, { bigint: true }).catch((error: NodeJS.ErrnoException) => {
@@ -59,25 +61,43 @@ async function writeProxy(file: string, proxy: NetworkProxy) {
 }
 
 function proxyConfig(proxy: NetworkProxy): ProxyConfig {
-  return proxy.mode === 'custom' ? { mode: 'fixed_servers', proxyRules: proxy.url } : { mode: proxy.mode }
+  return proxy.mode === 'custom'
+    ? { mode: 'fixed_servers', proxyRules: proxy.url, proxyBypassRules: '<-loopback>' }
+    : { mode: proxy.mode }
+}
+
+type SessionProxy = Pick<Session, 'setProxy' | 'closeAllConnections'>
+type AppProxyTargets = {
+  sessions?: SessionProxy[]
+  setRuntimeProxy?: (config: ProxyConfig) => Promise<void>
+  fetchCoverRedirect?: (url: URL, init?: RequestInit) => Promise<Response>
 }
 
 export function createMetadataNetwork(profile: string, metadataSession: Pick<Session, 'setProxy' | 'closeAllConnections' | 'fetch'>,
-  now = () => performance.now()) {
+  now = () => performance.now(), targets: AppProxyTargets = {}) {
   const file = join(profile, settingsFile)
   let current = defaultProxy
   let configured = false
   let active = false
-  const lookup = createOpenLibraryLookup((url, init) => metadataSession.fetch(String(url), {
+  const request = (url: URL | RequestInfo, init?: RequestInit) => metadataSession.fetch(String(url), {
     ...init,
     cache: 'no-store',
     referrerPolicy: 'no-referrer',
     bypassCustomProtocolHandlers: true,
-  }), now)
+  })
+  const lookup = createOpenLibraryLookup(request, now)
 
   async function apply(proxy: NetworkProxy) {
-    await metadataSession.setProxy(proxyConfig(proxy))
-    await metadataSession.closeAllConnections()
+    const config = proxyConfig(proxy)
+    const sessions = [metadataSession, ...targets.sessions ?? []]
+    const applied = await Promise.allSettled([
+      ...sessions.map(async target => {
+        await target.setProxy(config)
+        await target.closeAllConnections()
+      }),
+      targets.setRuntimeProxy?.(config),
+    ])
+    if (applied.some(result => result.status === 'rejected')) throw new Error(unavailable)
     lookup.clearCache()
   }
 
@@ -103,6 +123,8 @@ export function createMetadataNetwork(profile: string, metadataSession: Pick<Ses
   }
 
   return {
+    ready,
+    isConfigured: () => configured,
     async getNetworkProxy() {
       await ready
       return { ...current }
@@ -147,6 +169,14 @@ export function createMetadataNetwork(profile: string, metadataSession: Pick<Ses
       return run(async () => {
         if (!configured) throw new Error(unavailable)
         return lookup.loadMatch(id)
+      })
+    },
+
+    findBookCovers(book: Pick<BookDetails, 'title' | 'authors' | 'additional'>) {
+      return run(async () => {
+        if (!configured) throw new Error(unavailable)
+        return findBookCovers((url, init) => init?.redirect === 'manual' && targets.fetchCoverRedirect
+          ? targets.fetchCoverRedirect(url, init) : request(url, init), book)
       })
     },
 

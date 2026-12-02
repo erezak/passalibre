@@ -141,12 +141,12 @@ button:focus-visible, input:focus-visible, select:focus-visible, .divider:focus-
 .inspector-wrap { display: flex; min-width: 0; }
 .inspector { width: var(--inspector-width); overflow: auto; padding: 20px; background: var(--panel); }
 .cover-compact { width: min(100%, 150px); margin: 0 0 16px; }
-.inspector h2 { margin: 0 0 5px; font: 700 24px/1.18 Georgia, serif; overflow-wrap: anywhere; }
+.book-summary h2 { margin: 0 0 5px; font: 700 24px/1.18 Georgia, serif; overflow-wrap: anywhere; }
 .inspector p { color: var(--muted); margin: 0; overflow-wrap: anywhere; }
-.inspector dl { margin: 22px 0; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); padding: 9px 0; }
-.inspector dl > div { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 8px; padding: 3px 0; }
-.inspector dt { color: var(--muted); }
-.inspector dd { margin: 0; overflow-wrap: anywhere; }
+:is(.inspector, .book-details-content) dl { margin: 22px 0; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); padding: 9px 0; }
+:is(.inspector, .book-details-content) dl > div { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 8px; padding: 3px 0; }
+:is(.inspector, .book-details-content) dt { color: var(--muted); }
+:is(.inspector, .book-details-content) dd { margin: 0; overflow-wrap: anywhere; }
 .inspector .primary { width: 100%; }
 .inspector-actions, .metadata-editor, .metadata-editor fieldset, .metadata-editor label { display: grid; gap: 8px; }
 .inspector-actions { margin-top: 14px; }
@@ -180,6 +180,31 @@ button:focus-visible, input:focus-visible, select:focus-visible, .divider:focus-
 .dialog-body { min-height: 0; overflow: auto; }
 .dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; border-top: 1px solid var(--border); }
 .dialog-actions button { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.book-details-dialog { width: min(51rem, calc(100vw - 2rem)); }
+.book-details-content .book-summary { display: grid; grid-template-columns: minmax(64px, 20%) minmax(0, 1fr); align-items: center; gap: 16px; }
+.book-details-content .book-summary p { margin: 0; color: var(--muted); overflow-wrap: anywhere; }
+.book-details-content .cover-compact { margin: 0; }
+.book-details-content .inspector-actions { display: flex; flex-wrap: wrap; align-items: start; }
+.book-details-content .inspector-options { flex-basis: 100%; padding: 8px 0; border-bottom: 1px solid var(--border); }
+.book-details-content .inspector-options button { width: auto; margin-inline-end: 6px; }
+.convert-action { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.convert-action small, .book-detail-notice { color: var(--muted); }
+.book-detail-notice { flex: 1 1 12rem; align-self: center; }
+.book-detail-notice[role="alert"] { color: var(--error); }
+.cover-download > p { margin-top: 0; }
+.cover-download > p:not(:first-child) { margin-top: 12px; }
+.cover-results { display: flex; flex-wrap: wrap; gap: 12px; margin: 14px 0 0; border: 1px solid var(--border); min-width: 0; }
+.cover-results label { display: grid; grid-template-rows: 1fr auto; justify-items: center; cursor: pointer; }
+.cover-results img { width: min(100%, 150px); height: 190px; object-fit: contain; }
+.cover-results span { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 2px 5px; }
+.cover-results small { grid-column: 2; color: var(--muted); }
+.reader-dialog { width: min(57rem, calc(100vw - 2rem)); height: min(850px, calc(100dvh - 2rem)); }
+.reader-dialog .dialog-actions { justify-content: center; }
+.reader-position { display: flex; align-items: center; gap: 6px; }
+.reader-position select { border: 1px solid var(--border); background: var(--panel); color: var(--ink); }
+.reader-chapter { max-width: 64ch; margin-inline: auto; font: 18px/1.65 Georgia, serif; overflow-wrap: anywhere; }
+.reader-chapter h3 { font-size: 1.45em; line-height: 1.25; }
+.reader-chapter p { margin: 0 0 1em; white-space: pre-wrap; }
 .metadata-download > p { margin: 0 0 14px; color: var(--muted); }
 .metadata-download .metadata-error { color: var(--error); margin: 0; }
 .lookup-isbn, .lookup-names { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: 8px; }

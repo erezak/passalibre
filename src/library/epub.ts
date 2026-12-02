@@ -1,9 +1,10 @@
-import { constants } from 'node:fs'
+import { close, constants, fstat, open as openDescriptor } from 'node:fs'
 import { open } from 'node:fs/promises'
 import { posix } from 'node:path'
+import { promisify } from 'node:util'
 import { XMLBuilder, XMLParser, XMLValidator } from 'fast-xml-parser'
 import { imageSize } from 'image-size'
-import { openPromise, type Entry, type ZipFile } from 'yauzl'
+import { fromFdPromise, openPromise, type Entry, type ZipFile } from 'yauzl'
 import { maxBookCommentsLength, parseAdditionalBookMetadata, type AdditionalBookMetadata } from '../shared/contracts.js'
 import { isIsbnType, normalizeIsbn } from '../shared/metadata-lookup.js'
 
@@ -204,7 +205,9 @@ function resolveItem(packagePath: string, href: string) {
 }
 
 async function readEntry(zip: ZipFile, entry: Entry | undefined, limit: number) {
-  if (!entry || entry.uncompressedSize > limit) throw new Error('Missing or oversized EPUB entry.')
+  if (!entry || entry.uncompressedSize > limit || entry.compressedSize > limit + 64 * 1024) {
+    throw new Error('Missing or oversized EPUB entry.')
+  }
   const stream = await zip.openReadStreamPromise(entry)
   const chunks: Buffer[] = []
   let size = 0
@@ -224,6 +227,17 @@ function image(bytes: Buffer): Cover | undefined {
   if (type === 'jpg') return { bytes, mime: 'image/jpeg' }
 }
 
+export function validateCoverImage(bytes: Buffer): Cover {
+  let cover: Cover | undefined
+  if (bytes.length > 0 && bytes.length <= coverLimit) {
+    try { cover = image(bytes) } catch {
+      // Image header parsing can throw for unsupported or truncated input.
+    }
+  }
+  if (!cover) throw new Error('Select a PNG, JPEG, GIF, or WebP within the cover image dimensions limit.')
+  return cover
+}
+
 export async function readCoverImage(path: string): Promise<Cover> {
   const file = await open(path, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0))
   try {
@@ -240,25 +254,46 @@ export async function readCoverImage(path: string): Promise<Cover> {
     }
     const extra = await file.read(Buffer.alloc(1), 0, 1, bytes.length)
     if (extra.bytesRead) throw new Error('The cover file changed while being read.')
-    let cover: Cover | undefined
-    try {
-      cover = image(bytes)
-    } catch {
-      // Image header parsing can throw for unsupported or truncated input.
-    }
-    if (!cover) throw new Error('Select a PNG, JPEG, GIF, or WebP within the cover image dimensions limit.')
-    return cover
+    return validateCoverImage(bytes)
   } finally {
     await file.close()
   }
 }
 
-export async function inspectEpub(file: string, fallbackTitle: string) {
-  const zip = await openPromise(file, { autoClose: false, lazyEntries: true, strictFileNames: true })
+interface EpubPackage {
+  book: { metadata?: Record<string, unknown>; manifest?: { item?: unknown }; spine?: { itemref?: unknown } }
+  opf: Buffer
+  read(path: string, limit: number): Promise<Buffer>
+  resolve(href: string): string | null
+}
+
+const archiveOptions = { autoClose: false, lazyEntries: true, strictFileNames: true }
+
+async function openReaderArchive(file: string) {
+  const flags = constants.O_RDONLY | (constants.O_NONBLOCK ?? 0) | (constants.O_NOFOLLOW ?? 0)
+  const fd = await promisify(openDescriptor)(file, flags)
   try {
+    const info = await promisify(fstat)(fd)
+    if (!info.isFile()) throw new Error('The EPUB must be a regular file.')
+    if (info.size > 512 * 1024 * 1024) throw new Error('EPUB exceeds the 512 MiB reader limit.')
+    // The ZIP object takes ownership of the descriptor once the archive opens.
+    return await fromFdPromise(fd, archiveOptions)
+  } catch (error) {
+    await promisify(close)(fd)
+    throw error
+  }
+}
+
+export async function withEpubPackage<T>(file: string, use: (packageData: EpubPackage) => T | Promise<T>, reading = false) {
+  const zip = reading ? await openReaderArchive(file) : await openPromise(file, archiveOptions)
+  try {
+    if (reading && zip.fileSize > 512 * 1024 * 1024) throw new Error('EPUB exceeds the 512 MiB reader limit.')
     if (zip.entryCount > 10_000) throw new Error('EPUB contains too many entries.')
     const entries = new Map<string, Entry>()
+    let indexSize = 0
     for await (const entry of zip.eachEntry()) {
+      indexSize += entry.fileNameLength + entry.extraFieldLength + entry.fileCommentLength
+      if (reading && indexSize > 8 * 1024 * 1024) throw new Error('EPUB archive index is too large for the reader.')
       if (entries.has(entry.fileName)) throw new Error('EPUB contains duplicate entry names.')
       if (entry.isEncrypted()) throw new Error('Encrypted EPUB entries are unsupported.')
       entries.set(entry.fileName, entry)
@@ -281,7 +316,22 @@ export async function inspectEpub(file: string, fallbackTitle: string) {
     if (!packagePath || !entries.has(packagePath)) throw new Error('EPUB package document is missing.')
     const opf = await readEntry(zip, entries.get(packagePath), xmlLimit)
     const { package: book } = xml(opf)
-    if (!book?.metadata) throw new Error('EPUB metadata is missing.')
+    if (!book || typeof book !== 'object') throw new Error('EPUB package document is invalid.')
+    return await use({ book, opf,
+      read: (path, limit) => readEntry(zip, entries.get(path), limit),
+      resolve: href => {
+        const path = resolveItem(packagePath, href)
+        return path && entries.has(path) ? path : null
+      },
+    })
+  } finally {
+    zip.close()
+  }
+}
+
+export async function inspectEpub(file: string, fallbackTitle: string) {
+  return withEpubPackage(file, async ({ book, opf, read, resolve }) => {
+    if (!book.metadata) throw new Error('EPUB metadata is missing.')
     const titleEntry = asArray(book.metadata.title).find(entry => metadataText(entry))
     const creators = asArray(book.metadata.creator).filter(entry => metadataText(entry)).slice(0, 50)
     const title = metadataText(titleEntry) || fallbackTitle
@@ -295,15 +345,12 @@ export async function inspectEpub(file: string, fallbackTitle: string) {
     const href = coverItem?.['@_href']
     if (href) {
       try {
-        const coverPath = resolveItem(packagePath, href)
-        const entry = coverPath ? entries.get(coverPath) : undefined
-        if (entry) cover = image(await readEntry(zip, entry, coverLimit))
+        const coverPath = resolve(href)
+        if (coverPath) cover = image(await read(coverPath, coverLimit))
       } catch {
         // Covers are optional. Import the validated book when its cover is unusable.
       }
     }
     return { title, authors, cover, metadata: extractMetadata(book.metadata, titleEntry, creators, opf) }
-  } finally {
-    zip.close()
-  }
+  })
 }

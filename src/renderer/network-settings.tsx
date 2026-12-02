@@ -68,7 +68,7 @@ export function NetworkSettings({ api, close }: { api: DesktopApi; close: () => 
       event.preventDefault()
       void save()
     }}>
-      <p>Controls how Passalibre connects to Open Library for metadata lookup.</p>
+      <p>Controls how Passalibre connects to the network, including metadata and cover downloads.</p>
       <fieldset disabled={!stored || Boolean(working)}>
         <label>Proxy mode<select data-dialog-focus value={mode} onChange={event => {
           setMode(event.target.value as NetworkProxy['mode'])

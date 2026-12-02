@@ -31,16 +31,17 @@ These are entry points in the current Passalibre build. Treat them as partial wh
 | Create and attach files | IMP-20, IMP-21, REC-01, REC-02 | Create a record with a title and authors. Attach one EPUB and one PDF to the same stable book folder and open either in its system reader. |
 | Replace an attached file | IMP-22 | Choose and confirm a replacement EPUB or PDF. The selected format changes on the existing record while its metadata, cover, other formats and previous bytes are retained. |
 | Download metadata for one book | MED-27, MDB-01–03, MDB-06–07, MDB-09–10, MDB-12, MDB-15, MDB-21 | Visible ISBN lookup with checksum validation and title/author fallback. Compare the selected Open Library match with the catalog and apply selected fields, including the description where available. ISBN matches also offer edition-specific fields. Download coverage varies by provider record. |
+| Download a cover for one book | MED-27 | Preview and select a cover from Open Library or Google Books using a stored ISBN or the book’s title and author. Cover availability depends on the source and exact match. |
 | Move whole books to Trash and restore them | UI-27, REC-12–13, REC-18–19 | Select books in the cover grid or list and send them to Trash. Restore selected books from the paged Trash view. Their metadata, covers, formats and previous file revisions stay in their managed folders. |
 | Remove and restore formats | REC-14–16, REC-18, REC-20 | Move one or all active formats to Trash. The book stays in the library, and each format can be restored from Manage files. |
 | Save a copy of a chosen format | EXP-01, EXP-05, EXP-15 | Choose an active format and save a byte-for-byte copy outside the library with a portable default file name. |
 | Export selected books | EXP-02–07, EXP-15 | Export all active formats, a specific format, or EPUB first with PDF as fallback. Choose a flat destination or one folder per record. File names use the catalog ID to separate same-title books. |
 | Export catalog metadata and covers | EXP-11–12 | Optionally save OPF metadata and catalog cover images beside the book files. Catalog-only records can export OPF. A cover reference is included when the corresponding cover was saved. |
-| Inspect and open a book | REC-03, DET-01, DET-02, DET-04, DET-09, FNT-06 | Inspect title, authors, cover, format, and import date. Hand an EPUB to the operating system's default reader. The integrated reader remains open under RDR. |
+| Inspect and open a book | REC-03, DET-01, DET-02, DET-04, DET-09, FNT-06, RDR-01 (partial), RDR-08 | Double-click a book or press E to open Book Details. Press V for the built-in EPUB text reader with continuous scrolling and next/previous section navigation. The system reader remains available. |
 | Change appearance | CFG-01, CFG-02 | Bundled Parchment and Evergreen themes. |
 | Run on desktop | SYS-01–03, SYS-14 | Windows, macOS, and Linux source and packaged smoke tests pass. Interactive installation and accessibility acceptance remain open. |
 
-Physical-library selection, additional formats, and the integrated reader remain open. The compact list lacks configurable columns, and the sidebar lacks the category browser.
+Physical-library selection, additional formats, and full EPUB rendering remain open. The compact list lacks configurable columns, and the sidebar lacks the category browser.
 
 ## Implementation order
 

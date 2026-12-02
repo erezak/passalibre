@@ -155,3 +155,9 @@ Metadata lookup and comparison now use a viewport-sized dialog with a scrollable
 ## Slice 23 · Visible ISBN search and book descriptions
 
 The download form always shows ISBN, title, and author. A filled ISBN takes priority. Clearing it enables a title and author search. The selected Open Library match loads its description from the work or ISBN edition record when available. An ISBN match can also provide language codes. Failed detail requests preserve the initial suggestions and can be retried. Downloaded descriptions use plain text in the catalog Comments field. Replacing existing comments requires selecting the Description change. Online covers, more metadata sources, and bulk lookup remain open.
+
+## Slice 24 · Book Details, EPUB reading and online covers
+
+Double-click or press **E** on a selected book to open **Book details**. Use the same screen to edit fields, download metadata or a cover, and manage files. **Convert…** marks the future conversion entry point. Press **V** or choose **Read EPUB** to open the active EPUB in a local, plain-text reader. It follows the publication spine and supports section navigation. Full publisher layout, inline images, and reading-position persistence remain open.
+
+**Download cover…** looks up the current book in Open Library and Google Books, displays vetted candidates with their sources, and applies the selected preview to the catalog. Coverage varies by provider, and Google Books may require credentials from some networks. The saved network proxy now configures the workspace and provider sessions and Electron runtime networking. External applications have independent network settings.

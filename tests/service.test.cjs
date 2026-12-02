@@ -439,7 +439,15 @@ test('metadata networking persists its route, closes connections and evicts rout
     },
   }
   const optionsFile = join(profile, 'network-proxy.json')
-  const network = createMetadataNetwork(profile, session, () => clock)
+  const workspaceRoutes = []
+  const runtimeRoutes = []
+  const network = createMetadataNetwork(profile, session, () => clock, {
+    sessions: [{
+      async setProxy(config) { workspaceRoutes.push(config) },
+      async closeAllConnections() { workspaceRoutes.push('closed') },
+    }],
+    async setRuntimeProxy(config) { runtimeRoutes.push(config) },
+  })
   const query = { kind: 'title', title: 'A Private Title' }
   deepEqual(await network.getNetworkProxy(), { mode: 'system' })
   equal((await network.lookupBookMetadata(query))[0].title, 'system')
@@ -453,13 +461,16 @@ test('metadata networking persists its route, closes connections and evicts rout
   await network.testMetadataConnection()
   deepEqual(calls.map(call => call[0]), ['setProxy', 'close', 'fetch', 'setProxy', 'close', 'fetch', 'fetch'])
   deepEqual(calls[0][1], { mode: 'system' })
-  deepEqual(calls[3][1], { mode: 'fixed_servers', proxyRules: custom.url })
+  const customConfig = { mode: 'fixed_servers', proxyRules: custom.url, proxyBypassRules: '<-loopback>' }
+  deepEqual(calls[3][1], customConfig)
+  deepEqual(workspaceRoutes, [{ mode: 'system' }, 'closed', customConfig, 'closed'])
+  deepEqual(runtimeRoutes, [{ mode: 'system' }, customConfig])
   equal(calls[6][1], 'https://openlibrary.org/search.json?title=Open+Library&fields=key&limit=1')
   equal(new URL(calls[5][1]).searchParams.get('title'), 'A Private Title')
 
   const reopened = createMetadataNetwork(profile, session, () => clock)
   deepEqual(await reopened.getNetworkProxy(), custom)
-  deepEqual(calls.at(-2), ['setProxy', { mode: 'fixed_servers', proxyRules: custom.url }])
+  deepEqual(calls.at(-2), ['setProxy', customConfig])
   deepEqual(await reopened.setNetworkProxy({ mode: 'direct' }), { mode: 'direct' })
   deepEqual(calls.at(-2), ['setProxy', { mode: 'direct' }])
   deepEqual(JSON.parse(await readFile(optionsFile, 'utf8')), { mode: 'direct' })

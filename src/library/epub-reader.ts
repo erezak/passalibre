@@ -1,0 +1,129 @@
+import { XMLParser, XMLValidator } from 'fast-xml-parser'
+import { maxEpubChapters, parseEpubChapterIndex, type EpubChapter } from '../shared/epub-reader.js'
+import { withEpubPackage } from './epub.js'
+
+const chapterBytes = 1024 * 1024
+const maxChapterText = 120_000
+const maxBlocks = 2000
+const supportedTypes = new Set(['application/xhtml+xml', 'text/html'])
+const blockTags = new Set([
+  'address', 'article', 'aside', 'blockquote', 'caption', 'dd', 'div', 'dl', 'dt', 'figcaption', 'figure',
+  'footer', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'header', 'li', 'main', 'p', 'pre', 'section', 'td', 'th',
+])
+const skippedTags = new Set([
+  'audio', 'canvas', 'embed', 'head', 'iframe', 'math', 'noscript', 'object', 'rp', 'rt',
+  'script', 'style', 'svg', 'template', 'textarea', 'title', 'video',
+])
+const parser = new XMLParser({
+  preserveOrder: true,
+  ignoreAttributes: true,
+  removeNSPrefix: true,
+  transformTagName: name => name.toLowerCase(),
+  parseTagValue: false,
+  trimValues: false,
+  htmlEntities: true,
+  maxNestedTags: 100,
+})
+
+type XmlNode = Record<string, unknown>
+const list = (value: unknown): unknown[] => value == null ? [] : Array.isArray(value) ? value : [value]
+
+function attr(node: unknown, name: string) {
+  const value = (node as XmlNode | null)?.[`@_${name}`]
+  return typeof value === 'string' ? value.trim() : ''
+}
+
+function embeddedDocument(bytes: Buffer): XmlNode[] {
+  const content = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+  // Remove the optional HTML or XHTML declaration without resolving its external DTD.
+  const markup = content.replace(/^(\s*(?:<\?xml[^?]*\?>\s*)?)<!DOCTYPE\s+html(?:\s+(?:SYSTEM\s+["'][^"'<>\[\]]*["']|PUBLIC\s+["'][^"'<>\[\]]*["']\s+["'][^"'<>\[\]]*["']))?\s*>/i, '$1')
+  if (markup.includes('\0') || /<!\s*(DOCTYPE|ENTITY)\b/i.test(markup) ||
+      XMLValidator.validate(markup) !== true) throw new Error('This EPUB chapter does not contain supported XHTML.')
+  return parser.parse(markup) as XmlNode[]
+}
+
+function child(nodes: unknown, tag: string): XmlNode[] | undefined {
+  if (!Array.isArray(nodes)) return
+  return nodes.find((node: XmlNode) => Array.isArray(node[tag]))?.[tag]
+}
+
+function extractText(nodes: XmlNode[], append: (part: string) => void, flush: () => void, stop: () => boolean) {
+  for (const node of nodes) {
+    if (stop()) break
+    for (const [tag, value] of Object.entries(node)) {
+      if (tag === '#text' && typeof value === 'string') append(value)
+      if (tag === 'br' || tag === 'hr') flush()
+      if (!Array.isArray(value) || !/^[a-z]/.test(tag) || skippedTags.has(tag)) continue
+      const block = blockTags.has(tag)
+      if (block) flush()
+      extractText(value, append, flush, stop)
+      if (block) flush()
+    }
+  }
+}
+
+function trimText(value: string) {
+  return value.replace(/[\t\n\r\f \u00a0]+/g, ' ').trim()
+}
+
+function sliceText(value: string, max: number) {
+  return value.slice(0, max).replace(/[\uD800-\uDBFF]$/, '')
+}
+
+function readText(bytes: Buffer) {
+  const html = child(embeddedDocument(bytes), 'html')
+  const body = child(html, 'body')
+  if (!body) throw new Error('The EPUB chapter has no text document.')
+  const titleParts: string[] = []
+  extractText(child(child(html, 'head'), 'title') ?? [], part => titleParts.push(part), () => {}, () => false)
+  const title = sliceText(trimText(titleParts.join('')), 500) || undefined
+
+  const blocks: string[] = []
+  let textLength = 0
+  let truncated = false
+  let pending: string[] = []
+  function flush() {
+    const block = trimText(pending.join(''))
+    pending = []
+    if (!block || truncated) return
+    if (blocks.length === maxBlocks) {
+      truncated = true
+      return
+    }
+    const remaining = maxChapterText - textLength
+    const bounded = sliceText(block, remaining)
+    if (bounded) {
+      blocks.push(bounded)
+      textLength += bounded.length
+    }
+    if (bounded.length < block.length) truncated = true
+  }
+  extractText(body, part => pending.push(part), flush, () => truncated)
+  flush()
+  return { title, blocks, truncated }
+}
+
+export async function readEpubChapter(file: string, chapterIndex: number): Promise<EpubChapter> {
+  const index = parseEpubChapterIndex(chapterIndex)
+  return withEpubPackage(file, async ({ book, resolve, read }) => {
+    const spine = list(book.spine?.itemref)
+    if (spine.length > maxEpubChapters) throw new Error('EPUB contains too many spine entries.')
+    const manifest = new Map<string, string>()
+    for (const item of list(book.manifest?.item)) {
+      const id = attr(item, 'id')
+      if (id && supportedTypes.has(attr(item, 'media-type'))) manifest.set(id, attr(item, 'href'))
+    }
+    const chapters: string[] = []
+    for (const item of spine) {
+      if (attr(item, 'linear') === 'no') continue
+      const href = manifest.get(attr(item, 'idref'))
+      if (!href) continue
+      let path: string | null
+      try { path = resolve(href) } catch { continue }
+      if (path) chapters.push(path)
+    }
+    if (!chapters.length) throw new Error('This EPUB has no readable text chapters.')
+    if (index >= chapters.length) throw new Error('The requested EPUB chapter is unavailable.')
+    return { index, total: chapters.length, ...readText(await read(chapters[index], chapterBytes)) }
+  }, true)
+}

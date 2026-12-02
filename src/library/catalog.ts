@@ -5,7 +5,8 @@ import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } 
 import { DatabaseSync } from 'node:sqlite'
 import { bookIdPattern, bookPageSize, isBookFormat, legacyLibraryMessage, parseBookEditRequest, parseBookFormatSelection, parseBookMetadata, parseBookPageRequest, parseTrashIds, type Book, type BookDetails, type BookFormat, type BookMetadata, type BookPage, type BookSort, type ImportResult, type TrashMutation, type Workspace } from '../shared/contracts.js'
 import { bookStoragePath, isStoppedProcess, managedBookPath, reconcilePendingCopies, removeEmptyBookFolder, removeInterruptedBook, removeUnindexedFile, requireDirectory, stagedBookPath } from './book-storage.js'
-import { inspectEpub, readCoverImage, type Cover } from './epub.js'
+import { inspectEpub, readCoverImage, validateCoverImage, type Cover } from './epub.js'
+import { readEpubChapter } from './epub-reader.js'
 import { loadExtensions } from './extensions.js'
 import { readThemeImage } from './theme-styles.js'
 
@@ -400,14 +401,28 @@ export class Catalog {
   async setBookCover(id: string, source: string | null): Promise<BookDetails> {
     if (!bookIdPattern.test(id)) throw new Error('Invalid book ID.')
     const cover = source === null ? undefined : await readCoverImage(source)
+    return this.updateCover(id, cover)
+  }
+
+  applyDownloadedCover(id: string, bytes: Uint8Array, revision: number) {
+    if (!bookIdPattern.test(id)) throw new Error('Invalid book ID.')
+    return this.updateCover(id, validateCoverImage(Buffer.from(bytes)), revision)
+  }
+
+  private updateCover(id: string, cover?: Cover, revision?: number): BookDetails {
     return this.transaction(() => {
       const mutation = this.database.prepare(`
         UPDATE books SET cover = ?, cover_mime = ?, cover_revision = cover_revision + 1, last_modified = ?
-        WHERE id = ? AND trashed_at IS NULL
-      `).run(cover?.bytes ?? null, cover?.mime ?? null, new Date().toISOString(), id)
-      if (!mutation.changes) throw new Error('This book is no longer in the library.')
+        WHERE id = ? AND trashed_at IS NULL AND (? IS NULL OR cover_revision = ?)
+      `).run(cover?.bytes ?? null, cover?.mime ?? null, new Date().toISOString(), id, revision ?? null, revision ?? null)
+      if (!mutation.changes) throw new Error(revision === undefined ? 'This book is no longer in the library.'
+        : 'The book or its cover changed. Search for covers again.')
       return this.bookDetails(id)!
     })
+  }
+
+  async readEpubChapter(id: string, index: number) {
+    return readEpubChapter(await this.original(id, 'epub'), index)
   }
 
   async original(id: string, format?: BookFormat): Promise<string> {

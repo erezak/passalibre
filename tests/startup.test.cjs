@@ -47,8 +47,11 @@ test('the compiled preload exposes the IPC bridge without Node module globals', 
   await api.moveBookFormatsToTrash('one', ['epub', 'pdf'])
   await api.restoreBookFormats('one', ['pdf'])
   await api.chooseBookCover('one')
+  await api.findBookCovers('one')
+  await api.applyBookCover('one', 'token', 1)
   await api.removeBookCover('one')
   await api.openBook('one', 'pdf')
+  await api.readEpubChapter('one', 2)
   await api.saveBookCopy('one', 'pdf')
   const exportOptions = { format: 'all', layout: 'flat' }
   await api.exportBooks(['one'], exportOptions)
@@ -59,7 +62,8 @@ test('the compiled preload exposes the IPC bridge without Node module globals', 
     ['set-network-proxy', proxy], ['test-metadata-connection'], ['create-book', metadata],
     ['attach-book-file', 'one'], ['replace-book-file', 'one', 'epub'],
     ['move-book-formats-to-trash', 'one', ['epub', 'pdf']], ['restore-book-formats', 'one', ['pdf']],
-    ['choose-book-cover', 'one'], ['remove-book-cover', 'one'], ['open-book', 'one', 'pdf'],
+    ['choose-book-cover', 'one'], ['find-book-covers', 'one'], ['apply-book-cover', 'one', 'token', 1],
+    ['remove-book-cover', 'one'], ['open-book', 'one', 'pdf'], ['read-epub-chapter', 'one', 2],
     ['save-book-copy', 'one', 'pdf'], ['export-books', ['one'], exportOptions], ['import-folder', true]])
 })
 
@@ -155,6 +159,69 @@ test('the production renderer mounts All Books without a global React', async ()
     const importButton = [...window.document.querySelectorAll('button')].find(button =>
       button.textContent.includes('Import EPUBs'))
     ok(importButton && !importButton.disabled)
+  } finally {
+    window.close()
+  }
+})
+
+test('book details, cover previews and EPUB reading are reached from the selected book', async () => {
+  const book = { id: '1', title: 'The Folio', authors: ['Ada Grove'], importedAt: '2024-10-01T00:00:00.000Z',
+    hasCover: false, formats: ['epub'] }
+  const api = workspaceFixture([book])
+  const reads = []
+  const applied = []
+  api.findBookCovers = async id => {
+    equal(id, book.id)
+    return { token: 'preview-for-one', candidates: [
+      { source: 'Open Library', preview: 'data:image/png;base64,AQ==', width: 80, height: 100 },
+      { source: 'Google Books', preview: 'data:image/png;base64,Ag==', width: 100, height: 150 },
+    ], unavailable: [] }
+  }
+  api.applyBookCover = async (...args) => {
+    applied.push(args)
+    Object.assign(book, { hasCover: true, coverRevision: 1 })
+    return api.bookDetails(book.id)
+  }
+  api.readEpubChapter = async (id, index) => {
+    reads.push([id, index])
+    return { index, total: 2, title: 'Chapter ' + (index + 1),
+      blocks: [index ? 'The end.' : '<script>written as text</script>'], truncated: false }
+  }
+  const window = await bootWorkspace(api)
+  const key = (target, key, options = {}) => target.dispatchEvent(new window.KeyboardEvent('keydown', { bubbles: true, key, ...options }))
+  const button = (scope, name) => [...window.document.querySelectorAll(scope + ' button')].find(button => button.textContent.trim() === name)
+  const query = selector => window.document.querySelector(selector)
+  try {
+    const tile = await until(() => { const tile = query('.book-tile'); ok(tile); return tile })
+    tile.click()
+    await until(() => ok(button('.inspector', 'Book details…')))
+    key(query('input[type=search]'), 'e')
+    key(tile, 'e', { ctrlKey: true })
+    equal(Boolean(query('.book-details-dialog')), false)
+    key(tile, 'e')
+    await until(() => ok(button('.book-details-dialog', 'Download metadata…')))
+    equal(button('.book-details-dialog', 'Convert…').disabled, true)
+    button('.book-details-dialog', 'Close details').click()
+    await until(() => equal(Boolean(query('.book-details-dialog')), false))
+    tile.dispatchEvent(new window.MouseEvent('dblclick', { bubbles: true }))
+    await until(() => ok(button('.book-details-dialog', 'Download cover…')))
+    button('.book-details-dialog', 'Download cover…').click()
+    await until(() => ok(button('.workspace-dialog', 'Search for covers')))
+    button('.workspace-dialog', 'Search for covers').click()
+    await until(() => equal(window.document.querySelectorAll('.cover-results img').length, 2))
+    deepEqual(applied, [])
+    window.document.querySelectorAll('.cover-results input')[1].click()
+    button('.workspace-dialog', 'Use selected cover').click()
+    await until(() => equal(Boolean(query('.cover-download')), false))
+    deepEqual(applied, [['1', 'preview-for-one', 1]])
+    button('.book-details-dialog', 'Close details').click()
+    await until(() => equal(Boolean(query('.book-details-dialog')), false))
+    key(window.document.body, 'v')
+    await until(() => equal(query('.reader-chapter p')?.textContent, '<script>written as text</script>'))
+    equal(query('.reader-chapter script'), null)
+    button('.reader-dialog', 'Next').click()
+    await until(() => equal(query('.reader-chapter p')?.textContent, 'The end.'))
+    deepEqual(reads, [['1', 0], ['1', 1]])
   } finally {
     window.close()
   }

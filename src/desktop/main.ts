@@ -1,7 +1,9 @@
+import { randomUUID } from 'node:crypto'
 import { appendFile } from 'node:fs/promises'
 import { basename, extname, join } from 'node:path'
 import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, session, shell } from 'electron'
 import { CoverCache } from './cover-cache.js'
+import { fetchCoverRedirect } from './cover-download.js'
 import { LibraryClient } from './library-client.js'
 import { createMetadataNetwork } from './network-settings.js'
 import { saveBookCopy } from './save-book-copy.js'
@@ -9,6 +11,7 @@ import { exportSelectedBooks } from './book-export.js'
 import { bookCopyFilename } from '../library/book-storage.js'
 import { bookIdPattern, isBookFormat, parseBookEditRequest, parseBookExportRequest, parseBookFormatSelection, parseBookMetadata, parseBookPageRequest, parseTrashIds, type ImportResult } from '../shared/contracts.js'
 import { parseMetadataLookupRequest, parseOpenLibraryId } from '../shared/metadata-lookup.js'
+import { parseEpubChapterIndex } from '../shared/epub-reader.js'
 import { rendererScheme, rendererUrl, serveRenderer } from './renderer-protocol.js'
 import { serveTheme, themeScheme } from './theme-protocol.js'
 
@@ -69,7 +72,18 @@ function createWindow() {
 
 function registerHandlers(client: LibraryClient) {
   const covers = new CoverCache()
-  const metadataNetwork = createMetadataNetwork(app.getPath('userData'), session.fromPartition('passalibre-metadata', { cache: false }))
+  const workspaceSession = session.defaultSession
+  const providerSession = session.fromPartition('passalibre-metadata', { cache: false })
+  const network = createMetadataNetwork(app.getPath('userData'), providerSession, undefined, {
+    sessions: [workspaceSession],
+    setRuntimeProxy: config => app.setProxy(config),
+    fetchCoverRedirect: (url, init) => fetchCoverRedirect(providerSession, url, init),
+  })
+  const remoteRequests = { urls: ['http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*'] }
+  for (const target of [workspaceSession, providerSession]) {
+    target.webRequest.onBeforeRequest(remoteRequests, (_details, callback) => callback({ cancel: !network.isConfigured() }))
+  }
+  let coverSearch: { id: string; token: string; revision: number; expires: number; images: Uint8Array[] } | undefined
   function handle(channel: string, action: (...args: unknown[]) => unknown) {
     ipcMain.handle(channel, (event, ...args: unknown[]) => {
       const frame = event.senderFrame
@@ -103,11 +117,11 @@ function registerHandlers(client: LibraryClient) {
     const request = parseBookEditRequest(id, metadata)
     return client.call('editBook', request.id, request.metadata)
   })
-  handle('lookup-book-metadata', request => metadataNetwork.lookupBookMetadata(parseMetadataLookupRequest(request)))
-  handle('load-metadata-match', id => metadataNetwork.loadMetadataMatch(parseOpenLibraryId(id)))
-  handle('get-network-proxy', () => metadataNetwork.getNetworkProxy())
-  handle('set-network-proxy', value => metadataNetwork.setNetworkProxy(value))
-  handle('test-metadata-connection', () => metadataNetwork.testMetadataConnection())
+  handle('lookup-book-metadata', request => network.lookupBookMetadata(parseMetadataLookupRequest(request)))
+  handle('load-metadata-match', id => network.loadMetadataMatch(parseOpenLibraryId(id)))
+  handle('get-network-proxy', () => network.getNetworkProxy())
+  handle('set-network-proxy', value => network.setNetworkProxy(value))
+  handle('test-metadata-connection', () => network.testMetadataConnection())
   handle('create-book', metadata => client.call('createBook', parseBookMetadata(metadata)))
   handle('set-theme', id => {
     if (typeof id !== 'string' || id.length > 80) throw new Error('Invalid theme ID.')
@@ -195,6 +209,35 @@ function registerHandlers(client: LibraryClient) {
     if (typeof id !== 'string' || !bookIdPattern.test(id)) throw new Error('Invalid book ID.')
     return client.call('setBookCover', id, null)
   })
+  handle('find-book-covers', async id => {
+    if (typeof id !== 'string' || !bookIdPattern.test(id)) throw new Error('Invalid book ID.')
+    const book = await client.call('bookDetails', id)
+    if (!book) throw new Error('This book is no longer in the library.')
+    const { candidates, unavailable } = await network.findBookCovers(book)
+    const token = randomUUID()
+    coverSearch = { id, token, revision: book.coverRevision ?? 0, expires: performance.now() + 10 * 60_000,
+      images: candidates.map(({ bytes }) => bytes) }
+    return {
+      token, unavailable,
+      candidates: candidates.map(({ source, bytes, mime, width, height }) => ({
+        source, preview: `data:${mime};base64,${Buffer.from(bytes).toString('base64')}`, width, height,
+      })),
+    }
+  })
+  handle('apply-book-cover', async (id, token, index) => {
+    if (!coverSearch || id !== coverSearch.id || token !== coverSearch.token || performance.now() >= coverSearch.expires ||
+        typeof index !== 'number' || !Number.isInteger(index) || !coverSearch.images[index]) {
+      throw new Error('These cover results are no longer available. Search again.')
+    }
+    const { id: bookId, revision, images } = coverSearch
+    const updated = await client.call('applyDownloadedCover', bookId, images[index], revision)
+    if (coverSearch?.token === token) coverSearch = undefined
+    return updated
+  })
+  handle('read-epub-chapter', (id, index) => {
+    if (typeof id !== 'string' || !bookIdPattern.test(id)) throw new Error('Invalid book ID.')
+    return client.call('readEpubChapter', id, parseEpubChapterIndex(index))
+  })
   handle('open-book', async (id, format) => {
     if (typeof id !== 'string' || !bookIdPattern.test(id)) throw new Error('Invalid book ID.')
     if (format !== undefined && !isBookFormat(format)) throw new Error('Unsupported book format.')
@@ -265,6 +308,7 @@ function registerHandlers(client: LibraryClient) {
       return new Response(null, { status: 503 })
     }
   })
+  return network.ready
 }
 
 const customProfile = app.commandLine.getSwitchValue('user-data-dir')
@@ -280,7 +324,7 @@ if (!app.requestSingleInstanceLock()) {
     if (window?.isMinimized()) window.restore()
     window?.focus()
   })
-  void app.whenReady().then(() => {
+  void app.whenReady().then(async () => {
     if (process.platform === 'darwin') {
       app.dock?.setIcon(appIcon)
       Menu.setApplicationMenu(Menu.buildFromTemplate([
@@ -295,7 +339,7 @@ if (!app.requestSingleInstanceLock()) {
     libraryFolder = join(app.getPath('userData'), 'library')
     library = new LibraryClient(libraryFolder)
     protocol.handle(rendererScheme, serveRenderer(join(__dirname, '../../renderer')))
-    registerHandlers(library)
+    await registerHandlers(library)
     void library.call('workspace').then(workspace => {
       log(`Library opened. ${workspace.extensionErrors.length} extension manifests rejected.`)
     }).catch(() => log('Library initialization failed.'))

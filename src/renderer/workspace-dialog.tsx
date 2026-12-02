@@ -1,7 +1,7 @@
 import { useId, useLayoutEffect, useRef, type ReactNode } from 'react'
 
-export function WorkspaceDialog({ title, description, close, actions, children }: {
-  title: string; description?: string; close: (() => void) | undefined; actions: ReactNode; children: ReactNode
+export function WorkspaceDialog({ title, description, close, actions, children, className }: {
+  title: string; description?: string; close: (() => void) | undefined; actions: ReactNode; children: ReactNode; className?: string
 }) {
   const label = useId()
   const dialog = useRef<HTMLDialogElement>(null)
@@ -17,7 +17,7 @@ export function WorkspaceDialog({ title, description, close, actions, children }
       if (previous instanceof HTMLElement && previous.isConnected) previous.focus()
     }
   }, [])
-  return <dialog ref={dialog} className="workspace-dialog" aria-labelledby={label} onCancel={event => {
+  return <dialog ref={dialog} className={className ? `workspace-dialog ${className}` : 'workspace-dialog'} aria-labelledby={label} onCancel={event => {
     event.preventDefault()
     close?.()
   }}>

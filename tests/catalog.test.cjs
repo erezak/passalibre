@@ -7,6 +7,7 @@ const { basename, dirname, join } = require('node:path')
 const { tmpdir } = require('node:os')
 const { DatabaseSync } = require('node:sqlite')
 const { Catalog, bookStoragePath } = require('../dist/desktop/library/catalog.js')
+const { readEpubChapter } = require('../dist/desktop/library/epub-reader.js')
 const { bookPageSize, maxBookPageOffset, maxBookQueryLength } = require('../dist/desktop/shared/contracts.js')
 const { makeEpub, png } = require('./fixtures.cjs')
 
@@ -282,8 +283,14 @@ test('replaces and removes the catalog cover without changing the embedded cover
     equal(catalog.cover(book.id, 0), undefined)
     equal(catalog.cover(book.id, updated.coverRevision).mime, 'image/gif')
     deepEqual(Buffer.from(catalog.cover(book.id).bytes), gif)
+    throws(() => catalog.applyDownloadedCover(book.id, png, 0), /cover changed/)
+    throws(() => catalog.applyDownloadedCover(book.id, Buffer.from('not a cover'), 1), /Select a PNG/)
+    deepEqual(Buffer.from(catalog.cover(book.id).bytes), gif)
+    const downloaded = catalog.applyDownloadedCover(book.id, png, 1)
+    equal(downloaded.coverRevision, 2)
+    deepEqual(Buffer.from(catalog.cover(book.id).bytes), png)
     const removed = await catalog.setBookCover(book.id, null)
-    equal(removed.coverRevision, 2)
+    equal(removed.coverRevision, 3)
     equal(removed.hasCover, false)
     equal(catalog.cover(book.id), undefined)
     deepEqual(await readFile(await catalog.original(book.id)), await readFile(source))
@@ -1379,4 +1386,55 @@ test('theme stylesheets reject forbidden rules, files and undeclared images', as
   } finally {
     catalog.close()
   }
+})
+
+test('reads EPUB chapter text in spine order without loading external resources or exposing script and title text inline', async t => {
+  const { folder } = await workspace(t)
+  const file = join(folder, 'reader.epub')
+  await makeEpub(file, { extra: {
+    'EPUB/book.opf': `<package xmlns="http://www.idpf.org/2007/opf">
+      <manifest>
+        <item id="second" href="second.xhtml" media-type="application/xhtml+xml"/>
+        <item id="first" href="chapters/with%20space.xhtml" media-type="application/xhtml+xml"/>
+        <item id="auxiliary" href="aux.xhtml" media-type="application/xhtml+xml"/>
+        <item id="external" href="https://example.invalid/remote.xhtml" media-type="application/xhtml+xml"/>
+        <item id="traversal" href="../../outside.xhtml" media-type="application/xhtml+xml"/>
+      </manifest>
+      <spine><itemref idref="external"/><itemref idref="first"/><itemref idref="auxiliary" linear="no"/>
+        <itemref idref="traversal"/><itemref idref="second"/></spine>
+    </package>`,
+    'EPUB/chapters/with space.xhtml': `<?xml version="1.0"?>
+      <!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN" "https://example.invalid/xhtml.dtd">
+      <html xmlns="http://www.w3.org/1999/xhtml"><head><title>第一章</title><style>hidden style</style></head>
+      <body><p>世<em>界</em>&nbsp;مرحبا &#x1F600;</p><script>ignored</script>
+        <p>Build <a href="https://example.invalid/">words</a> together.<br/>Next line.</p>
+        <svg><text>hidden SVG text</text></svg><p>縦書き</p>
+      </body></html>`,
+    'EPUB/second.xhtml': '<html><body><p>Deuxième chapitre.</p></body></html>',
+    'EPUB/aux.xhtml': '<html><body><p>An auxiliary document.</p></body></html>',
+  } })
+  deepEqual(await readEpubChapter(file, 0), {
+    index: 0, total: 2, title: '第一章', blocks: ['世界 مرحبا 😀', 'Build words together.', 'Next line.', '縦書き'], truncated: false,
+  })
+  deepEqual(await readEpubChapter(file, 1), {
+    index: 1, total: 2, title: undefined, blocks: ['Deuxième chapitre.'], truncated: false,
+  })
+  await rejects(readEpubChapter(file, 2), /chapter is unavailable/)
+  await rejects(readEpubChapter(file, -1), /Invalid EPUB chapter index/)
+})
+
+test('limits chapter input and output and rejects entity declarations', async t => {
+  const { folder } = await workspace(t)
+  const file = join(folder, 'bounded-reader.epub')
+  const book = text => makeEpub(file, { extra: { 'EPUB/chapter.xhtml': text } })
+  await book('<!DOCTYPE html [<!ENTITY example "fixture text">]><html><body>&example;</body></html>')
+  await rejects(readEpubChapter(file, 0), /supported XHTML/)
+  await book(`<html><body><p>${'a'.repeat(1024 * 1024)}</p></body></html>`)
+  await rejects(readEpubChapter(file, 0), /oversized EPUB entry/)
+  await book(`<html><body><p>a${'📚'.repeat(60_001)}</p><p>End</p></body></html>`)
+  const chapter = await readEpubChapter(file, 0)
+  equal(chapter.truncated, true)
+  equal(chapter.blocks.length, 1)
+  equal(chapter.blocks[0].length, 119_999)
+  ok(chapter.blocks[0].endsWith('📚'))
 })

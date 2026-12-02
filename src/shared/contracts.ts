@@ -1,5 +1,6 @@
 import type { NetworkProxy } from './network-proxy.js'
 import type { MetadataLookupRequest, MetadataMatch } from './metadata-lookup.js'
+import type { EpubChapter } from './epub-reader.js'
 
 export const bookIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
 export const bookPageSize = 100
@@ -276,6 +277,12 @@ export function parseBookExportRequest(ids: unknown, options: unknown) {
   return { ids: selected, options: { format, layout, includeMetadata, includeCover } satisfies BookExportOptions }
 }
 
+export interface CoverSearch {
+  token: string
+  candidates: { source: string; preview: string; width: number; height: number }[]
+  unavailable: string[]
+}
+
 export interface DesktopApi {
   workspace(): Promise<Workspace>
   bookPage(query: string, offset: number, sort?: BookSort): Promise<BookPage>
@@ -295,10 +302,13 @@ export interface DesktopApi {
   moveBookFormatsToTrash(id: string, formats: BookFormat[]): Promise<BookDetails>
   restoreBookFormats(id: string, formats: BookFormat[]): Promise<BookDetails>
   chooseBookCover(id: string): Promise<BookDetails | null>
+  findBookCovers(id: string): Promise<CoverSearch>
+  applyBookCover(id: string, token: string, index: number): Promise<BookDetails>
   removeBookCover(id: string): Promise<BookDetails>
   importBooks(): Promise<ImportResult>
   importFolder(recursive: boolean): Promise<ImportResult | null>
   openBook(id: string, format?: BookFormat): Promise<void>
+  readEpubChapter(id: string, index: number): Promise<EpubChapter>
   saveBookCopy(id: string, format: BookFormat): Promise<boolean>
   exportBooks(ids: string[], options: BookExportOptions): Promise<BookExportResult | null>
   setTheme(id: string): Promise<void>

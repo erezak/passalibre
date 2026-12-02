@@ -6,7 +6,10 @@ import icon from '../../resources/branding/icon.png'
 import './style.css'
 import { MetadataDetails, MetadataEditor } from './metadata-editor'
 import { MetadataDownload } from './metadata-download'
+import { CoverDownload } from './cover-download'
+import { EpubReader } from './epub-reader'
 import { NetworkSettings } from './network-settings'
+import { WorkspaceDialog } from './workspace-dialog'
 import { VirtualBookGrid } from './virtual-book-grid'
 import { WorkspaceTabBar } from './workspace-tab-bar'
 import { addTab, closeTab, hasTabSpace, loadTabSession, moveTab, restoreTab, saveTabSession, type LibraryTab, type LibraryView, type TabSession } from './workspace-tabs'
@@ -115,9 +118,12 @@ function ExportSelection({ disabled, start }: {
   </details>
 }
 
-function InspectorBook({ book, open, save, download, attach, replace, changeFormats, saveCopy, changeCover }: {
+function InspectorBook({ book, open, read, save, download, downloadCover, showDetails, attach, replace, changeFormats, saveCopy, changeCover }: {
   book: BookDetails; open: (format: BookFormat) => void; save: (metadata: BookMetadata) => Promise<void>; attach: () => Promise<void>
   download: () => void
+  read?: () => void
+  downloadCover: () => void
+  showDetails?: () => void
   replace: (format: BookFormat) => Promise<void>
   changeFormats: (formats: BookFormat[], restore: boolean) => Promise<void>
   saveCopy: (format: BookFormat) => Promise<void>
@@ -166,18 +172,27 @@ function InspectorBook({ book, open, save, download, attach, replace, changeForm
   }
 
   return <>
-    <Cover book={book} compact />
-    <h2>{book.title}</h2>
-    <p>{book.authors.join(', ') || 'Unknown author'}</p>
+    <div className="book-summary">
+      <Cover book={book} compact />
+      <div>
+        <h2 dir="auto">{book.title}</h2>
+        <p dir="auto">{book.authors.join(', ') || 'Unknown author'}</p>
+      </div>
+    </div>
     <div className="inspector-actions">
-      {book.formats.map(format => <button key={format} className="primary" disabled={replacing !== undefined || changingFormats} onClick={() => open(format)}>
-        {book.formats.length === 1 ? 'Open in reader' : `Open ${format.toUpperCase()}`}
+      {read && book.formats.includes('epub') && <button type="button" className="primary" aria-keyshortcuts="V"
+        disabled={unavailable} onClick={read}>Read EPUB</button>}
+      {book.formats.map(format => <button key={format} className={read && format === 'epub' ? 'outline' : 'primary'}
+        disabled={replacing !== undefined || changingFormats} onClick={() => open(format)}>
+        {read && format === 'epub' ? 'Open EPUB in default app' :
+          book.formats.length === 1 ? 'Open in reader' : `Open ${format.toUpperCase()}`}
       </button>)}
       {book.formats.length + trashedFormats.length < 2 && <button className="outline" disabled={unavailable} onClick={async () => {
         if (attaching) return
         setAttaching(true)
         try { await attach() } finally { setAttaching(false) }
       }}>{attaching ? 'Attaching…' : 'Attach file…'}</button>}
+      {showDetails && <button className="outline" disabled={unavailable} aria-keyshortcuts="E" onClick={showDetails}>Book details…</button>}
       <button className="outline" ref={editButton} disabled={unavailable} onClick={() => setEditing(true)}>Edit details</button>
       <button className="outline" disabled={unavailable} onClick={event => {
         event.currentTarget.focus({ preventScroll: true })
@@ -202,11 +217,17 @@ function InspectorBook({ book, open, save, download, attach, replace, changeForm
         {trashedFormats.map(format => <button key={format} className="outline" disabled={unavailable}
           onClick={() => void changeFormatTrash([format], true)}>Restore {format.toUpperCase()}</button>)}
       </details>}
+      {!showDetails && <button className="outline" disabled={unavailable} onClick={downloadCover}>Download cover…</button>}
       <details className="inspector-options">
         <summary>Cover options</summary>
+        {showDetails && <button className="outline" disabled={unavailable} onClick={downloadCover}>Download cover…</button>}
         <button className="outline" disabled={unavailable} onClick={() => void updateCover(false)}>Choose cover…</button>
         {book.hasCover && <button className="outline" disabled={unavailable} onClick={() => void updateCover(true)}>Remove cover</button>}
       </details>
+      {!showDetails && <div className="convert-action">
+        <button type="button" className="outline" disabled aria-describedby="convert-status">Convert…</button>
+        <small id="convert-status">Format conversion is not available yet.</small>
+      </div>}
     </div>
     <MetadataDetails book={book} />
   </>
@@ -304,7 +325,10 @@ function App({ api }: { api: DesktopApi }) {
   const page = results?.revision === refresh ? results.pages.get(pageKey) : undefined
   const searchFailed = failedSearch?.key === pageKey && failedSearch.revision === refresh
   const [selection, setSelection] = useState<BookDetails | null>(null)
+  const [detailsId, setDetailsId] = useState<string>()
+  const [reader, setReader] = useState<{ id: string; title?: string }>()
   const [downloadTarget, setDownloadTarget] = useState<BookDetails>()
+  const [coverTarget, setCoverTarget] = useState<BookDetails>()
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [sidebar, setSidebar] = useState(true)
   const [inspector, setInspector] = useState(true)
@@ -313,6 +337,7 @@ function App({ api }: { api: DesktopApi }) {
   const [rightWidth, setRightWidth] = useState(282)
   const search = useRef<HTMLInputElement>(null)
   const book = selection?.id === selected ? selection : null
+  const details = selection?.id === detailsId ? selection : null
   const loadPage = useCallback((offset: number) => api.bookPage(query, offset, sort), [api, query, sort])
 
   useEffect(() => {
@@ -369,6 +394,26 @@ function App({ api }: { api: DesktopApi }) {
     })
     return () => { active = false }
   }, [activeTab.id, api, selected, refresh, trashOpen])
+
+  useEffect(() => {
+    if (!selected || trashOpen || checked || reader || downloadTarget || coverTarget || settingsOpen) return
+    function shortcut(event: globalThis.KeyboardEvent) {
+      if (event.defaultPrevented || event.repeat || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+      if (event.key !== 'e' && event.key !== 'v') return
+      const target = event.target
+      if ((document.querySelector('dialog[open]') && !(detailsId && event.key === 'v')) ||
+          (target instanceof Element && target.closest('input, textarea, select, [role="textbox"], [contenteditable]:not([contenteditable="false"])'))) return
+      event.preventDefault()
+      if (event.key === 'e') {
+        setNotice(undefined)
+        setDetailsId(selected)
+      } else if (selected) {
+        setReader({ id: selected, title: book?.title })
+      }
+    }
+    window.addEventListener('keydown', shortcut)
+    return () => window.removeEventListener('keydown', shortcut)
+  }, [selected, trashOpen, checked, detailsId, reader, downloadTarget, coverTarget, settingsOpen, book?.title])
 
   useEffect(() => {
     const keep = new Set([...session.tabs, ...session.closed].map(tab => tab.id))
@@ -582,6 +627,13 @@ function App({ api }: { api: DesktopApi }) {
     }
   }
 
+  async function applyCover(id: string, token: string, index: number) {
+    const updated = await api.applyBookCover(id, token, index)
+    setSelection(current => current?.id === updated.id ? updated : current)
+    setRefresh(value => value + 1)
+    setNotice({ tone: 'normal', text: 'Book cover updated.' })
+  }
+
   async function importBooks(recursive?: boolean) {
     if (trashMutation.current || exportInProgress.current) return
     setBusy(true)
@@ -631,12 +683,29 @@ function App({ api }: { api: DesktopApi }) {
     search.current?.focus()
   }
 
-  async function openBook(id: string, format?: BookFormat) {
+  async function openBook(book: Book, format: BookFormat) {
     try {
-      await api.openBook(id, format)
+      await api.openBook(book.id, format)
     } catch {
       setNotice({ tone: 'error', text: 'Could not open the book file. Check the file and your default reader.' })
     }
+  }
+
+  function showBookDetails(id: string) {
+    setNotice(undefined)
+    setDetailsId(id)
+  }
+
+  function bookActions(book: BookDetails, fullDetails = false) {
+    return <InspectorBook key={`${activeTab.id}:${book.id}`} book={book}
+      open={format => void openBook(book, format)} save={metadata => saveBook(book.id, metadata)}
+      read={fullDetails ? () => setReader({ id: book.id, title: book.title }) : undefined}
+      showDetails={fullDetails ? undefined : () => showBookDetails(book.id)}
+      download={() => setDownloadTarget(book)} downloadCover={() => setCoverTarget(book)}
+      attach={() => updateBookFile(book.id)} replace={format => updateBookFile(book.id, format)}
+      changeFormats={(formats, restore) => changeBookFormats(book.id, formats, restore)}
+      saveCopy={format => saveCopy(book.id, format)}
+      changeCover={remove => changeCover(book.id, remove)} />
   }
 
   const words = total === 1 ? 'book' : 'books'
@@ -759,7 +828,11 @@ function App({ api }: { api: DesktopApi }) {
                   return <button className={`${view === 'list' ? 'book-row' : 'book-tile'}${pressed ? ' selected' : ''}${checked ? ' bulk-choice' : ''}`}
                     aria-pressed={pressed} disabled={!!checked && (trashBusy || (!pressed && checked.size === maxTrashBatch))}
                     onClick={() => checked ? toggleBook(item.id) : selectBook(item)}
-                    onDoubleClick={() => { if (!checked && item.formats.length) void openBook(item.id) }}>
+                    onDoubleClick={() => {
+                      if (checked) return
+                      selectBook(item)
+                      showBookDetails(item.id)
+                    }}>
                     {view === 'covers' && <Cover book={item} />}
                     <strong>{item.title}</strong>
                     <span>{item.authors.join(', ') || 'Unknown author'}</span>
@@ -786,13 +859,7 @@ function App({ api }: { api: DesktopApi }) {
             <aside className="inspector" aria-label="Book details">
               {creatingTab === activeTab.id ? <MetadataEditor key={activeTab.id} save={createBook}
                 close={() => setCreatingTab(current => current === activeTab.id ? undefined : current)} />
-                : book ? <InspectorBook key={`${activeTab.id}:${book.id}`} book={book}
-                  open={format => void openBook(book.id, format)} save={metadata => saveBook(book.id, metadata)}
-                  download={() => setDownloadTarget(book)}
-                  attach={() => updateBookFile(book.id)} replace={format => updateBookFile(book.id, format)}
-                  changeFormats={(formats, restore) => changeBookFormats(book.id, formats, restore)}
-                  saveCopy={format => saveCopy(book.id, format)}
-                  changeCover={remove => changeCover(book.id, remove)} />
+                : book ? bookActions(book)
                 : <p className="inspector-empty">{selected ? 'Loading book details…' : 'Select a book to see its details.'}</p>}
             </aside>
           </div>
@@ -804,6 +871,16 @@ function App({ api }: { api: DesktopApi }) {
         {!busy && !exporting && operationFailures.length > 0 &&
           <OperationFailures failures={operationFailures} operation={notice?.operation ?? 'import'} />}
       </footer>
+      {detailsId && <WorkspaceDialog className="book-details-dialog" title="Book details"
+        close={() => setDetailsId(undefined)} actions={<>
+          {notice && <span role={notice.tone === 'error' ? 'alert' : 'status'} className="book-detail-notice">{notice.text}</span>}
+          <button type="button" className="primary" onClick={() => setDetailsId(undefined)}>Close details</button>
+        </>}>
+        <div className="book-details-content">{details ? bookActions(details, true) : <p role="status">Loading book details…</p>}</div>
+      </WorkspaceDialog>}
+      {reader && <EpubReader key={reader.id} {...reader} read={api.readEpubChapter} close={() => setReader(undefined)} />}
+      {coverTarget && <CoverDownload key={coverTarget.id} book={coverTarget} api={api}
+        apply={(token, index) => applyCover(coverTarget.id, token, index)} close={() => setCoverTarget(undefined)} />}
       {downloadTarget && <MetadataDownload key={downloadTarget.id} book={downloadTarget} lookup={api.lookupBookMetadata}
         loadMatch={api.loadMetadataMatch}
         save={metadata => saveBook(downloadTarget.id, metadata)} close={() => setDownloadTarget(undefined)}
