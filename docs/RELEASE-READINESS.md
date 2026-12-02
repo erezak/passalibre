@@ -10,8 +10,8 @@
 | 4. Copyright and contribution policy | PASS | Policy, independent review, and distribution checks are recorded in [Step 4](#step-4--copyright-and-contribution-policy). |
 | 5. README and actual screenshots | PASS | The README, user guide, seven running-app captures, and independent review are recorded in [Step 5](#step-5--readme-and-actual-screenshots). |
 | 6. Issue and PR templates | PASS | Issue Forms, security and user-guide links, privacy guidance, and the concise PR template are verified locally. Independent user, contributor, and maintainer reviews are recorded in [Step 6](#step-6--issue-and-pull-request-templates). GitHub rendering and existing labels remain for Steps 8–9 because the repository is private in this review context. |
-| 7. Public roadmap and limitations | PASS | The independent product direction, implementation-checked roadmap, limitations, and documentation links pass review. The exact Step 6 CI results were verified; GitHub form rendering remains for Step 9. See [Step 7](#step-7--public-roadmap-and-limitations). |
-| 8. Repository protections | Pending | Review and configure approved repository protections. |
+| 7. Public roadmap and limitations | PASS | The independent product direction, implementation-checked roadmap, limitations, and documentation links pass review. Final Step 7 CI passed; GitHub form rendering remains for Step 9. See [Step 7](#step-7--public-roadmap-and-limitations). |
+| 8. Repository protections | CONDITIONAL PASS | Approved protections that are available privately are active and verified. The public-only ruleset and GitHub security controls are documented for immediate activation after publication. See [Step 8](#step-8--repository-protections) and the [settings inventory and activation procedure](REPOSITORY-PROTECTIONS.md). |
 | 9. Final publication-candidate verification | Pending | Verify the final revision and release evidence. After the maintainer’s visibility decision, check the public README, images, and CI badge signed out. |
 
 ## Step 5 · README and actual screenshots
@@ -52,9 +52,9 @@ The roadmap prioritizes navigation and discovery, then catalog adaptability, rea
 
 Three independent reviewers covered product strategy, implementation accuracy, architecture/feasibility, user and contributor clarity, and documentation consistency. The strategy reviewer found the proposed priority order coherent and appropriately qualified. The implementation reviewer corrected the library/profile storage description: extension data is inside the library folder, while workspace and network state are in the separate profile. The documentation reviewer prompted clearer distinction between source and package smoke coverage and removal of links from the public roadmap/limitations into maintainer-facing release evidence. No material review findings remain.
 
-**Verification:** Confirmed the documented app workflows against the current user guide, source, test suite, desktop CI workflow, and engineering tracker. Verified relative links across README, roadmap, limitations, progress, and this report; confirmed README and public roadmap contain no competitor-name references or competitor-based positioning. GitHub CI builds packages and smoke-tests source runs and produced packages across macOS, Windows, and Linux. Verified all four workflows passed on the Step 6 base revision `a475a21a698d15470b036e87414d45c550f33a42`, and three applicable workflows passed on Step 6 commit `dd025241f132fcfa63c86cb03753b22132faeb22`; the screenshot workflow's path filter did not match that commit.
+**Verification:** Confirmed the documented app workflows against the current user guide, source, test suite, desktop CI workflow, and engineering tracker. Verified relative links across README, roadmap, limitations, progress, and this report; confirmed README and public roadmap contain no competitor-name references or competitor-based positioning. GitHub CI builds packages and smoke-tests source runs and produced packages across macOS, Windows, and Linux. On final Step 7 revision `9d7021ee6bff6a06d2dfe95dcf184c4144ae3be0`, Secret scanning (`46907029545`), Dependency audit (`46907029514`), and Desktop CI (`46907029616`) all completed successfully; all three desktop matrix jobs passed. Application screenshots and Desktop Performance did not run because their path filters did not match, and neither is a pull-request check. Step 6 CI evidence remains recorded above.
 
-**Remaining verification:** Verify GitHub's rendered issue chooser and forms during Step 9. Step 8 remains pending; no repository settings, visibility, or protections were changed.
+**Remaining verification:** Verify GitHub's rendered issue chooser and forms during Step 9. Repository protection activation is tracked in Step 8.
 
 ## Step 4 · Copyright and contribution policy
 
@@ -286,3 +286,15 @@ The run lists zero retained artifacts. Package creation ran as a separate CI ste
 ## Scope after v0.1
 
 The MVP is the single local library, EPUB import and retrieval, cover grid and inspector, search, optional tabs, bundled themes, and declarative extensions. The release checks above confirm those flows. The [roadmap](ROADMAP.md) and [Calibre parity tracker](CALIBRE-PARITY.md) define the subsequent native feature scope.
+
+## Step 8 · Repository protections
+
+**Verdict — CONDITIONAL PASS.** The maintainer approved the target protections. SHA-pinned Actions, Dependabot alerts, and Dependabot security updates are active and verified; the Gitleaks workflow now has a 15-minute timeout. The effective default workflow token is read-only, and the five required check contexts were observed on completed pull-request-capable workflows. No confirmed workflow vulnerability was found by the independent security review.
+
+The ruleset API returns HTTP 403 while the repository is private, and the fork-workflow approval setting is unavailable through the private-repository API. Native secret scanning/push protection, CodeQL, and private vulnerability reporting also could not be activated or verified. The exact approved `main` ruleset, publication-dependent settings, verification commands, and recovery steps are in [Repository protections](REPOSITORY-PROTECTIONS.md). No paid subscription or visibility change is required by this checkpoint.
+
+**Final Step 7 CI checkpoint:** `9d7021ee6bff6a06d2dfe95dcf184c4144ae3be0` passed Secret scanning (`46907029545`), Dependency audit (`46907029514`), and Desktop CI (`46907029616`), including Linux, macOS, and Windows matrix jobs. Path-filtered screenshots and performance workflows did not run. The independent reviewers found the checks suitable for ordinary pull requests and no material contributor-policy conflict.
+
+**Maintainer decision:** Approved the PR-required ruleset with one approval for external contributions and an owner-only pull-request bypass, required CI checks, and read-only workflow permissions. All merge methods and the established optional DCO, AI-assistance, and issue-first policies remain unchanged.
+
+**Remaining action:** After the maintainer's separate visibility decision, activate and verify the ruleset, first-time outside-contributor workflow approval, native secret scanning/push protection, CodeQL default analysis, and private vulnerability reporting as available. This is a conditional checkpoint, not a claim that those controls are currently active.
