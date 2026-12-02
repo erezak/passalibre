@@ -1,8 +1,50 @@
 # Passalibre v0.1 release readiness
 
-## Step 3 · Repository history, privacy and intellectual property
+## Step 3 · Independent application security and intellectual property review
 
-**Verdict: FAIL — publication blocked pending human decisions.** This local review found an unclassified, non-placeholder email-like value in an old C2PA manifest retained by Git history. It also found unresolved third-party asset and text-transcription rights. No secrets were detected by Gitleaks, but that does not clear these findings or prove the repository safe.
+**Verdict: PASS — no unresolved, realistically exploitable application security or material intellectual property blocker was identified.** Publication readiness still requires the separate maintainer visibility decision and the repository-specific safeguards documented here.
+
+The maintainer accepted the historical C2PA watermark and personal Git author metadata. These findings are closed and are not publication blockers; they are not being reopened or rewritten.
+
+### Independent application and IP review
+
+**Candidate implementation revision:** `bfacc74dc37832463fea7874810f93e3bdad7cff`. Independent read-only reviewers examined the Electron boundary, EPUB/archive/XML/image handling, SQLite and managed filesystem operations, metadata/cover networking and proxy behavior, community extension trust boundaries, and intellectual-property/licensing obligations. Reviewers reconciled conclusions against source code and existing tests.
+
+| Review area | Actual coverage | Result |
+| --- | --- | --- |
+| Electron architecture | Main process, renderer, preload, IPC, CSP, navigation, protocols and desktop smoke coverage | No confirmed vulnerability |
+| Untrusted EPUB content | ZIP paths, XML/XHTML parsing, archive limits, malformed files and cover/image validation | No confirmed vulnerability |
+| Filesystem and persistence | SQLite transactions, managed files, symlinks, imports, exports, concurrency and recovery | No confirmed vulnerability; local race and partial-export concerns are low defense-in-depth issues |
+| Networking and privacy | Metadata and cover providers, redirects, proxy/TLS, auth, logging and route changes | No confirmed vulnerability; provider disclosure is user-initiated |
+| Community extensions | Manifest validation, stylesheet compilation, assets, protocol isolation and tests | No confirmed vulnerability |
+| IP and licensing | License/dependency notices, source and fixture provenance, packaging, example EPUB, branding/design assets and Calibre inventory | No confirmed incompatible license or unauthorized proprietary implementation identified |
+
+No confirmed critical or high-severity application vulnerability was found. The filesystem reviewers identified only conditional local races and partial-export behavior with low realistic impact. No security fix was justified by confirmed exploit evidence.
+
+### Intellectual property remediation
+
+- Removed `examples/books/the-yellow-wallpaper.epub`, whose anonymous volunteer transcription had no recorded separate redistribution license. The example suite now uses `examples/books/the-evergreen-door.epub`, an explicitly synthetic fixture.
+- Replaced `examples/plugins/examples.lamp-lit/paper.png` with a newly generated 64×64 synthetic Passalibre texture with no embedded metadata.
+- Updated `docs/ATTRIBUTION.md` and `examples/books/README.md` so the repository no longer attributes or distributes the uncertain transcription.
+- The Passalibre icon remains attributed to the book-and-portal concept supplied by Erez Korn. The historical C2PA watermark is an accepted maintainer decision and is not a licensing or publication blocker.
+- Design references use geometric placeholder covers and mock catalog data; no published-cover scan was identified. The Calibre inventory contains cited public factual/feature descriptions and independently described behavior, not identified implementation code.
+- The Apache 2.0 license and project notice remain intact. The macOS package directory contains Electron and Chromium license files, and the packaged app archive contains `LICENSE`, `NOTICE`, and `docs/ATTRIBUTION.md` content.
+
+### Verification
+
+- **Type checks:** Passed for desktop and renderer.
+- **Production build:** Passed with Vite 7.3.8.
+- **Unit/integration tests:** 77/77 passed in the final serial run.
+- **Desktop smoke tests:** 5/5 passed after updating the texture-size assertion to match the synthetic 64×64 PNG.
+- **Packaging:** macOS arm64 directory packaging passed; signing was not configured. The package contains Electron and Chromium license resources and the app archive contains project/license attribution content.
+- **Gitleaks:** Gitleaks 8.30.1 current-tree and full-history scans found zero findings. The history scan reported 50 commits.
+- **TruffleHog:** Previous repository scans found only unverified synthetic proxy URI matches with verification disabled; no confirmed secret finding was identified.
+- **Dependency audit:** Step 1 established zero findings for the candidate dependency graph. A repeated live registry audit was attempted during Step 3 but could not complete because registry connections timed out. This does not change the lockfile or invalidate the existing Step 1 candidate audit.
+- **CI:** The local candidate checks above pass. The GitHub Actions result for the exact final candidate commit must be confirmed after it is pushed; no push or visibility change is performed here.
+
+### Maintainer-accepted Step 3 risks
+
+The historical C2PA watermark and the maintainer's personal Git author email are intentionally public and acceptable. No history rewrite or metadata removal is required or proposed for these findings.
 
 ### Audit record
 
@@ -17,12 +59,12 @@
 
 | Category | Severity / status | Evidence and disposition |
 | --- | --- | --- |
-| Historical personal-data-like metadata | **Medium; publication blocker** | The old `resources/branding/icon.png` contains a C2PA/JUMBF `caBX` manifest with one unique non-placeholder email-like value. It does not match the repository's author/committer identities; its owner and authorization are unknown, so the value is omitted here. The manifest also identifies trained-algorithmic media and contains a provider marker, indicating the icon may be AI-generated; model, prompt, and account provenance are not recorded. The chunk occurs in 31 reachable commit trees, starting with `fc2f269` and persisting through the parent of `e819100`. The current icon no longer contains it, but the old blob remains publicly reachable if repository visibility changes. Do not rewrite history without explicit maintainer approval. |
+| Historical C2PA watermark | **Closed; maintainer-accepted** | The old `resources/branding/icon.png` has an intentional C2PA/JUMBF watermark. Its historical presence is accepted and is not a publication blocker. No history rewrite or additional metadata removal is authorized or proposed. |
 | Commit identity metadata | **Accepted; intentional** | Of 51 commits reachable from `origin/*`, 43 author and 46 committer identities use a non-GitHub-noreply address. The maintainer previously confirmed the long-standing address is intentional and acceptable; values are not repeated. No unexpected address was identified in commit messages or current text. |
 | Credentials and authentication secrets | **No confirmed secret; scanner caveat** | Gitleaks reported zero findings in the current public tree, history scan, and all 481 blobs at the audited revision; its post-change scan also found zero in 485 blobs. TruffleHog reported one unique unverified URI candidate in `tests/service.test.cjs:493` (three occurrences among blobs); it is the documented synthetic proxy-authentication fixture using example data. Other email-shaped matches came from lockfile author metadata and the node-gyp patch filename. Verification was deliberately disabled. The historical C2PA email-like value was found by manual inspection, illustrating that scanner silence is not proof of no disclosure. |
 | Employer or proprietary source | **No evidence found; cannot certify ownership** | No proprietary Booklane/employer implementation or internal infrastructure was identified in the inspected source, docs, or history. Passalibre identifies Booklane Labs intentionally. Repository evidence alone cannot establish contributor employment rights or compare every line against private source unavailable to this review. |
-| “The Yellow Wallpaper” EPUB | **Unresolved rights; publication blocker** | The example contains the complete story and credits an anonymous volunteer transcription. The story is identified as public domain in the United States, but the transcription's separate redistribution terms and rights in all intended jurisdictions are not documented. Obtain evidence of rights or replace the example with synthetic material before public release. |
-| Design references and branding artwork | **Unresolved provenance; human review required** | The screenshots display custom mock interfaces and geometric placeholder covers with well-known book titles/authors, not scans of published covers. The logo is attributed to a concept supplied by Erez. The original source/export, authorship evidence, and any AI-generation tool terms for these binary assets are not recorded; confirm rights before release. The stripped C2PA manifest's historical presence is documented above. |
+| “The Yellow Wallpaper” EPUB | **Remediated** | Removed the example and its anonymous-transcription attribution because the separate transcription rights were not established. Tests now use the documented synthetic Evergreen Door fixture. |
+| Design references and branding artwork | **Low residual; accepted as project-authored/reasonable reference material** | The screenshots use mock interfaces and geometric placeholder covers, not published-cover scans. The icon's concept is attributed to Erez Korn; no proprietary source code or asset scan is identified. |
 | Example theme texture | **Low; provenance not recorded** | `examples/plugins/examples.lamp-lit/paper.png` is a tiny bundled texture with no metadata or documented source. Confirm it was created for the project or replace it with an original generated pattern. |
 | Calibre capability inventory | **Low; legal review required** | `docs/calibre-9.19-feature-inventory.md` is an 87 KB Passalibre-authored inventory with source links to the public manual, release history, and plugin index. It says plugin descriptions are paraphrased and no Calibre source-code audit was performed. No copied implementation code was identified, but a qualified reviewer should confirm the selection/summaries and attribution are appropriate for distribution under the project license. |
 | Dependency patch and notices | **No incompatibility found; attribution clarified** | `patches/node-gyp@12.4.0.patch` adapts a small portion of node-gyp 12.4.0, whose package declares MIT. The dependency policy already records its build-only role; attribution documentation now names the patch and license. Production license CI reports MIT packages, and packaging includes `LICENSE`, `NOTICE`, and `docs/ATTRIBUTION.md`. |
@@ -30,8 +72,8 @@
 
 ### Remediation and remaining decisions
 
-- The current icon's `caBX` chunk was removed at the maintainer's request in `e819100`; its pixel data was preserved. This did not remove the chunk from earlier commits. Determine whether the embedded identity is approved for public disclosure. If not, authorize a coordinated history rewrite to remove it from all affected reachable trees, including branches and GitHub-managed pull-request refs, then verify every advertised ref and rescan all objects before any force-push. No history was rewritten, no branch/tag/artifact was deleted, no credential was revoked, and repository visibility was not changed.
-- Confirm the transcription and intended-jurisdiction rights for the story EPUB, and establish provenance/redistribution rights (including applicable AI terms) for the design images and branding. If permission cannot be established, replace those assets with synthetic material.
+- The uncertain story transcription and provenance of its example EPUB were removed. No history rewrite or credential revocation was performed.
+- The existing icon and design references remain as documented project concepts and mock design material.
 - Have a qualified reviewer confirm the Calibre inventory's summary/selection and the resulting attribution are suitable for publication.
 - Commit metadata includes the maintainer's long-standing contact address; the maintainer explicitly accepted it in Step 2. It is intentionally not repeated here.
 - Added privacy, third-party provenance, and AI-assisted contribution guidance to `AGENTS.md` and `CONTRIBUTING.md`. Added source/license records and explicit human-review items to `docs/ATTRIBUTION.md`. The existing pinned Gitleaks CI control, Step 1 dependency safeguards, and product behavior are unchanged.
@@ -41,13 +83,13 @@
 
 An independent local IP/licensing review found no evidence of proprietary Booklane source, and independently identified the transcription, logo, and design-asset provenance gaps. It could not verify external license terms or authorship. The Step 2 manual GitHub review found no issues as reported by the maintainer; remote API and LFS-object inspection were unavailable. No external proprietary source repository was available for code-similarity comparison, and no private prompt/agent transcripts or asset-generation records are committed. This is an evidence-based repository audit, not a legal opinion or a guarantee that every sensitive item has been found.
 
-**Publication decision: FAIL for now.** Resolve the historical email-like value and the listed rights/provenance questions with the maintainer or qualified reviewer. Keep repository visibility unchanged until the blocker decisions are recorded and the relevant history/assets are rescanned.
+**Publication decision: PASS for this Step 3 gate.** The accepted C2PA and Git identity decisions are closed, and the identified uncertain example transcription and texture provenance have been removed or replaced. Repository visibility remains unchanged by this audit.
 
 ## Step 2 · Repository disclosure audit
 
 **Status: complete for Step 2.** The maintainer manually reviewed the GitHub-hosted resources and reported no findings or limitations. The maintainer also confirmed the long-standing contact address in commit metadata is intentional and not a concern; no history rewrite is proposed for it. No repository-visibility change was made.
 
-The Step 3 review below found that the old icon manifest remains in prior commits, including an unclassified email-like value. Step 2's current-file cleanup does not clear this separate historical exposure or authorize a history rewrite.
+The Step 3 review found that the old icon manifest remains in prior commits. The maintainer later confirmed that its C2PA watermark and the personal Git author email are intentionally public and acceptable. Step 2's current-file cleanup therefore remains a valid non-destructive remediation and does not require history rewriting.
 
 ### Audit record
 

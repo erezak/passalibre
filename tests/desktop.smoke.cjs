@@ -235,7 +235,7 @@ test('desktop imports, edits, reopens and replaces an EPUB', { timeout: 90_000 }
       image.src = url
       await image.decode()
       return image.naturalWidth
-    }, imageUrl), 8)
+    }, imageUrl), 64)
     await page.getByLabel('Appearance').selectOption('passalibre.dark')
     await page.waitForFunction(() => getComputedStyle(document.querySelector('.sidebar')).backgroundImage === 'none')
     await page.locator('[data-theme=dark]').waitFor()
