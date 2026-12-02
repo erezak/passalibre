@@ -1,0 +1,89 @@
+# Passalibre user guide
+
+## Import books
+
+Choose **+ Import EPUBs** to select one or more DRM-free EPUB files. You can try the [sample EPUB](../examples/books/the-evergreen-door.epub). Passalibre keeps a byte-for-byte managed copy and leaves the source file in place. Supported embedded metadata is added to the catalog during import.
+
+To bring in a directory, choose **Import folder…**, select **This folder only** or **Include subfolders**, and pick the directory. Passalibre skips other file types, symbolic links, and its managed books directory. If an EPUB fails to import, check **View import failures** in the status bar for the path relative to the directory you selected.
+
+Importing the exact same EPUB again reuses its active library entry, even if the source filename changed. The status bar reports how many files were already in the library. EPUBs with different contents get separate entries. Existing duplicate entries are kept.
+
+## Browse and read
+
+Use **Search library** to find books by title, author, or other metadata such as series, tags, or ISBN. Choose **Covers** for the cover grid or **List** for a compact title and author view. In **List**, use Up and Down to move between books, or Home and End to jump to the first or last result. The **Sort books** control orders the entire result set by title or date added. When a book has an explicit title sort value, title sorting uses that value.
+
+Single-click a book to see it in the details pane. Open **Book details** by double-clicking the book, pressing `e` with the book selected, or choosing **Book details…** in the pane. Use **Sidebar** and **Details** in the workspace toolbar to show or hide the panes. Drag a divider to resize its pane, or use the arrow keys when the divider has focus.
+
+- For the built-in reader, select a book with an active EPUB and press `v`, or choose **Read EPUB** in **Book details**. The reader works offline and displays text in the EPUB's reading order. Use **Previous**, **Next**, or the **Section** menu to navigate. Reopening the same EPUB resumes the saved section and scroll position. When the EPUB contents change, reading starts at the beginning.
+- To use your system's default app for a format, set its file association in your operating system. In **Book details**, choose **Open EPUB in default app** for an EPUB. Use **Open in reader** in the details pane when the book has one active format, or **Open EPUB** or **Open PDF** when it has both. The system app opens the managed file and can display the original EPUB layout and images or read a PDF.
+
+## Use workspace tabs and themes
+
+**All Books** stays open as the first tab. Choose **New tab** to open a separate view of the library. The tab strip appears when there is a second tab. **Tab actions** lets you duplicate a tab or rename, move, and close a secondary tab. **Reopen closed tab** restores the most recently closed tab. Each tab keeps its search, selection, layout, sort order, and scroll position. Passalibre saves the workspace session in the desktop profile and restores it on relaunch.
+
+Use the arrow keys, Home, and End to move among tabs. Delete closes a focused secondary tab. Use **Appearance** in the sidebar to choose **Parchment (Light)**, **Evergreen (Dark)**, or an installed theme.
+
+## Create entries and manage files
+
+Choose **New book**, fill in the catalog details, and choose **Create book** to save an entry without a file. Select the entry and choose **Attach file…** to add an EPUB or PDF. Each entry has one slot per format.
+
+To replace a file, open **Manage files** in the book's details and choose **Replace EPUB…** or **Replace PDF…**. Pick the new file and confirm with **Replace EPUB** or **Replace PDF**. The catalog keeps the book's cover and metadata, and the reader opens the new file. Previous copies remain in the managed book folder and still take up disk space. Attachment and replacement require a filesystem that supports hard links.
+
+To convert a book, open **Book details**, choose **Convert…**, then **Create PDF**. Passalibre creates an A4 PDF from the active EPUB's text in reading order and attaches it alongside the EPUB. The generated PDF contains text only. An existing PDF, including one in the format Trash, occupies the PDF slot.
+
+## Edit metadata and covers
+
+Open **Book details** and choose **Edit details**. Edit the title, authors and their sort values, series and series index, publisher, dates, rating, tags, languages, ISBNs, other identifiers, and comments. Enter one ISBN-10 or ISBN-13 per line in **ISBN**. Passalibre validates newly entered ISBNs and accepts hyphens. Enter other identifiers one per line in `type:value` form, such as `doi:10.1000/example`. For an incomplete publication date, use a year or a year and month. Comments support plain text and formatted HTML with a preview. **Additional fields** holds page count, book producer, rights, and publication type. Choose **Save details** to apply your edits to the catalog. The managed book files keep their original bytes.
+
+The details pane shows the available formats, file size, last modified time, record ID, and UUID. To set a local catalog cover, open **Cover options** and choose **Choose cover…**. Use a PNG, JPEG, WebP, or GIF image.
+
+To make the same edit across books, choose **Select books**, pick the entries, and choose **Edit selected metadata…**. Set or clear the publisher or series, or add or remove tags. Clearing the series also clears its index. Tags match case-insensitively. Passalibre applies the change to the whole selection together.
+
+### Download metadata or covers
+
+Choose **Download metadata…** to look up a book in [Open Library](https://openlibrary.org/). **ISBN** is always visible and starts with a valid stored ISBN when available. Leave **ISBN** blank to search by title and author. If it is filled, choose **Clear ISBN**. Passalibre loads the description for the selected match when Open Library provides one. ISBN matches can also supply edition details such as publisher, publication date, page count, language, and ISBNs. Review the fields and choose **Apply selected changes**. Selecting a downloaded description can replace existing **Comments**. Search sends the entered ISBN or title and author. The detail lookup sends only Open Library record IDs.
+
+Choose **Download cover…** in **Book details** or under **Cover options** in the details pane. Passalibre checks [Open Library](https://openlibrary.org/dev/docs/api/covers) and [Google Books](https://developers.google.com/books/docs/v1/reference/volumes/list) using a stored ISBN when available, or the title and author. Google Books may reject requests without a key. Preview the matches and choose **Use selected cover** to update the catalog.
+
+### Configure a network proxy
+
+Open **Settings** and use **Proxy mode** under **Network proxy** to choose **Use system proxy**, **Connect directly**, or **Use a custom proxy**. For a custom proxy, enter an HTTP, HTTPS, or SOCKS5 address without credentials. For example, `http://127.0.0.1:9051` points to port 9051 on the computer running Passalibre.
+
+Choose **Save changes** to apply the setting to Passalibre's Electron networking, including provider searches and image downloads. System readers manage their own connections. **Test connection** uses the saved setting and sends a fixed sample request to Open Library without book or library information.
+
+## Trash and restore
+
+To move whole books to Trash, choose **Select books**, pick the entries, and choose **Move to Trash**. To bring them back, open **Trash** in the sidebar, select the books, and choose **Restore selected**. Trash retains the complete records and their managed files, so the books still take up disk space. Importing an EPUB whose only copy is in Trash creates a new active entry. If you restore the earlier entry, both remain in the library.
+
+To remove just the files and keep the catalog entry, open **Manage files** and choose **Move EPUB to Trash**, **Move PDF to Trash**, or **Move all formats to Trash** when both formats are active. Use **Restore EPUB** or **Restore PDF** in the same menu to bring back an individual file. Restore a trashed format before replacing it.
+
+## Export files
+
+To export one file, open **Manage files** and choose **Save EPUB copy…** or **Save PDF copy…**. Pick a new filename outside the library. Passalibre copies the current file byte for byte and protects any existing file at the destination.
+
+For several books, choose **Select books**, pick the entries, and open **Export selected…**. Set **Formats** to **All active formats**, **EPUB only**, **PDF only**, or **Preferred format (EPUB first)**, which falls back to PDF if EPUB is unavailable. Set **Layout** to **One folder per book** or **Single folder**. Select **Include OPF metadata** or **Include catalog cover** to export those as separate files. You can include metadata for books without an EPUB or PDF. Choose **Choose export folder…** to start. If a file is missing or a destination name is taken, export continues with the remaining books. Open **View export failures** for details.
+
+## Back up or move your library
+
+The `library` folder lives inside Electron's per-user application data directory. To find it, choose **Open extensions folder** in the sidebar and go up one folder. The library contains `catalog.sqlite`, `books/`, and `extensions/`. The app records startup and import outcomes in `application.log` alongside the library folder.
+
+Quit Passalibre before copying the entire `library` folder. To move it to another Passalibre profile, locate that profile's library folder the same way, quit the app, and rename the destination's existing `library` folder to keep a backup. Place the copied folder there under the name `library` and reopen Passalibre to verify your books. Paths to books are relative to the library folder. Treat `books/` as managed storage and keep personal files outside it.
+
+New libraries store EPUBs at `books/<first listed author>/<title> [<book ID>]/book.epub`. Each book has its own directory. Books without an author use `Unknown Author`. The stored path is set from the author and title at import and stays stable when you edit the displayed metadata.
+
+Workspace tabs, reading positions, and network settings live in the application profile outside the `library` folder. A library-folder copy preserves the catalog, managed books, and extensions.
+
+### Recreate an older library with a flat file layout
+
+Follow these steps if Passalibre reports that the library uses an unsupported older storage layout.
+
+1. In the old build, choose **Open extensions folder** and go up twice to the application data directory.
+2. Quit Passalibre and rename `library` to keep it as a backup.
+3. Launch the new build and reimport the original source EPUBs. If needed, use the backup's `books/` directory as the import source.
+4. Verify the new library and keep the backup until you have confirmed the new catalog and files. Reimporting builds a fresh catalog from the files, so catalog-only edits remain in the backup.
+
+## Install an example extension
+
+Choose **Open extensions folder** in the sidebar and copy in a JSON manifest from [the example extensions](../examples/plugins). For **Lamp-lit Library**, copy both `lamp-lit-library.json` and the sibling `examples.lamp-lit/` folder. Restart Passalibre after copying.
+
+**Copper & Paper (Light)** and **Lamp-lit Library (Dark)** appear under **Appearance** when their manifests are installed. The clear-search manifest adds **Clear library search** to the sidebar, and the Lamp-lit Library manifest also adds **Focus library search**. To deactivate an extension, remove its manifest from the extensions folder and restart. See [Extension manifests](EXTENSIONS.md).

@@ -8,11 +8,23 @@
 | 2. Git history, secrets and private information audit | PASS | History and blob scans and the maintainer's GitHub resource review are recorded in [Step 2](#step-2--repository-disclosure-audit). The accepted Git author email and C2PA decisions are closed. |
 | 3. Independent application security and IP reviews | PASS | Independent reviews and exact final revision CI are recorded in [Step 3](#step-3--independent-application-security-and-intellectual-property-review). |
 | 4. Copyright and contribution policy | PASS | Policy, independent review, and distribution checks are recorded in [Step 4](#step-4--copyright-and-contribution-policy). |
-| 5. README and actual screenshots | Pending | Verify the public-facing README and screenshots from the running app. |
+| 5. README and actual screenshots | PASS | The README, user guide, seven running-app captures, and independent review are recorded in [Step 5](#step-5--readme-and-actual-screenshots). |
 | 6. Issue and PR templates | Pending | Review and prepare GitHub intake templates. |
 | 7. Public roadmap and limitations | Pending | Confirm public scope, limitations, and roadmap. |
 | 8. Repository protections | Pending | Review and configure approved repository protections. |
-| 9. Final publication-candidate verification | Pending | Verify the final revision and release evidence, then obtain the maintainer's visibility decision. |
+| 9. Final publication-candidate verification | Pending | Verify the final revision and release evidence. After the maintainer’s visibility decision, check the public README, images, and CI badge signed out. |
+
+## Step 5 · README and actual screenshots
+
+**Verdict — PASS.** The README and gallery were verified against the current MVP and the independent reviews found no remaining material issue.
+
+The [README](../README.md) presents Passalibre as a local-first personal ebook library and describes the source-first v0.1 MVP. The existing operational material is now in the [user guide](USER-GUIDE.md) and [build guide](BUILDING.md). The GitHub Releases inventory was empty. The README describes unsigned local builds as a possibility and links to checked source and packaging commands.
+
+The [screenshot capture run](https://github.com/erezak/passalibre/actions/runs/46895183562) built the locked dependencies from revision `2cd22fd760542896e77a6f8ad4177e9e1ae5d44a`. On Ubuntu 24.04, Electron 45.5.0 ran the application in a virtual desktop and captured its window contents at 1500 × 820. The [gallery](screenshots/README.md) contains lossless WebP captures of the two bundled themes, book details, the metadata editor, the workspace with tabs and List view, the built-in EPUB reader, and the declarative Bookbinder demo theme. A temporary application profile held twelve synthetic EPUBs with original cover art and reader text. The Bookbinder theme reuses the repository's original Lamp-lit texture. The [attribution record](ATTRIBUTION.md) documents the materials.
+
+Verification covered a frozen pnpm installation, type checks, the production build, and all 77 automated tests. The Linux capture workflow performed a fresh frozen installation and exercised the running app. The Step 4 matrix separately verified installed or unpacked packages on all three platforms. The link check covered 84 relative Markdown and HTML targets, including all seven image references and the icon. Each capture was decoded and checked for its lossless encoding, dimensions, and absence of embedded EXIF or XMP. The demo screens were inspected for personal information and content provenance. The GitHub CI badge targets the verified Desktop CI workflow on `main`. Checking its anonymous rendering in the published README remains part of Step 9 while the repository is private.
+
+The independent product reviewer checked claims and guide coverage against source, tests, and CI. A separate reviewer approached the page as a first-time visitor and checked the captures, navigation, and readability. Their findings led to a product description above the hero, explicit clone and reader instructions, full-size image links, and a more legible demo theme. The reviewer confirmed the final captures addressed the contrast issue.
 
 ## Step 4 · Copyright and contribution policy
 
@@ -25,6 +37,8 @@ Historical EPUB evidence: Git blob `6b1cab1884364b37e804a51d17db7c8e54e389d0`. T
 The independent reviewer verified the verbatim DCO and node-gyp MIT notice, corroborated the historical EPUB evidence, and reviewed the contribution, branding, and governance policies. The review clarified Git sign-off identity, retained the existing privacy safeguards, and distinguished preliminary audit findings from final dispositions.
 
 Verification included byte-for-byte comparison with the official Apache 2.0 and DCO texts, repository-relative policy link and package metadata checks, a Git source-archive inventory, and fresh Linux directory packaging. The Linux package contains the exact project license, notice and attribution files as well as the Electron and Chromium notices. Each of its 13 packaged npm dependencies includes a license file. Type checks, the production build, and all 77 automated tests passed.
+
+The final Step 4 revision `b4a417a62dc2054ebff715fb98b43dd305a0915d` passed [Desktop CI](https://github.com/erezak/passalibre/actions/runs/46892528050), [secret scanning](https://github.com/erezak/passalibre/actions/runs/46892527571), and the [dependency audit](https://github.com/erezak/passalibre/actions/runs/46892527466). Desktop CI verified the Linux AppImage, macOS ZIP, and Windows NSIS installation.
 
 ## Step 3 · Independent application security and intellectual property review
 

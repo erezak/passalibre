@@ -24,7 +24,7 @@ corepack pnpm test:desktop
 corepack pnpm package:dir
 ```
 
-The Electron smoke test needs a graphical session. On headless Linux use `xvfb-run -a corepack pnpm test:desktop` after building. See the [README](README.md) for release builds and benchmarking.
+The Electron smoke test needs a graphical session. On headless Linux use `xvfb-run -a corepack pnpm test:desktop` after building. See [Building from source](docs/BUILDING.md) for release builds and benchmarking.
 
 ## Engineering conventions
 

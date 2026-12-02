@@ -53,9 +53,3 @@ jobs:
           path: ${{ runner.temp }}/passalibre-screenshots
           if-no-files-found: error
           retention-days: 7
-      - name: Make the synthetic captures available to the documentation workspace
-        run: |
-          cd "$RUNNER_TEMP/passalibre-screenshots"
-          for file in *.webp capture-versions.json; do
-            base64 -w 8000 "$file" | awk -v file="$file" '{print "PASSALIBRE_CAPTURE " file " " NR " " $0}'
-          done
