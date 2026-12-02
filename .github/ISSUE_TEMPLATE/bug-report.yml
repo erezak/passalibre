@@ -1,0 +1,99 @@
+name: Bug report
+description: Report a problem with Passalibre
+title: "[Bug]: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Before submitting, you can check the [user guide](https://github.com/erezak/passalibre/blob/main/docs/USER-GUIDE.md) and search existing issues for a similar report.
+
+        Share only information you are allowed to make public. Do not upload credentials, private books, library databases, unsanitized logs, or copyrighted material you cannot redistribute. Review screenshots and diagnostics for personal information first.
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: A concise description of the problem.
+      placeholder: Tell us what went wrong.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+      description: Describe the expected behavior.
+      placeholder: What should have happened?
+    validations:
+      required: false
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened instead?
+      description: Include any visible error message, with private information removed.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce (if known)
+      description: Include approximate steps for intermittent problems, or say if you cannot reproduce it reliably. Use synthetic or redistributable test files.
+      placeholder: |
+        1. Open…
+        2. Choose…
+        3. Observe…
+    validations:
+      required: false
+  - type: input
+    id: version
+    attributes:
+      label: Passalibre version or commit
+      description: Enter it if known; otherwise leave this blank.
+      placeholder: For example, 0.1.0 or a short commit SHA
+    validations:
+      required: false
+  - type: dropdown
+    id: operating-system
+    attributes:
+      label: Operating system
+      options:
+        - macOS
+        - Windows
+        - Linux
+        - Other
+        - Unknown
+    validations:
+      required: true
+  - type: input
+    id: architecture
+    attributes:
+      label: Device architecture
+      description: For example, Apple silicon, x64, or ARM64.
+      placeholder: Unknown
+    validations:
+      required: false
+  - type: dropdown
+    id: installation
+    attributes:
+      label: How did you install or run Passalibre?
+      options:
+        - Locally built package
+        - Running from source
+        - Other
+        - Unknown
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Screenshots or sanitized diagnostics (optional)
+      description: The user guide explains where to find application.log. Do not attach the whole log; share only a small, relevant excerpt after removing personal data and secrets. Attach only material you can redistribute.
+      placeholder: |
+        To find application.log, choose Open extensions folder in the sidebar and go up one folder. The log is alongside the library folder.
+    validations:
+      required: false
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context (optional)
+      description: Anything else that may help reproduce or understand the issue.
+    validations:
+      required: false

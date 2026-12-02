@@ -1,0 +1,109 @@
+name: Extension or theme issue
+description: Report a problem involving Passalibre's declarative extensions
+title: "[Extension]: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Passalibre supports declarative JSON manifests for themes and a small set of library commands; it does not run executable community plugins. If an independently maintained extension is responsible, please report the issue to its maintainer. Use this form for problems in Passalibre's extension host or bundled examples.
+
+        Do not include credentials, private books, personal library databases, or unsanitized logs. Remove private information from manifests before sharing.
+  - type: input
+    id: extension-name
+    attributes:
+      label: Extension or theme name
+      placeholder: Name shown in Passalibre
+    validations:
+      required: true
+  - type: input
+    id: extension-source
+    attributes:
+      label: Extension source
+      description: Link to the public source or identify the bundled example. Do not link private repositories.
+    validations:
+      required: false
+  - type: input
+    id: extension-version
+    attributes:
+      label: Extension or manifest version (if available)
+      description: Include the manifest apiVersion if that is the only version shown.
+    validations:
+      required: false
+  - type: input
+    id: passalibre-version
+    attributes:
+      label: Passalibre version or commit
+      description: Enter it if known.
+      placeholder: Unknown is fine
+    validations:
+      required: false
+  - type: dropdown
+    id: operating-system
+    attributes:
+      label: Operating system
+      options:
+        - macOS
+        - Windows
+        - Linux
+        - Other
+        - Unknown
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+      description: Include relevant visible errors after removing private information.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Install the manifest…
+        2. Restart Passalibre…
+        3. Observe…
+    validations:
+      required: true
+  - type: textarea
+    id: manifest
+    attributes:
+      label: Relevant sanitized manifest content (optional)
+      description: Include only the smallest relevant excerpt. Remove local paths and private information.
+      render: json
+    validations:
+      required: false
+  - type: dropdown
+    id: disabled-check
+    attributes:
+      label: What happens when you disable this extension?
+      options:
+        - The problem still happens
+        - The problem stops
+        - Not checked
+    validations:
+      required: false
+  - type: dropdown
+    id: bundled-theme-check
+    attributes:
+      label: What happens with a bundled theme?
+      description: If this is a theme issue, select a bundled theme in Appearance and check whether the problem remains.
+      options:
+        - The problem also happens with a bundled theme
+        - The problem does not happen with a bundled theme
+        - Not applicable or not checked
+    validations:
+      required: false
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context (optional)
+    validations:
+      required: false

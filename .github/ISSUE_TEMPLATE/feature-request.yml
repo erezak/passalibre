@@ -1,0 +1,51 @@
+name: Feature request
+description: Describe a user need or an improvement
+title: "[Feature]: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        You may want to check the [roadmap](https://github.com/erezak/passalibre/blob/main/docs/ROADMAP.md) and existing issues for related work. A brief description of the need is enough; you do not need to design the solution. A request does not guarantee that a feature will be accepted or implemented.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem or unmet need would this address?
+      description: Describe what you are trying to do and what is difficult today.
+      placeholder: As a reader, I have trouble…
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: What would a helpful outcome look like? (optional)
+      description: Focus on what you would be able to accomplish.
+    validations:
+      required: false
+  - type: textarea
+    id: scenarios
+    attributes:
+      label: Relevant usage scenarios (optional)
+      description: When or how would this help? Examples are welcome.
+    validations:
+      required: false
+  - type: textarea
+    id: workarounds
+    attributes:
+      label: Current workarounds (optional)
+      description: What do you do today, if anything?
+    validations:
+      required: false
+  - type: textarea
+    id: suggestion
+    attributes:
+      label: Possible approach (optional)
+      description: Suggestions are welcome, but are not required.
+    validations:
+      required: false
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context or visual examples (optional)
+      description: Share only images or materials you have permission to publish.
+    validations:
+      required: false
