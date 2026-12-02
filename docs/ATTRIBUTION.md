@@ -18,7 +18,16 @@
 | `examples/books/the-evergreen-door.epub` and generated test EPUBs | Synthetic Passalibre fixtures with original cover swatches and sample text. `tests/fixtures.cjs` generates them. |
 | `examples/books/the-yellow-wallpaper.epub` | Story by Charlotte Perkins Gilman. Public-domain text in the United States from an anonymous volunteer transcription. See [source and scope](../examples/books/README.md). |
 | `resources/branding/icon.png` | Passalibre artwork based on the book-and-portal concept supplied by Erez Korn. |
-| `docs/design/` | Passalibre design references. Book titles and authors in mock data identify third-party works. The HTML preview draws its own placeholder covers. |
+| `docs/design/` | Passalibre design references with illustrative catalog data. The HTML preview draws geometric placeholder covers rather than using book-cover scans. Confirm that mock data and image sources are appropriate for redistribution. |
+| `examples/plugins/examples.lamp-lit/paper.png` | Small texture bundled with the example theme. Record its origin or replace it with a demonstrably original pattern before release. |
+| `docs/calibre-9.19-feature-inventory.md` | Passalibre-authored capability inventory based on the cited Calibre manual, release history, and official plugin index. Entries are summarized/paraphrased; no Calibre implementation code is included. Keep implementations independent and review attribution and redistribution scope before release. |
+| `patches/node-gyp@12.4.0.patch` | Small adaptation to node-gyp 12.4.0's `lib/install.js`, licensed under MIT. The upstream package's LICENSE contains the required copyright and permission notice; keep it with the dependency and retain this attribution when redistributing the patch. |
+
+## Provenance and rights review
+
+- The story transcription in `the-yellow-wallpaper.epub` is attributed to an anonymous volunteer, but separate permission or licensing terms for that transcription are not recorded. The story is identified as public domain in the United States; confirm intended distribution jurisdictions and transcription rights before release, or replace it with a synthetic fixture.
+- The original source/export and rights evidence for the design-reference PNGs and branding artwork are not recorded here. Confirm authorship and redistribution rights, including any AI-generation terms, before release.
+- The feature inventory cites public references and describes itself as paraphrased. Have a maintainer or qualified reviewer confirm that its selection and summaries can be distributed with this project before applying the project's Apache-2.0 terms to the repository.
 
 ## Dependency notices
 

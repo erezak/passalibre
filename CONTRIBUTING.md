@@ -9,7 +9,7 @@ Start with an [issue](https://github.com/erezak/passalibre/issues) for a bug, pr
 3. Run `corepack pnpm typecheck` and `corepack pnpm test`. For desktop changes, run `corepack pnpm test:desktop` in a graphical session or use Xvfb on headless Linux. See [README.md](README.md) for release builds and performance commands.
 4. In the pull request, describe the user-visible change, verification performed, and any remaining limitations. Include screenshots for meaningful visual changes and update affected documentation.
 
-Keep credentials and machine-specific settings in ignored local configuration, never in source, examples, screenshots, or diagnostics. Use synthetic or explicitly redistributable books and images; review screenshots and logs for personal information before sharing them. Run the repository's secret-scanning workflow when changing configuration, fixtures, or release tooling.
+Keep credentials and machine-specific settings in ignored local configuration, never in source, examples, screenshots, or diagnostics. Use synthetic or explicitly redistributable books and images; review screenshots and logs for personal information before sharing them. Do not send employer-confidential or third-party proprietary material to external AI services. Review AI-assisted code and artwork for close reproduction of third-party material, and document provenance, compatible licensing, and required notices. Run the repository's secret-scanning workflow when changing configuration, fixtures, or release tooling.
 
 ## License and authorship
 
