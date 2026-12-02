@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { maxBookMetadataLength, parseBookMetadata, type AdditionalBookMetadata, type BookDetails, type BookMetadata, type DesktopApi } from '../shared/contracts'
 import { isBookIsbn, normalizeIsbn, parseMetadataLookupRequest, type MetadataMatch } from '../shared/metadata-lookup'
+import { WorkspaceDialog } from './workspace-dialog'
 
 const downloadLabels = {
   publisher: 'Publisher', publicationDate: 'Publication date', tags: 'Tags', languages: 'Languages',
@@ -76,11 +77,12 @@ function mergeMetadata(book: BookDetails, match: MetadataMatch, chosen: Readonly
   })
 }
 
-export function MetadataDownload({ book, lookup, save, close }: {
+export function MetadataDownload({ book, lookup, save, close, openSettings }: {
   book: BookDetails
   lookup: DesktopApi['lookupBookMetadata']
   save: (metadata: BookMetadata) => Promise<void>
   close: () => void
+  openSettings: () => void
 }) {
   const storedIsbns = [...new Set(book.additional.identifiers?.filter(isBookIsbn)
     .map(({ value }) => normalizeIsbn(value)).filter((value): value is string => Boolean(value)))]
@@ -120,7 +122,8 @@ export function MetadataDownload({ book, lookup, save, close }: {
       setMatches(results)
       chooseMatch(results, 0)
     } catch (error) {
-      const message = error instanceof Error ? error.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '') : ''
+      const message = error && typeof error === 'object' && 'message' in error && typeof error.message === 'string'
+        ? error.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '') : ''
       setProblem(message || 'Could not search Open Library. Try again.')
     } finally {
       setSearching(false)
@@ -141,73 +144,75 @@ export function MetadataDownload({ book, lookup, save, close }: {
     }
   }
 
-  return <section className="metadata-download" onKeyDown={event => {
-    if (event.key === 'Escape' && !saving) {
-      event.preventDefault()
-      close()
-    }
-  }}>
-    <h2>Download metadata</h2>
-    <p>Search sends the ISBN or the title and author you enter to Open Library.</p>
-    <form className="metadata-editor" onSubmit={search}>
-      <fieldset disabled={unavailable}>
-        <label>Search by<select value={mode} onChange={event => {
-          setMode(event.target.value === 'isbn' ? 'isbn' : 'title')
+  return <WorkspaceDialog title="Download metadata" description={book.title} close={saving ? undefined : close} actions={<>
+    <button type="button" className="outline" disabled={saving} onClick={close}>Cancel</button>
+    {fields.length > 0 && <button type="button" className="primary" disabled={unavailable || !chosen.size}
+      onClick={() => void apply()}>{saving ? 'Applying…' : 'Apply selected changes'}</button>}
+  </>}>
+    <section className="metadata-download">
+      <p>Search sends the ISBN or title and author shown here to Open Library.</p>
+      <form className="metadata-editor" onSubmit={search}>
+        <fieldset disabled={unavailable}>
+          <label>Search by<select value={mode} onChange={event => {
+            setMode(event.target.value === 'isbn' ? 'isbn' : 'title')
+            clearMatches()
+          }}>
+            <option value="isbn">ISBN</option>
+            <option value="title">Title and author</option>
+          </select></label>
+          {mode === 'isbn' ? <>
+            <label>ISBN<input data-dialog-focus value={isbn} list="stored-isbns" maxLength={maxBookMetadataLength}
+              onChange={event => { setIsbn(event.target.value); clearMatches() }} /></label>
+            <datalist id="stored-isbns">{storedIsbns.map(value => <option key={value} value={value} />)}</datalist>
+          </> : <div className="lookup-names">
+            <label>Title<input data-dialog-focus value={title} maxLength={maxBookMetadataLength}
+              onChange={event => { setTitle(event.target.value); clearMatches() }} /></label>
+            <label>Author (optional)<input value={author} maxLength={maxBookMetadataLength}
+              onChange={event => { setAuthor(event.target.value); clearMatches() }} /></label>
+          </div>}
+          <button className="outline lookup-search" disabled={unavailable}>{searching ? 'Searching…' : 'Search Open Library'}</button>
+        </fieldset>
+      </form>
+      {matches?.length === 0 && <>
+        <p role="status">No matching books found.</p>
+        {mode === 'isbn' && <button type="button" className="outline" onClick={() => {
+          setMode('title')
           clearMatches()
-        }}>
-          <option value="isbn">ISBN</option>
-          <option value="title">Title and author</option>
+        }}>Try title and author</button>}
+      </>}
+      {match && matches && <>
+        <label className="download-candidate">Match<select value={selected} disabled={unavailable}
+          onChange={event => chooseMatch(matches, Number(event.target.value))}>
+          {matches.map((candidate, index) => <option key={index} value={index}>
+            {[candidate.title, candidate.authors?.join(', '), candidate.additional.publicationDate ??
+              (candidate.firstPublished ? `First published ${candidate.firstPublished}` : '')].filter(Boolean).join(' · ')}
+          </option>)}
         </select></label>
-        {mode === 'isbn' ? <>
-          <label>ISBN<input autoFocus value={isbn} list="stored-isbns" maxLength={maxBookMetadataLength}
-            onChange={event => { setIsbn(event.target.value); clearMatches() }} /></label>
-          <datalist id="stored-isbns">{storedIsbns.map(value => <option key={value} value={value} />)}</datalist>
-        </> : <>
-          <label>Title<input autoFocus value={title} maxLength={maxBookMetadataLength}
-            onChange={event => { setTitle(event.target.value); clearMatches() }} /></label>
-          <label>Author (optional)<input value={author} maxLength={maxBookMetadataLength}
-            onChange={event => { setAuthor(event.target.value); clearMatches() }} /></label>
-        </>}
-        <button className="outline" disabled={unavailable}>{searching ? 'Searching…' : 'Search Open Library'}</button>
-      </fieldset>
-    </form>
-    {matches?.length === 0 && <>
-      <p role="status">No matching books found.</p>
-      {mode === 'isbn' && <button type="button" className="outline" onClick={() => {
-        setMode('title')
-        clearMatches()
-      }}>Try title and author</button>}
-    </>}
-    {match && matches && <>
-      <label className="download-candidate">Match<select value={selected} disabled={unavailable}
-        onChange={event => chooseMatch(matches, Number(event.target.value))}>
-        {matches.map((candidate, index) => <option key={index} value={index}>
-          {[candidate.title, candidate.authors?.join(', '), candidate.additional.publicationDate ??
-            (candidate.firstPublished ? `First published ${candidate.firstPublished}` : '')].filter(Boolean).join(' · ')}
-        </option>)}
-      </select></label>
-      {fields.length === 0 && <p role="status">This match has no new details to apply.</p>}
-      {fields.length > 0 && <fieldset className="download-fields" disabled={unavailable}>
-        <legend>Suggested changes</legend>
-        {fields.map(({ key, label, value, current }) => <label key={key}>
-          <input type="checkbox" checked={chosen.has(key)} onChange={event => {
-            const updated = new Set(chosen)
-            if (event.target.checked) updated.add(key)
-            else updated.delete(key)
-            setChosen(updated)
-          }} />
-          <span><strong>{label}</strong>
-            {current !== undefined && current !== '' && <span className="download-value download-current" dir="auto">Current · {current}</span>}
-            <span className="download-value" dir="auto">Suggested · {value}</span>
-          </span>
-        </label>)}
-      </fieldset>}
-    </>}
-    {problem && <p className="metadata-error" role="alert">{problem}</p>}
-    <div className="metadata-actions">
-      <button type="button" className="primary" disabled={unavailable || !match || !chosen.size}
-        onClick={() => void apply()}>{saving ? 'Applying…' : 'Apply metadata'}</button>
-      <button type="button" className="outline" disabled={saving} onClick={close}>Cancel</button>
-    </div>
-  </section>
+        {fields.length === 0 && <p role="status">This match has no new details to apply.</p>}
+        {fields.length > 0 && <fieldset className="download-fields" disabled={unavailable}>
+          <legend>Suggested changes</legend>
+          {fields.map(({ key, label, value, current }) => <label key={key}>
+            <input type="checkbox" checked={chosen.has(key)} onChange={event => {
+              const updated = new Set(chosen)
+              if (event.target.checked) updated.add(key)
+              else updated.delete(key)
+              setChosen(updated)
+            }} />
+            <span><strong>{label}</strong>
+              {current !== undefined && current !== '' && <span className="download-value download-current" dir="auto">Current · {current}</span>}
+              <span className="download-value" dir="auto">Suggested · {value}</span>
+            </span>
+          </label>)}
+        </fieldset>}
+      </>}
+      {problem && <div className="lookup-error">
+        <p className="metadata-error" role="alert">{problem}</p>
+        {/(Could not reach Open Library|proxy settings)/i.test(problem) &&
+          <button type="button" className="outline" onClick={event => {
+            event.currentTarget.focus({ preventScroll: true })
+            openSettings()
+          }}>Proxy settings…</button>}
+      </div>}
+    </section>
+  </WorkspaceDialog>
 }

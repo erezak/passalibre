@@ -147,3 +147,7 @@ Choose **Export selected…** while selecting books. Save all active formats, a 
 Batch export can save a standalone OPF sidecar from the current catalog fields and a separate copy of the stored cover (EXP-11–12). An OPF cover reference appears when the corresponding cover was saved successfully. A title-only catalog record can export OPF without a book file. EPUB and PDF copies use their existing embedded metadata. Reading standalone sidecars back into the catalog remains open.
 
 Reference: [Calibre filesystem export options](https://manual.calibre-ebook.com/generated/en/calibredb.html#export).
+
+## Slice 22 · Metadata dialog and network settings
+
+Metadata lookup and comparison now use a viewport-sized dialog with a scrollable body, reachable actions, and keyboard focus restoration. Settings provides a persistent system, direct, or custom proxy for Open Library. Lookup errors can open Settings while preserving the current search. **Test connection** checks Open Library through the saved route without sending book data.

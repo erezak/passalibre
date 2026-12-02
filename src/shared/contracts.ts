@@ -1,3 +1,4 @@
+import type { NetworkProxy } from './network-proxy.js'
 import type { MetadataLookupRequest, MetadataMatch } from './metadata-lookup.js'
 
 export const bookIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
@@ -284,6 +285,9 @@ export interface DesktopApi {
   bookDetails(id: string): Promise<BookDetails | null>
   editBook(id: string, metadata: BookMetadata): Promise<BookDetails>
   lookupBookMetadata(request: MetadataLookupRequest): Promise<MetadataMatch[]>
+  getNetworkProxy(): Promise<NetworkProxy>
+  setNetworkProxy(value: NetworkProxy): Promise<NetworkProxy>
+  testMetadataConnection(): Promise<void>
   createBook(metadata: BookMetadata): Promise<BookDetails>
   attachBookFile(id: string): Promise<BookDetails | null>
   replaceBookFile(id: string, format: BookFormat): Promise<BookDetails | null>

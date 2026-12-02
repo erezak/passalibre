@@ -1,9 +1,9 @@
 import { appendFile } from 'node:fs/promises'
 import { basename, extname, join } from 'node:path'
-import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, session, shell } from 'electron'
 import { CoverCache } from './cover-cache.js'
 import { LibraryClient } from './library-client.js'
-import { createOpenLibraryLookup } from './open-library.js'
+import { createMetadataNetwork } from './network-settings.js'
 import { saveBookCopy } from './save-book-copy.js'
 import { exportSelectedBooks } from './book-export.js'
 import { bookCopyFilename } from '../library/book-storage.js'
@@ -69,7 +69,7 @@ function createWindow() {
 
 function registerHandlers(client: LibraryClient) {
   const covers = new CoverCache()
-  const lookupBookMetadata = createOpenLibraryLookup()
+  const metadataNetwork = createMetadataNetwork(app.getPath('userData'), session.fromPartition('passalibre-metadata', { cache: false }))
   function handle(channel: string, action: (...args: unknown[]) => unknown) {
     ipcMain.handle(channel, (event, ...args: unknown[]) => {
       const frame = event.senderFrame
@@ -103,7 +103,10 @@ function registerHandlers(client: LibraryClient) {
     const request = parseBookEditRequest(id, metadata)
     return client.call('editBook', request.id, request.metadata)
   })
-  handle('lookup-book-metadata', request => lookupBookMetadata(parseMetadataLookupRequest(request)))
+  handle('lookup-book-metadata', request => metadataNetwork.lookupBookMetadata(parseMetadataLookupRequest(request)))
+  handle('get-network-proxy', () => metadataNetwork.getNetworkProxy())
+  handle('set-network-proxy', value => metadataNetwork.setNetworkProxy(value))
+  handle('test-metadata-connection', () => metadataNetwork.testMetadataConnection())
   handle('create-book', metadata => client.call('createBook', parseBookMetadata(metadata)))
   handle('set-theme', id => {
     if (typeof id !== 'string' || id.length > 80) throw new Error('Invalid theme ID.')

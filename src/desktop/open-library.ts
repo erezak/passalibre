@@ -2,6 +2,7 @@ import { maxBookAuthors, maxBookMetadataLength, parseAdditionalBookMetadata } fr
 import { normalizeIsbn, type MetadataLookupRequest, type MetadataMatch } from '../shared/metadata-lookup.js'
 
 const origin = 'https://openlibrary.org'
+const connectionProbe = new URL('/search.json?title=Open+Library&fields=key&limit=1', origin)
 const resultLimit = 6
 const responseLimit = 1024 * 1024
 const requestTimeout = 8_000
@@ -153,12 +154,8 @@ export function createOpenLibraryLookup(fetchMetadata = fetch, now = () => perfo
   let active = false
   let nextRequest = 0
 
-  return async (request: MetadataLookupRequest): Promise<MetadataMatch[]> => {
-    const url = requestUrl(request)
-    const key = url.href
-    const cached = cache.get(key)
+  async function requestMetadata(url: URL) {
     const startedAt = now()
-    if (cached && cached.expires > startedAt) return cached.matches
     if (active || startedAt < nextRequest) throw new Error(rateLimited)
     active = true
     nextRequest = startedAt + 1000
@@ -182,14 +179,30 @@ export function createOpenLibraryLookup(fetchMetadata = fetch, now = () => perfo
         }
         throw new Error(unavailable)
       }
-      const payload = await readMetadataResponse(response)
-      const matches = request.kind === 'isbn' ? isbnMatch(payload, request.isbn) : titleMatches(payload)
-      cache.delete(key)
-      if (cache.size >= cacheCapacity) cache.delete(cache.keys().next().value!)
-      cache.set(key, { expires: now() + cacheLifetime, matches })
-      return matches
+      return await readMetadataResponse(response)
     } finally {
       active = false
     }
   }
+
+  async function lookup(request: MetadataLookupRequest): Promise<MetadataMatch[]> {
+    const url = requestUrl(request)
+    const key = url.href
+    const cached = cache.get(key)
+    if (cached && cached.expires > now()) return cached.matches
+    const payload = await requestMetadata(url)
+    const matches = request.kind === 'isbn' ? isbnMatch(payload, request.isbn) : titleMatches(payload)
+    cache.delete(key)
+    if (cache.size >= cacheCapacity) cache.delete(cache.keys().next().value!)
+    cache.set(key, { expires: now() + cacheLifetime, matches })
+    return matches
+  }
+
+  return Object.assign(lookup, {
+    clearCache: () => cache.clear(),
+    async testConnection() {
+      const payload = await requestMetadata(connectionProbe)
+      if (!Array.isArray(payload.docs)) throw new Error(invalidResponse)
+    },
+  })
 }

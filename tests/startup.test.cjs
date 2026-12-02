@@ -37,6 +37,10 @@ test('the compiled preload exposes the IPC bridge without Node module globals', 
   await api.editBook('one', metadata)
   const lookup = { kind: 'title', title: 'New title', author: 'Grove, Ada' }
   await api.lookupBookMetadata(lookup)
+  const proxy = { mode: 'direct' }
+  await api.getNetworkProxy()
+  await api.setNetworkProxy(proxy)
+  await api.testMetadataConnection()
   await api.createBook(metadata)
   await api.attachBookFile('one')
   await api.replaceBookFile('one', 'epub')
@@ -51,7 +55,8 @@ test('the compiled preload exposes the IPC bridge without Node module globals', 
   await api.importFolder(true)
   deepEqual(calls, [['workspace'], ['book-page', 'Ada Grove', 200, 'title-desc'], ['trash-page', 100],
     ['move-books-to-trash', ['one', 'two']], ['restore-books', ['two']], ['book-details', 'one'],
-    ['edit-book', 'one', metadata], ['lookup-book-metadata', lookup], ['create-book', metadata],
+    ['edit-book', 'one', metadata], ['lookup-book-metadata', lookup], ['get-network-proxy'],
+    ['set-network-proxy', proxy], ['test-metadata-connection'], ['create-book', metadata],
     ['attach-book-file', 'one'], ['replace-book-file', 'one', 'epub'],
     ['move-book-formats-to-trash', 'one', ['epub', 'pdf']], ['restore-book-formats', 'one', ['pdf']],
     ['choose-book-cover', 'one'], ['remove-book-cover', 'one'], ['open-book', 'one', 'pdf'],
@@ -264,9 +269,15 @@ test('download starts with the embedded ISBN and applies selected corrections af
   const api = workspaceFixture([book])
   const requests = []
   const edits = []
+  let proxy = { mode: 'system' }
+  let tests = 0
+  api.getNetworkProxy = async () => proxy
+  api.setNetworkProxy = async next => (proxy = structuredClone(next))
+  api.testMetadataConnection = async () => { tests++ }
   api.lookupBookMetadata = async request => {
     requests.push(structuredClone(request))
-    if (requests.length === 1) return []
+    if (requests.length === 1) throw new Error('Could not reach Open Library. Try again later.')
+    if (requests.length === 2) return []
     return [{ title: 'Folio, revised', authors: ['Ada Grove'], additional: {
       publisher: 'Open Press', tags: ['Literature'], identifiers: [{ type: 'isbn', value: '9780140328721' }],
     } }]
@@ -278,7 +289,7 @@ test('download starts with the embedded ISBN and applies selected corrections af
   }
   const window = await bootWorkspace(api)
   const query = selector => window.document.querySelector(selector)
-  const action = name => [...window.document.querySelectorAll('.inspector button')]
+  const action = name => [...window.document.querySelectorAll('.inspector button, .workspace-dialog button')]
     .find(button => button.textContent.trim() === name)
   try {
     const tile = await until(() => {
@@ -290,12 +301,37 @@ test('download starts with the embedded ISBN and applies selected corrections af
     await until(() => ok(action('Download metadata…')))
     action('Download metadata…').click()
     await until(() => equal(query('.metadata-download input').value, '9780140328721'))
+    equal(query('.workspace-dialog').open, true)
+    equal(Boolean(query('.inspector .metadata-download')), false)
+    equal(query('.workspace-dialog input') === window.document.activeElement, true)
+    equal(Boolean(action('Apply selected changes')), false)
     equal(requests.length, 0)
+    action('Search Open Library').click()
+    await until(() => ok(action('Proxy settings…')))
+    action('Proxy settings…').click()
+    await until(() => equal(query('.network-settings select')?.disabled, false))
+    const mode = query('.network-settings select')
+    mode.value = 'custom'
+    mode.dispatchEvent(new window.Event('change', { bubbles: true }))
+    await until(() => ok(query('.network-settings input')))
+    const address = query('.network-settings input')
+    Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set.call(address, 'http://127.0.0.1:9051')
+    address.dispatchEvent(new window.Event('input', { bubbles: true }))
+    equal(action('Test connection').disabled, true)
+    action('Save changes').click()
+    await until(() => equal(query('.network-settings [role=status]')?.textContent, 'Proxy settings saved.'))
+    deepEqual(proxy, { mode: 'custom', url: 'http://127.0.0.1:9051' })
+    action('Test connection').click()
+    await until(() => equal(tests, 1))
+    await until(() => equal(action('Close').disabled, false))
+    action('Close').click()
+    await until(() => equal(Boolean(query('.network-settings')), false))
+    equal(query('.metadata-download input').value, '9780140328721')
     action('Search Open Library').click()
     await until(() => ok(action('Try title and author')))
     action('Try title and author').click()
     await until(() => equal(query('.metadata-download input').value, book.title))
-    equal(requests.length, 1)
+    equal(requests.length, 2)
     action('Search Open Library').click()
     await until(() => {
       match(query('.download-fields')?.textContent ?? '', /Current · Local Press/)
@@ -305,9 +341,11 @@ test('download starts with the embedded ISBN and applies selected corrections af
     const titleChoice = [...window.document.querySelectorAll('.download-fields label')]
       .find(label => label.querySelector('strong')?.textContent === 'Title')
     titleChoice.querySelector('input').click()
-    action('Apply metadata').click()
-    await until(() => equal(query('.inspector h2')?.textContent, 'The Folio'))
-    deepEqual(requests, [{ kind: 'isbn', isbn: '9780140328721' }, { kind: 'title', title: 'The Folio', author: 'Ada Grove' }])
+    action('Apply selected changes').click()
+    await until(() => equal(Boolean(query('.workspace-dialog')), false))
+    equal(window.document.activeElement === action('Download metadata…'), true)
+    deepEqual(requests, [{ kind: 'isbn', isbn: '9780140328721' }, { kind: 'isbn', isbn: '9780140328721' },
+      { kind: 'title', title: 'The Folio', author: 'Ada Grove' }])
     deepEqual(edits, [['1', { title: 'The Folio', authors: ['Ada Grove'], additional: {
       publisher: 'Open Press', rating: 4.5, comments: 'My notes', commentsFormat: 'text', tags: ['Reading list', 'Literature'],
       identifiers: [{ type: 'identifier', value: '978-0-14-032872-1' }, { type: 'doi', value: '10.1000/example' }],

@@ -3,6 +3,7 @@ const { deepEqual, equal, match, ok } = require('node:assert/strict')
 const { copyFile, cp, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } = require('node:fs/promises')
 const { dirname, join, relative, resolve, sep } = require('node:path')
 const { tmpdir } = require('node:os')
+const { createServer } = require('node:net')
 const { DatabaseSync } = require('node:sqlite')
 const { _electron: electron } = require('playwright-core')
 const { makeEpub } = require('./fixtures.cjs')
@@ -17,6 +18,74 @@ function launchDesktop(profile) {
   args.push(`--user-data-dir=${profile}`)
   return electron.launch({ executablePath, args, timeout: 20_000 })
 }
+
+test('metadata lookup fits a zoomed window and its saved proxy handles the connection test', { timeout: 60_000 }, async t => {
+  const folder = await mkdtemp(join(tmpdir(), 'passalibre-proxy-'))
+  t.after(() => rm(folder, { recursive: true, force: true }))
+  const profile = join(folder, 'profile')
+  const catalog = await Catalog.open(join(profile, 'library'))
+  catalog.createBook({ title: 'The Dragon Reborn', authors: ['Robert Jordan'] })
+  catalog.close()
+  const attempts = []
+  const proxy = createServer(socket => {
+    socket.on('error', () => {})
+    let request = ''
+    socket.on('data', data => {
+      request += data.toString('ascii')
+      const end = request.indexOf('\r\n')
+      if (end < 0) return
+      attempts.push(request.slice(0, end))
+      socket.removeAllListeners('data')
+      socket.end('HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n')
+    })
+  })
+  await new Promise((resolveProxy, reject) => proxy.once('error', reject).listen(0, '127.0.0.1', resolveProxy))
+  t.after(() => new Promise(resolveProxy => proxy.close(resolveProxy)))
+  const address = `http://127.0.0.1:${proxy.address().port}`
+  let app = await launchDesktop(profile)
+  try {
+    const page = await app.firstWindow()
+    await app.evaluate(({ BrowserWindow }) => {
+      const win = BrowserWindow.getAllWindows()[0]
+      win.setSize(720, 540)
+      win.webContents.setZoomFactor(1.4)
+    })
+    await page.getByRole('button', { name: /The Dragon Reborn Robert Jordan/ }).click()
+    const opener = page.getByRole('button', { name: 'Download metadata…', exact: true })
+    await opener.click()
+    const lookup = page.getByRole('dialog', { name: 'Download metadata' })
+    await lookup.waitFor()
+    const bounds = await lookup.evaluate(dialog => {
+      const rect = dialog.getBoundingClientRect()
+      const cancel = dialog.querySelector('footer button').getBoundingClientRect()
+      return { fits: rect.left >= 0 && rect.right <= innerWidth + 1 && rect.top >= 0 && rect.bottom <= innerHeight + 1,
+        actionsFit: cancel.left >= rect.left && cancel.right <= rect.right && cancel.bottom <= rect.bottom }
+    })
+    deepEqual(bounds, { fits: true, actionsFit: true })
+    await page.keyboard.press('Escape')
+    await lookup.waitFor({ state: 'detached' })
+    equal(await opener.evaluate(button => button === document.activeElement), true)
+    await page.getByRole('button', { name: 'Settings', exact: true }).click()
+    const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
+    await settings.getByRole('combobox').selectOption('custom')
+    await settings.getByRole('textbox', { name: 'Proxy address' }).fill(address)
+    await settings.getByRole('button', { name: 'Save changes' }).click()
+    await settings.getByText('Proxy settings saved.').waitFor()
+    await settings.getByRole('button', { name: 'Test connection' }).click()
+    await settings.getByRole('alert').waitFor()
+    ok(attempts.some(attempt => /^CONNECT openlibrary\.org:443 HTTP\/1\.[01]$/i.test(attempt)))
+    await app.close()
+    app = await launchDesktop(profile)
+    const reopened = await app.firstWindow()
+    await reopened.getByRole('button', { name: 'Settings', exact: true }).click()
+    const persisted = reopened.getByRole('dialog', { name: 'Settings', exact: true })
+    const proxyAddress = persisted.getByRole('textbox', { name: 'Proxy address' })
+    await proxyAddress.waitFor()
+    equal(await proxyAddress.inputValue(), address)
+  } finally {
+    await app.close()
+  }
+})
 
 async function captureNextOpen(app) {
   await app.evaluate(({ shell }) => {

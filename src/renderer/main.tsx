@@ -6,6 +6,7 @@ import icon from '../../resources/branding/icon.png'
 import './style.css'
 import { MetadataDetails, MetadataEditor } from './metadata-editor'
 import { MetadataDownload } from './metadata-download'
+import { NetworkSettings } from './network-settings'
 import { VirtualBookGrid } from './virtual-book-grid'
 import { WorkspaceTabBar } from './workspace-tab-bar'
 import { addTab, closeTab, hasTabSpace, loadTabSession, moveTab, restoreTab, saveTabSession, type LibraryTab, type LibraryView, type TabSession } from './workspace-tabs'
@@ -114,16 +115,15 @@ function ExportSelection({ disabled, start }: {
   </details>
 }
 
-function InspectorBook({ book, open, save, lookup, attach, replace, changeFormats, saveCopy, changeCover }: {
+function InspectorBook({ book, open, save, download, attach, replace, changeFormats, saveCopy, changeCover }: {
   book: BookDetails; open: (format: BookFormat) => void; save: (metadata: BookMetadata) => Promise<void>; attach: () => Promise<void>
-  lookup: DesktopApi['lookupBookMetadata']
+  download: () => void
   replace: (format: BookFormat) => Promise<void>
   changeFormats: (formats: BookFormat[], restore: boolean) => Promise<void>
   saveCopy: (format: BookFormat) => Promise<void>
   changeCover: (remove: boolean) => Promise<void>
 }) {
   const [editing, setEditing] = useState(false)
-  const [downloading, setDownloading] = useState(false)
   const [attaching, setAttaching] = useState(false)
   const [replacing, setReplacing] = useState<BookFormat>()
   const [changingFormats, setChangingFormats] = useState(false)
@@ -133,29 +133,18 @@ function InspectorBook({ book, open, save, lookup, attach, replace, changeFormat
   const trashedFormats = book.trashedFormats ?? []
   const filesSummary = useRef<HTMLElement>(null)
   const editButton = useRef<HTMLButtonElement>(null)
-  const downloadButton = useRef<HTMLButtonElement>(null)
-  const focusDownload = useRef(false)
   const returnFocus = useRef(false)
 
   useLayoutEffect(() => {
-    if (!downloading && focusDownload.current) {
-      focusDownload.current = false
-      downloadButton.current?.focus()
-    }
     if (!editing && returnFocus.current) {
       returnFocus.current = false
       editButton.current?.focus()
     }
-  }, [editing, downloading])
+  }, [editing])
 
   if (editing) return <MetadataEditor book={book} save={save} close={() => {
     returnFocus.current = true
     setEditing(false)
-  }} />
-
-  if (downloading) return <MetadataDownload book={book} lookup={lookup} save={save} close={() => {
-    focusDownload.current = true
-    setDownloading(false)
   }} />
 
   async function updateCover(remove: boolean) {
@@ -190,8 +179,10 @@ function InspectorBook({ book, open, save, lookup, attach, replace, changeFormat
         try { await attach() } finally { setAttaching(false) }
       }}>{attaching ? 'Attaching…' : 'Attach file…'}</button>}
       <button className="outline" ref={editButton} disabled={unavailable} onClick={() => setEditing(true)}>Edit details</button>
-      <button className="outline" ref={downloadButton} disabled={unavailable}
-        onClick={() => setDownloading(true)}>Download metadata…</button>
+      <button className="outline" disabled={unavailable} onClick={event => {
+        event.currentTarget.focus({ preventScroll: true })
+        download()
+      }}>Download metadata…</button>
       {(book.formats.length > 0 || trashedFormats.length > 0) && <details className="inspector-options">
         <summary ref={filesSummary}>Manage files</summary>
         {book.formats.map(format => <div key={format} className="format-options">
@@ -313,6 +304,8 @@ function App({ api }: { api: DesktopApi }) {
   const page = results?.revision === refresh ? results.pages.get(pageKey) : undefined
   const searchFailed = failedSearch?.key === pageKey && failedSearch.revision === refresh
   const [selection, setSelection] = useState<BookDetails | null>(null)
+  const [downloadTarget, setDownloadTarget] = useState<BookDetails>()
+  const [settingsOpen, setSettingsOpen] = useState(false)
   const [sidebar, setSidebar] = useState(true)
   const [inspector, setInspector] = useState(true)
   const [creatingTab, setCreatingTab] = useState<number>()
@@ -671,6 +664,10 @@ function App({ api }: { api: DesktopApi }) {
             {busy ? 'Importing…' : '+ Import EPUBs'}
           </button>
           <FolderImport disabled={busy || exporting || !workspace || trashOpen || trashBusy} pick={recursive => void importBooks(recursive)} />
+          <button type="button" className="outline" onClick={event => {
+            event.currentTarget.focus({ preventScroll: true })
+            setSettingsOpen(true)
+          }}>Settings</button>
         </div>
       </header>
       <div className="workarea">
@@ -791,7 +788,7 @@ function App({ api }: { api: DesktopApi }) {
                 close={() => setCreatingTab(current => current === activeTab.id ? undefined : current)} />
                 : book ? <InspectorBook key={`${activeTab.id}:${book.id}`} book={book}
                   open={format => void openBook(book.id, format)} save={metadata => saveBook(book.id, metadata)}
-                  lookup={api.lookupBookMetadata}
+                  download={() => setDownloadTarget(book)}
                   attach={() => updateBookFile(book.id)} replace={format => updateBookFile(book.id, format)}
                   changeFormats={(formats, restore) => changeBookFormats(book.id, formats, restore)}
                   saveCopy={format => saveCopy(book.id, format)}
@@ -807,6 +804,10 @@ function App({ api }: { api: DesktopApi }) {
         {!busy && !exporting && operationFailures.length > 0 &&
           <OperationFailures failures={operationFailures} operation={notice?.operation ?? 'import'} />}
       </footer>
+      {downloadTarget && <MetadataDownload key={downloadTarget.id} book={downloadTarget} lookup={api.lookupBookMetadata}
+        save={metadata => saveBook(downloadTarget.id, metadata)} close={() => setDownloadTarget(undefined)}
+        openSettings={() => setSettingsOpen(true)} />}
+      {settingsOpen && <NetworkSettings api={api} close={() => setSettingsOpen(false)} />}
     </div>
   )
 }

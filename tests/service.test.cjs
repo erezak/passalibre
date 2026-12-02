@@ -1,9 +1,10 @@
 const { test } = require('node:test')
-const { deepEqual, equal, rejects } = require('node:assert/strict')
+const { deepEqual, equal, rejects, throws } = require('node:assert/strict')
 const { mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile } = require('node:fs/promises')
 const { basename, join } = require('node:path')
 const { tmpdir } = require('node:os')
 const { LibraryClient } = require('../dist/desktop/desktop/library-client.js')
+const { createMetadataNetwork } = require('../dist/desktop/desktop/network-settings.js')
 const { createOpenLibraryLookup } = require('../dist/desktop/desktop/open-library.js')
 const { bookExportDestination, createBookExportDirectory, saveBookCopy, saveBookSidecar } = require('../dist/desktop/desktop/save-book-copy.js')
 const { makeEpub } = require('./fixtures.cjs')
@@ -381,4 +382,117 @@ test('exports catalog-only metadata and only references cover files that were sa
   equal(opf.includes('href="' + encodeURIComponent(stem + '.png') + '"'), true)
   deepEqual(await readFile(join(folder, stem + '.png')), Buffer.from((await client.call('cover', book.id)).bytes))
   deepEqual(await readFile(join(folder, stem + '.epub')), await readFile(epub))
+})
+
+test('metadata networking persists its route, closes connections and evicts route-specific lookup results', async t => {
+  const profile = await mkdtemp(join(tmpdir(), 'passalibre-proxy-'))
+  t.after(() => rm(profile, { recursive: true, force: true }))
+  const calls = []
+  let route
+  let clock = 0
+  const session = {
+    async setProxy(config) {
+      calls.push(['setProxy', config])
+      route = config.mode
+    },
+    async closeAllConnections() { calls.push(['close']) },
+    async fetch(url, options) {
+      calls.push(['fetch', url])
+      equal(options.credentials, 'omit')
+      equal(options.redirect, 'error')
+      equal(options.signal.aborted, false)
+      equal(options.cache, 'no-store')
+      equal(options.referrerPolicy, 'no-referrer')
+      equal(options.bypassCustomProtocolHandlers, true)
+      return Response.json({ docs: [{ key: 'OL1W', title: route }] })
+    },
+  }
+  const optionsFile = join(profile, 'network-proxy.json')
+  const network = createMetadataNetwork(profile, session, () => clock)
+  const query = { kind: 'title', title: 'A Private Title' }
+  deepEqual(await network.getNetworkProxy(), { mode: 'system' })
+  equal((await network.lookupBookMetadata(query))[0].title, 'system')
+  equal((await network.lookupBookMetadata(query))[0].title, 'system')
+  const custom = { mode: 'custom', url: 'socks5://127.0.0.1:9050' }
+  deepEqual(await network.setNetworkProxy(custom), custom)
+  deepEqual(JSON.parse(await readFile(optionsFile, 'utf8')), custom)
+  clock += 1000
+  equal((await network.lookupBookMetadata(query))[0].title, 'fixed_servers')
+  clock += 1000
+  await network.testMetadataConnection()
+  deepEqual(calls.map(call => call[0]), ['setProxy', 'close', 'fetch', 'setProxy', 'close', 'fetch', 'fetch'])
+  deepEqual(calls[0][1], { mode: 'system' })
+  deepEqual(calls[3][1], { mode: 'fixed_servers', proxyRules: custom.url })
+  equal(calls[6][1], 'https://openlibrary.org/search.json?title=Open+Library&fields=key&limit=1')
+  equal(new URL(calls[5][1]).searchParams.get('title'), 'A Private Title')
+
+  const reopened = createMetadataNetwork(profile, session, () => clock)
+  deepEqual(await reopened.getNetworkProxy(), custom)
+  deepEqual(calls.at(-2), ['setProxy', { mode: 'fixed_servers', proxyRules: custom.url }])
+  deepEqual(await reopened.setNetworkProxy({ mode: 'direct' }), { mode: 'direct' })
+  deepEqual(calls.at(-2), ['setProxy', { mode: 'direct' }])
+  deepEqual(JSON.parse(await readFile(optionsFile, 'utf8')), { mode: 'direct' })
+  deepEqual(await readdir(profile), ['network-proxy.json'])
+})
+
+test('metadata network keeps the previous route on persistence failure and can repair an invalid file', async t => {
+  const profile = await mkdtemp(join(tmpdir(), 'passalibre-proxy-recovery-'))
+  t.after(() => rm(profile, { recursive: true, force: true }))
+  const file = join(profile, 'network-proxy.json')
+  const routes = []
+  const session = {
+    async setProxy(config) { routes.push(config.mode) },
+    async closeAllConnections() {},
+    async fetch() { return Response.json({ docs: [] }) },
+  }
+  const network = createMetadataNetwork(profile, session)
+  deepEqual(await network.getNetworkProxy(), { mode: 'system' })
+  await mkdir(file)
+  await rejects(network.setNetworkProxy({ mode: 'direct' }), /Could not save/)
+  deepEqual(await network.getNetworkProxy(), { mode: 'system' })
+  deepEqual(routes, ['system', 'direct', 'system'])
+  deepEqual(await readdir(profile), ['network-proxy.json'])
+  await network.testMetadataConnection()
+  await rm(file, { recursive: true })
+  await writeFile(file, '{malformed')
+
+  const reopened = createMetadataNetwork(profile, session)
+  deepEqual(await reopened.getNetworkProxy(), { mode: 'system' })
+  await rejects(reopened.testMetadataConnection(), /Check and save your proxy settings/)
+  deepEqual(routes, ['system', 'direct', 'system'])
+  deepEqual(await reopened.setNetworkProxy({ mode: 'direct' }), { mode: 'direct' })
+  await reopened.testMetadataConnection()
+  deepEqual(JSON.parse(await readFile(file, 'utf8')), { mode: 'direct' })
+})
+
+test('metadata networking prevents route changes and connection tests during an active lookup', async t => {
+  const profile = await mkdtemp(join(tmpdir(), 'passalibre-proxy-busy-'))
+  t.after(() => rm(profile, { recursive: true, force: true }))
+  const started = Promise.withResolvers()
+  const reply = Promise.withResolvers()
+  const network = createMetadataNetwork(profile, {
+    async setProxy() {},
+    async closeAllConnections() {},
+    async fetch() { started.resolve(); return reply.promise },
+  })
+  const lookup = network.lookupBookMetadata({ kind: 'title', title: 'A Book' })
+  await started.promise
+  await rejects(network.setNetworkProxy({ mode: 'direct' }), /Wait for the current/)
+  await rejects(network.testMetadataConnection(), /Wait for the current/)
+  reply.resolve(Response.json({ docs: [] }))
+  deepEqual(await lookup, [])
+  deepEqual(await network.setNetworkProxy({ mode: 'direct' }), { mode: 'direct' })
+})
+
+test('custom proxy addresses accept supported host and port pairs, not credentials or rule lists', () => {
+  const { parseNetworkProxy } = require('../dist/desktop/shared/network-proxy.js')
+  deepEqual(parseNetworkProxy({ mode: 'custom', url: ' HTTPS://Proxy.example:8443/ ' }),
+    { mode: 'custom', url: 'https://proxy.example:8443' })
+  deepEqual(parseNetworkProxy({ mode: 'custom', url: 'socks5://[::1]:9050' }),
+    { mode: 'custom', url: 'socks5://[::1]:9050' })
+  for (const url of ['http://user:pass@proxy.example:8080', 'http://proxy.example:0', 'https://proxy.example:65536',
+    'http://proxy.example/path', 'http://proxy.example?test=1', 'http://proxy.example#x', 'http://a:8080;direct://',
+    'file:///proxy.pac']) {
+    throws(() => parseNetworkProxy({ mode: 'custom', url }), /Enter a proxy address/)
+  }
 })
