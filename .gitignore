@@ -5,5 +5,17 @@ coverage/
 *.log
 .env
 .env.*
+.envrc
+.netrc
+.npmrc
+.pypirc
+.aws/credentials
+.config/gcloud/application_default_credentials.json
+*.pem
+*.key
+*.p8
+*.p12
+*.pfx
+*.mobileprovision
 *.sqlite*
 .DS_Store
