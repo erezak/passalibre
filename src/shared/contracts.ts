@@ -285,6 +285,7 @@ export interface DesktopApi {
   bookDetails(id: string): Promise<BookDetails | null>
   editBook(id: string, metadata: BookMetadata): Promise<BookDetails>
   lookupBookMetadata(request: MetadataLookupRequest): Promise<MetadataMatch[]>
+  loadMetadataMatch(id: string): Promise<AdditionalBookMetadata>
   getNetworkProxy(): Promise<NetworkProxy>
   setNetworkProxy(value: NetworkProxy): Promise<NetworkProxy>
   testMetadataConnection(): Promise<void>

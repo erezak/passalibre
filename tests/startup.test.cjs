@@ -278,9 +278,15 @@ test('download starts with the embedded ISBN and applies selected corrections af
     requests.push(structuredClone(request))
     if (requests.length === 1) throw new Error('Could not reach Open Library. Try again later.')
     if (requests.length === 2) return []
-    return [{ title: 'Folio, revised', authors: ['Ada Grove'], additional: {
+    return [{ title: 'Folio, revised', authors: ['Ada Grove'], openLibraryId: 'OL42W', additional: {
       publisher: 'Open Press', tags: ['Literature'], identifiers: [{ type: 'isbn', value: '9780140328721' }],
     } }]
+  }
+  let detailRequests = 0
+  api.loadMetadataMatch = async id => {
+    equal(id, 'OL42W')
+    if (++detailRequests === 1) throw new Error('Temporary provider error')
+    return { comments: 'First paragraph.\n\nSecond paragraph.', commentsFormat: 'text' }
   }
   api.editBook = async (id, metadata) => {
     edits.push([id, structuredClone(metadata)])
@@ -301,6 +307,7 @@ test('download starts with the embedded ISBN and applies selected corrections af
     await until(() => ok(action('Download metadata…')))
     action('Download metadata…').click()
     await until(() => equal(query('.metadata-download input').value, '9780140328721'))
+    equal(query('#lookup-title').value, book.title)
     equal(query('.workspace-dialog').open, true)
     equal(Boolean(query('.inspector .metadata-download')), false)
     equal(query('.workspace-dialog input') === window.document.activeElement, true)
@@ -330,16 +337,24 @@ test('download starts with the embedded ISBN and applies selected corrections af
     action('Search Open Library').click()
     await until(() => ok(action('Try title and author')))
     action('Try title and author').click()
-    await until(() => equal(query('.metadata-download input').value, book.title))
+    await until(() => equal(query('#lookup-isbn').value, ''))
+    equal(query('#lookup-title').value, book.title)
     equal(requests.length, 2)
     action('Search Open Library').click()
     await until(() => {
       match(query('.download-fields')?.textContent ?? '', /Current · Local Press/)
       match(query('.download-fields')?.textContent ?? '', /Suggested · Open Press/)
     })
+    await until(() => ok(action('Retry details')))
+    action('Retry details').click()
+    await until(() => match(query('.download-fields')?.textContent ?? '', /Second paragraph/))
     equal(edits.length, 0)
     const titleChoice = [...window.document.querySelectorAll('.download-fields label')]
       .find(label => label.querySelector('strong')?.textContent === 'Title')
+    const descriptionChoice = [...window.document.querySelectorAll('.download-fields label')]
+      .find(label => label.querySelector('strong')?.textContent === 'Description')
+    equal(descriptionChoice.querySelector('input').checked, false)
+    descriptionChoice.querySelector('input').click()
     titleChoice.querySelector('input').click()
     action('Apply selected changes').click()
     await until(() => equal(Boolean(query('.workspace-dialog')), false))
@@ -347,7 +362,7 @@ test('download starts with the embedded ISBN and applies selected corrections af
     deepEqual(requests, [{ kind: 'isbn', isbn: '9780140328721' }, { kind: 'isbn', isbn: '9780140328721' },
       { kind: 'title', title: 'The Folio', author: 'Ada Grove' }])
     deepEqual(edits, [['1', { title: 'The Folio', authors: ['Ada Grove'], additional: {
-      publisher: 'Open Press', rating: 4.5, comments: 'My notes', commentsFormat: 'text', tags: ['Reading list', 'Literature'],
+      publisher: 'Open Press', rating: 4.5, comments: 'First paragraph.\n\nSecond paragraph.', commentsFormat: 'text', tags: ['Reading list', 'Literature'],
       identifiers: [{ type: 'identifier', value: '978-0-14-032872-1' }, { type: 'doi', value: '10.1000/example' }],
     } }]])
   } finally {

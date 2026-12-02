@@ -55,6 +55,8 @@ test('metadata lookup fits a zoomed window and its saved proxy handles the conne
     await opener.click()
     const lookup = page.getByRole('dialog', { name: 'Download metadata' })
     await lookup.waitFor()
+    equal(await lookup.getByLabel('ISBN', { exact: true }).isVisible(), true)
+    equal(await lookup.getByRole('textbox', { name: 'Title', exact: true }).isVisible(), true)
     const bounds = await lookup.evaluate(dialog => {
       const rect = dialog.getBoundingClientRect()
       const cancel = dialog.querySelector('footer button').getBoundingClientRect()

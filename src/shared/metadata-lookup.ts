@@ -8,7 +8,13 @@ export interface MetadataMatch {
   title: string
   authors?: string[]
   firstPublished?: number
+  openLibraryId?: string
   additional: AdditionalBookMetadata
+}
+
+export function parseOpenLibraryId(value: unknown) {
+  if (typeof value !== 'string' || !/^OL\d{1,16}[WM]$/.test(value)) throw new Error('Invalid Open Library match.')
+  return value
 }
 
 export function isIsbnType(type: string) {

@@ -10,6 +10,7 @@ const api: import('../shared/contracts.js').DesktopApi = {
   bookDetails: id => ipcRenderer.invoke('book-details', id),
   editBook: (id, metadata) => ipcRenderer.invoke('edit-book', id, metadata),
   lookupBookMetadata: request => ipcRenderer.invoke('lookup-book-metadata', request),
+  loadMetadataMatch: id => ipcRenderer.invoke('load-metadata-match', id),
   getNetworkProxy: () => ipcRenderer.invoke('get-network-proxy'),
   setNetworkProxy: value => ipcRenderer.invoke('set-network-proxy', value),
   testMetadataConnection: () => ipcRenderer.invoke('test-metadata-connection'),

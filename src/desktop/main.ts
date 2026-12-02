@@ -8,7 +8,7 @@ import { saveBookCopy } from './save-book-copy.js'
 import { exportSelectedBooks } from './book-export.js'
 import { bookCopyFilename } from '../library/book-storage.js'
 import { bookIdPattern, isBookFormat, parseBookEditRequest, parseBookExportRequest, parseBookFormatSelection, parseBookMetadata, parseBookPageRequest, parseTrashIds, type ImportResult } from '../shared/contracts.js'
-import { parseMetadataLookupRequest } from '../shared/metadata-lookup.js'
+import { parseMetadataLookupRequest, parseOpenLibraryId } from '../shared/metadata-lookup.js'
 import { rendererScheme, rendererUrl, serveRenderer } from './renderer-protocol.js'
 import { serveTheme, themeScheme } from './theme-protocol.js'
 
@@ -104,6 +104,7 @@ function registerHandlers(client: LibraryClient) {
     return client.call('editBook', request.id, request.metadata)
   })
   handle('lookup-book-metadata', request => metadataNetwork.lookupBookMetadata(parseMetadataLookupRequest(request)))
+  handle('load-metadata-match', id => metadataNetwork.loadMetadataMatch(parseOpenLibraryId(id)))
   handle('get-network-proxy', () => metadataNetwork.getNetworkProxy())
   handle('set-network-proxy', value => metadataNetwork.setNetworkProxy(value))
   handle('test-metadata-connection', () => metadataNetwork.testMetadataConnection())

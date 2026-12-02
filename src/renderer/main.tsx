@@ -805,6 +805,7 @@ function App({ api }: { api: DesktopApi }) {
           <OperationFailures failures={operationFailures} operation={notice?.operation ?? 'import'} />}
       </footer>
       {downloadTarget && <MetadataDownload key={downloadTarget.id} book={downloadTarget} lookup={api.lookupBookMetadata}
+        loadMatch={api.loadMetadataMatch}
         save={metadata => saveBook(downloadTarget.id, metadata)} close={() => setDownloadTarget(undefined)}
         openSettings={() => setSettingsOpen(true)} />}
       {settingsOpen && <NetworkSettings api={api} close={() => setSettingsOpen(false)} />}

@@ -143,6 +143,13 @@ export function createMetadataNetwork(profile: string, metadataSession: Pick<Ses
       })
     },
 
+    loadMetadataMatch(id: string) {
+      return run(async () => {
+        if (!configured) throw new Error(unavailable)
+        return lookup.loadMatch(id)
+      })
+    },
+
     testMetadataConnection() {
       return run(async () => {
         if (!configured) throw new Error(unavailable)

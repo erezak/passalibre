@@ -81,6 +81,7 @@ test('Open Library lookup returns exact ISBN edition data and title searches ret
           title: 'Slow Reading', authors: [{ name: 'John Miedema' }, { name: 1 }],
           publishers: [{ name: 'Litwin Books' }], subjects: [{ name: 'Reading' }],
           publish_date: 'March 2009', number_of_pages: 80, identifiers: { isbn_10: ['098020044X'] },
+          url: 'https://openlibrary.org/books/OL22853304M/Slow_reading',
           cover: { large: 'https://example.invalid/cover.jpg' },
         },
       })
@@ -96,7 +97,7 @@ test('Open Library lookup returns exact ISBN edition data and title searches ret
 
   const isbnRequest = { kind: 'isbn', isbn }
   const edition = await lookup(isbnRequest)
-  deepEqual(edition, [{ title: 'Slow Reading', authors: ['John Miedema'], additional: {
+  deepEqual(edition, [{ title: 'Slow Reading', authors: ['John Miedema'], openLibraryId: 'OL22853304M', additional: {
     publisher: 'Litwin Books', publicationDate: '2009-03', pages: 80, tags: ['Reading'],
     identifiers: [{ type: 'isbn', value: isbn }, { type: 'isbn', value: '098020044X' }],
   } }])
@@ -105,13 +106,43 @@ test('Open Library lookup returns exact ISBN edition data and title searches ret
   await rejects(lookup(titleRequest), /temporarily busy/)
   clock += 1000
   deepEqual(await lookup(titleRequest), [
-    { title: 'Slow Reading', authors: ['John Miedema'], firstPublished: 2001, additional: { tags: ['Reading'] } },
-    { title: 'Slow Reading Revisited', additional: {} },
+    { title: 'Slow Reading', authors: ['John Miedema'], firstPublished: 2001, openLibraryId: 'OL13694821W', additional: { tags: ['Reading'] } },
+    { title: 'Slow Reading Revisited', openLibraryId: 'OL123W', additional: {} },
   ])
   deepEqual(calls, [
     'https://openlibrary.org/api/books?bibkeys=ISBN%3A9780980200447&jscmd=data&format=json',
     'https://openlibrary.org/search.json?title=Slow+Reading+%26+Writing&author=John+Miedema&fields=key%2Ctitle%2Cauthor_name%2Cfirst_publish_year%2Csubject&limit=6',
   ])
+})
+
+test('Open Library loads selected descriptions, follows exact edition backlinks, and shares its request budget', async () => {
+  const calls = []
+  let clock = 0
+  const lookup = createOpenLibraryLookup(async url => {
+    calls.push([url.href, clock])
+    if (url.pathname === '/search.json') return Response.json({ docs: [{ key: '/works/OL42W', title: 'The Folio' }] })
+    if (url.pathname === '/books/OL12M.json') return Response.json({
+      key: '/books/OL12M', works: [{ key: '/works/OL42W' }], languages: [{ key: '/languages/eng' }, { key: 'invalid' }],
+    })
+    if (url.pathname === '/works/OL42W.json') return Response.json({
+      key: '/works/OL42W', description: { value: 'First paragraph.\r\n\r\n<script>Plain text</script>\u0000' },
+    })
+    return Response.json({ key: '/works/OL42W', description: 'Wrong work' })
+  }, () => clock, async ms => { clock += ms })
+
+  const [candidate] = await lookup({ kind: 'title', title: 'The Folio' })
+  const summary = { comments: 'First paragraph.\n\n<script>Plain text</script>', commentsFormat: 'text' }
+  deepEqual(await lookup.loadMatch('OL12M'), { ...summary, languages: ['eng'] })
+  deepEqual(await lookup.loadMatch(candidate.openLibraryId), summary)
+  await rejects(lookup.loadMatch('OL43W'), /invalid response/)
+  await rejects(lookup.loadMatch('../../outside'), /Invalid Open Library match/)
+  deepEqual(calls.map(([url, at]) => [new URL(url).origin, new URL(url).pathname, at]), [
+    ['https://openlibrary.org', '/search.json', 0], ['https://openlibrary.org', '/books/OL12M.json', 1000],
+    ['https://openlibrary.org', '/works/OL42W.json', 2000], ['https://openlibrary.org', '/works/OL43W.json', 3000],
+  ])
+  lookup.clearCache()
+  deepEqual(await lookup.loadMatch(candidate.openLibraryId), summary)
+  equal(calls.length, 5)
 })
 
 test('Open Library lookup rejects unexpected responses and observes a rate-limit cooldown', async () => {

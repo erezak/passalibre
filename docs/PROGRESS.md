@@ -151,3 +151,7 @@ Reference: [Calibre filesystem export options](https://manual.calibre-ebook.com/
 ## Slice 22 · Metadata dialog and network settings
 
 Metadata lookup and comparison now use a viewport-sized dialog with a scrollable body, reachable actions, and keyboard focus restoration. Settings provides a persistent system, direct, or custom proxy for Open Library. Lookup errors can open Settings while preserving the current search. **Test connection** checks Open Library through the saved route without sending book data.
+
+## Slice 23 · Visible ISBN search and book descriptions
+
+The download form always shows ISBN, title, and author. A filled ISBN takes priority. Clearing it enables a title and author search. The selected Open Library match loads its description from the work or ISBN edition record when available. An ISBN match can also provide language codes. Failed detail requests preserve the initial suggestions and can be retried. Downloaded descriptions use plain text in the catalog Comments field. Replacing existing comments requires selecting the Description change. Online covers, more metadata sources, and bulk lookup remain open.

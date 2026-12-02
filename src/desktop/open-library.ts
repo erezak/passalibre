@@ -1,5 +1,6 @@
-import { maxBookAuthors, maxBookMetadataLength, parseAdditionalBookMetadata } from '../shared/contracts.js'
-import { normalizeIsbn, type MetadataLookupRequest, type MetadataMatch } from '../shared/metadata-lookup.js'
+import { setTimeout as delay } from 'node:timers/promises'
+import { maxBookAuthors, maxBookCommentsLength, maxBookMetadataLength, parseAdditionalBookMetadata, type AdditionalBookMetadata } from '../shared/contracts.js'
+import { normalizeIsbn, parseOpenLibraryId, type MetadataLookupRequest, type MetadataMatch } from '../shared/metadata-lookup.js'
 
 const origin = 'https://openlibrary.org'
 const connectionProbe = new URL('/search.json?title=Open+Library&fields=key&limit=1', origin)
@@ -20,6 +21,18 @@ function record(value: unknown): Record<string, unknown> | undefined {
 function text(value: unknown) {
   if (typeof value !== 'string' || value.length > maxBookMetadataLength || /[\u0000-\u001f\u007f]/.test(value)) return
   return value.trim() || undefined
+}
+
+function description(value: unknown) {
+  const raw = typeof value === 'string' ? value : record(value)?.value
+  if (typeof raw !== 'string') return
+  return raw.replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '')
+    .trim().slice(0, maxBookCommentsLength).trimEnd() || undefined
+}
+
+function editionId(value: unknown) {
+  if (typeof value !== 'string') return
+  return /^https?:\/\/openlibrary\.org\/books\/(OL\d{1,16}M)(?:[/?#]|$)/i.exec(value)?.[1].toUpperCase()
 }
 
 function names(values: unknown, field?: 'name') {
@@ -88,7 +101,8 @@ function isbnMatch(payload: Record<string, unknown>, isbn: string): MetadataMatc
     pages: typeof pages === 'number' && Number.isSafeInteger(pages) && pages > 0 ? pages : undefined,
     publicationDate: publicationDate(edition.publish_date),
   })
-  return [{ title, ...(authors.length ? { authors } : {}), additional }]
+  const openLibraryId = editionId(edition.url)
+  return [{ title, ...(authors.length ? { authors } : {}), ...(openLibraryId ? { openLibraryId } : {}), additional }]
 }
 
 function titleMatches(payload: Record<string, unknown>): MetadataMatch[] {
@@ -99,7 +113,7 @@ function titleMatches(payload: Record<string, unknown>): MetadataMatch[] {
     const work = record(value)
     const title = text(work?.title)
     const key = text(work?.key)
-    if (!title || !key || !/^(?:\/works\/)?OL\d+W$/.test(key)) continue
+    if (!title || !key || !/^(?:\/works\/)?OL\d{1,16}W$/.test(key)) continue
     const workId = key.replace(/^\/works\//, '')
     if (seen.has(workId)) continue
     seen.add(workId)
@@ -107,7 +121,7 @@ function titleMatches(payload: Record<string, unknown>): MetadataMatch[] {
     const year = work?.first_publish_year
     const firstPublished = typeof year === 'number' && Number.isInteger(year) && year > 0 && year <= 9999 ? year : undefined
     const additional = parseAdditionalBookMetadata({ tags: names(work?.subject).slice(0, 12) })
-    results.push({ title, ...(authors.length ? { authors } : {}), ...(firstPublished ? { firstPublished } : {}), additional })
+    results.push({ title, ...(authors.length ? { authors } : {}), ...(firstPublished ? { firstPublished } : {}), openLibraryId: workId, additional })
   }
   if (payload.docs.length && !results.length) throw new Error(invalidResponse)
   return results
@@ -149,17 +163,36 @@ function retryAfter(response: Response) {
   return Number.isFinite(duration) ? Math.min(Math.max(1000, duration), cacheLifetime) : 30_000
 }
 
-export function createOpenLibraryLookup(fetchMetadata = fetch, now = () => performance.now()) {
-  const cache = new Map<string, { expires: number; matches: MetadataMatch[] }>()
+function cachedResults<T>(now: () => number) {
+  const entries = new Map<string, { expires: number; result: T }>()
+  return {
+    get(key: string) {
+      const entry = entries.get(key)
+      if (entry && entry.expires > now()) return entry.result
+    },
+    set(key: string, result: T) {
+      entries.delete(key)
+      if (entries.size >= cacheCapacity) entries.delete(entries.keys().next().value!)
+      entries.set(key, { expires: now() + cacheLifetime, result })
+    },
+    clear: () => entries.clear(),
+  }
+}
+
+export function createOpenLibraryLookup(fetchMetadata = fetch, now = () => performance.now(), wait = delay) {
+  const searches = cachedResults<MetadataMatch[]>(now)
+  const records = cachedResults<Record<string, unknown>>(now)
   let active = false
   let nextRequest = 0
+  let cooldown = 0
 
-  async function requestMetadata(url: URL) {
+  async function requestMetadata(url: URL, followUp = false) {
     const startedAt = now()
-    if (active || startedAt < nextRequest) throw new Error(rateLimited)
+    if (active || startedAt < cooldown || (!followUp && startedAt < nextRequest)) throw new Error(rateLimited)
     active = true
-    nextRequest = startedAt + 1000
     try {
+      if (startedAt < nextRequest) await wait(Math.ceil(nextRequest - startedAt))
+      nextRequest = now() + 1000
       let response: Response
       try {
         response = await fetchMetadata(url, {
@@ -174,7 +207,7 @@ export function createOpenLibraryLookup(fetchMetadata = fetch, now = () => perfo
       if (response.redirected || !response.ok) {
         void response.body?.cancel().catch(() => {})
         if (response.status === 429) {
-          nextRequest = Math.max(nextRequest, now() + retryAfter(response))
+          cooldown = Math.max(nextRequest, now() + retryAfter(response))
           throw new Error(rateLimited)
         }
         throw new Error(unavailable)
@@ -188,18 +221,45 @@ export function createOpenLibraryLookup(fetchMetadata = fetch, now = () => perfo
   async function lookup(request: MetadataLookupRequest): Promise<MetadataMatch[]> {
     const url = requestUrl(request)
     const key = url.href
-    const cached = cache.get(key)
-    if (cached && cached.expires > now()) return cached.matches
+    const cached = searches.get(key)
+    if (cached) return cached
     const payload = await requestMetadata(url)
     const matches = request.kind === 'isbn' ? isbnMatch(payload, request.isbn) : titleMatches(payload)
-    cache.delete(key)
-    if (cache.size >= cacheCapacity) cache.delete(cache.keys().next().value!)
-    cache.set(key, { expires: now() + cacheLifetime, matches })
+    searches.set(key, matches)
     return matches
   }
 
+  async function loadRecord(path: string) {
+    const cached = records.get(path)
+    if (cached) return cached
+    const payload = await requestMetadata(new URL(`${path}.json`, origin), true)
+    if (payload.key !== path) throw new Error(invalidResponse)
+    records.set(path, payload)
+    return payload
+  }
+
   return Object.assign(lookup, {
-    clearCache: () => cache.clear(),
+    async loadMatch(value: string) {
+      const id = parseOpenLibraryId(value)
+      if (id.endsWith('W')) {
+        const work = await loadRecord(`/works/${id}`)
+        return parseAdditionalBookMetadata({ comments: description(work.description) })
+      }
+      const edition = await loadRecord(`/books/${id}`)
+      const languages = Array.isArray(edition.languages) ? edition.languages.slice(0, maxBookAuthors)
+        .map(value => /^\/languages\/([a-z]{2,3})$/.exec(text(record(value)?.key) ?? '')?.[1])
+        .filter((value): value is string => Boolean(value)) : []
+      let comments = description(edition.description)
+      const workKey = Array.isArray(edition.works) && edition.works.length === 1 ? text(record(edition.works[0])?.key) : undefined
+      if (!comments && workKey && /^\/works\/OL\d{1,16}W$/.test(workKey)) {
+        comments = description((await loadRecord(workKey)).description)
+      }
+      return parseAdditionalBookMetadata({ comments, languages })
+    },
+    clearCache() {
+      searches.clear()
+      records.clear()
+    },
     async testConnection() {
       const payload = await requestMetadata(connectionProbe)
       if (!Array.isArray(payload.docs)) throw new Error(invalidResponse)
