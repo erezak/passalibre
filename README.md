@@ -19,7 +19,7 @@ Passalibre is a local-first desktop ebook library from Booklane Labs. It’s for
 
 ## Get started
 
-Passalibre is an early v0.1 MVP for macOS, Windows, and Linux. Desktop CI tests packages on all three. No official installers have been published yet. You can run it from source or [build a local package](docs/BUILDING.md#package-the-app-locally). Locally built packages may be unsigned.
+Passalibre is an early v0.1 MVP for macOS, Windows, and Linux. Desktop CI builds and smoke-tests source runs and produced packages on all three platforms, but no official release or update service is available yet. You can run it from source or [build a local package](docs/BUILDING.md#package-the-app-locally). Locally built packages may be unsigned.
 
 With Node.js 24 and [Corepack](https://github.com/nodejs/corepack) installed, run these commands in a terminal.
 
@@ -36,6 +36,8 @@ corepack pnpm dev
 
 See the [user guide](docs/USER-GUIDE.md) for everyday workflows, backup, and proxy settings, and [building from source](docs/BUILDING.md) for setup and testing.
 
+See the [roadmap](docs/ROADMAP.md) for product direction and the [current limitations](docs/LIMITATIONS.md) for supported formats, reading, storage, and distribution boundaries.
+
 ## Local by default
 
 Your books and catalog live on your computer. Browsing, editing, and built-in reading work without an account or internet connection. Optional online lookups send an ISBN or a title and author to the relevant providers. Passalibre keeps original import files in place and stores catalog edits separately from managed book files.
@@ -46,4 +48,4 @@ Community extensions can add themes and a small set of library commands, such as
 
 ## Project
 
-[Roadmap](docs/ROADMAP.md) · [Contributing](CONTRIBUTING.md) · [Governance](GOVERNANCE.md) · [Security policy](SECURITY.md) · [Apache 2.0 license](LICENSE) · [Attribution](docs/ATTRIBUTION.md)
+[Roadmap](docs/ROADMAP.md) · [Limitations](docs/LIMITATIONS.md) · [Contributing](CONTRIBUTING.md) · [Governance](GOVERNANCE.md) · [Security policy](SECURITY.md) · [Apache 2.0 license](LICENSE) · [Attribution](docs/ATTRIBUTION.md)

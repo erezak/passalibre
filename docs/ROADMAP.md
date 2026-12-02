@@ -1,24 +1,58 @@
 # Passalibre roadmap
 
-Passalibre is a cover-first personal e-book library from Booklane Labs. It aims to become an independent, extensible alternative to Calibre. Users own their files and metadata. The app works locally without an account, cloud service, or telemetry. Booklane integration is a future option.
+Passalibre is an independent, local-first personal ebook library: a beautiful place to browse a collection by cover, with powerful tools to organize its catalog and manage its files. The long-term direction is to give readers ownership of their books and metadata, dependable local operation without mandatory accounts, privacy, portability, and a capable cross-platform desktop experience. The project is open source under Apache 2.0 and aims to grow through first-party work and carefully bounded community contributions.
 
-Native Calibre workflow parity is the feature development target. The [Calibre parity tracker](CALIBRE-PARITY.md) links the pinned 9.19 inventory, maps the current Passalibre flows, and orders the next feature slices. The v0.1 milestone below records the smaller initial release scope. Community plugin expansion follows native workflows.
+This roadmap describes direction, not a delivery schedule. The “Next” priorities are proposals for discussion, not approved milestones or promises. Current behavior and practical limitations are documented in [Limitations](LIMITATIONS.md) and the [user guide](USER-GUIDE.md).
 
-## v0.1 MVP
+## Now — v0.1 MVP
 
-| Area | Working | Remaining before release |
-| --- | --- | --- |
-| Library | Single local catalog, EPUB 2/3 import, metadata and covers, title and author search, byte-preserved copies, external reader handoff, and a complete public-domain EPUB fixture | Broader corpus coverage, migration evolution, and an architecture review of works, editions, and formats |
-| Workspace | Cover grid, compact title and author list, inspector, collapsible and resizable panes, permanent All Books, and optional tabs with independent layout, search, selection, and scroll | Native accessibility and overflow checks at varied sizes and with large libraries |
-| Themes and plugins | Shared versioned manifests, bundled EPUB handler and themes, live appearance switching, sample community theme and command, multi-contribution manifests, validated palette tokens, scoped component stylesheets and local raster assets, fallback, and load error isolation | Validate theme install/removal and visual contrast across release packages. Review public SDK boundaries and the activation/deactivation lifecycle |
-| Security | Sandboxed renderer and validated IPC, bounded EPUB extraction, non-destructive file handling, reporting policy, threat model, dependency audits, and update configuration | Independent final security review and remaining threats tracked in the [threat model](THREAT-MODEL.md). Keep executable community code disabled until enforceable capabilities are demonstrated |
-| Scale | Background catalog service, virtual cover grid, lazy covers with a bounded cache, 100-row IPC pages, indexed title ordering, catalog benchmarks at 500, 5,000, 50,000, and 100,000 books, and a packaged desktop benchmark workflow | Validate representative release hardware against the [performance budgets](BENCHMARKS.md) |
-| Quality and delivery | Type checks, catalog and renderer tests, Electron smoke scenario, build commands, and native-host CI configuration | Installed-package and native visual acceptance on target architectures. See [release readiness](RELEASE-READINESS.md) |
+The current MVP provides a working local collection and desktop workspace:
 
-Architecture decisions are recorded in [the ADRs](adr). [Progress](PROGRESS.md) records hands-on and automated results by slice. [The testing guide](TESTING.md) explains what each check covers.
+- **Import and organize:** Import EPUB 2/3 books individually or from folders, optionally including subfolders. Passalibre preserves the source and stores a managed copy, recognizes exact duplicate bytes, and groups files in per-book folders.
+- **Browse a collection:** Use a cover grid or compact list, search catalog text, sort by title or date added, and open independent workspace tabs with saved searches, selections, layouts, and scroll positions.
+- **Curate catalog details:** Edit book information and covers, look up metadata and cover candidates online, and choose which metadata suggestions to apply. Bulk editing currently supports publisher, series, and tags.
+- **Read and manage files:** Read EPUB text offline with section navigation and saved reading position, or open managed EPUB/PDF files in the system's chosen application. Attach or replace EPUB and PDF files, create a text-only PDF from an EPUB, export files and catalog sidecars, and restore books or formats from Trash.
+- **Customize the workspace:** Use bundled themes or install declarative community theme and command manifests. The host supports constrained palettes, stylesheets, local raster images, and a small set of predefined library commands; it does not execute community code.
+- **Build and verify:** The project provides source and local packaging workflows for macOS, Windows, and Linux, plus CI smoke and package checks. No official public installer or update service is currently offered.
 
-## Native parity feature slices
+These are complete workflows within stated boundaries, not claims of broad format support or a finished commercial product. See [Limitations](LIMITATIONS.md) for what those boundaries mean in practice.
 
-A more complete personal library starts with folder import, metadata editing and sorting, then moves through record and format management and the rest of the [native workflow backlog](CALIBRE-PARITY.md#implementation-order). Release boundaries for these slices are open.
+## Next — toward a minimum marketable product
 
-Booklane integration and a community marketplace are separate product decisions.
+The following progression is a proposed way to make the app more useful to a broader range of readers. Priorities may change as users provide feedback and maintainers assess scope; there are no committed release dates or fixed milestone boundaries.
+
+1. **Find and navigate a growing collection.** Improve search and library navigation with useful filters, grouping, and saved ways to return to a subset. This builds on the existing paged catalog and workspace tabs, addresses a central everyday need, and should precede adding more organization controls. Keep the interface responsive for large collections.
+2. **Make catalog organization more adaptable.** Extend bulk operations and evaluate custom metadata and richer organization after the core search/navigation model is clear. These changes depend on stable catalog and migration design; introduce them incrementally so existing libraries and metadata remain safe.
+3. **Improve reading for more books.** Explore richer EPUB presentation while retaining the safe, offline treatment of untrusted book content. This is a substantial renderer and content-security effort; first define what readers need and test accessibility, resource limits, and platform behavior.
+4. **Build confidence in library care and portability.** Improve backup and recovery guidance, migration, and interoperability around user-owned books and catalog data. Prioritize safe recovery and clear data-preservation behavior before broadening format support or adding automation.
+5. **Polish the complete desktop experience.** Continue accessibility and native interaction work, validate supported platforms and package installation, and make distribution and update expectations clear. This work supports every other capability and must be measured on real target platforms rather than inferred from a successful build alone.
+
+This ordering favors frequent user value, existing architecture, and data safety. Broader formats, editing, service integration, and extension growth have dependencies on those foundations and should not be treated as automatic next steps.
+
+### Contribution opportunities
+
+Contributions are welcome when they align with local-first operation, user ownership, privacy, accessibility, and careful handling of books and library data. Suitable areas include:
+
+- **Documentation and usability:** Clarify workflows, accessibility labels and keyboard behavior, error messages, or backup and migration guidance.
+- **Bounded engineering:** Add focused tests, improve a documented UI interaction, or address a small issue with a reproducible case and no catalog-format change.
+- **Coordinated engineering:** Search/index design, metadata schema or migration work, richer reading, new formats, and extension-contract changes need maintainer discussion before implementation.
+- **Large initiatives:** Distribution and update infrastructure, device connectivity, server workflows, and broad extension capabilities require explicit product and architecture decisions.
+
+Check the [contribution guide](../CONTRIBUTING.md) and [governance](../GOVERNANCE.md). An issue can help coordinate larger changes, but small fixes do not need a prior issue. Maintainers review proposals on their merits; a roadmap item or suggestion is not a promise of acceptance.
+
+## Later — broader platform capabilities
+
+If user needs, maintenance capacity, and architecture support them, future exploration could include:
+
+- Broader ebook formats, advanced editing, and more conversion workflows.
+- Device connectivity and additional external-service integrations.
+- Library automation and richer first-party capabilities.
+- Server or remote-access workflows.
+- More capable extension APIs and, only after a separate enforceable trust and maintenance design, an ecosystem for community plugins.
+- Possible Booklane integration as a separate product decision.
+
+These are opportunities, not approved implementation commitments. Executable community plugins, a marketplace, and Booklane integration are not current features or promised outcomes.
+
+## Historical implementation record
+
+The [implementation history](PROGRESS.md) records work as it happened. Its earlier “remaining” statements are historical, not current product status; this roadmap and [Limitations](LIMITATIONS.md) describe the present direction and boundaries.

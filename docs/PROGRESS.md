@@ -1,5 +1,7 @@
 # Passalibre MVP progress
 
+This is a historical implementation log. Statements about planned or remaining work describe the project at the time each slice was recorded; they are not current status. For present capabilities and limitations, see the [README](../README.md), [roadmap](ROADMAP.md), and [limitations](LIMITATIONS.md).
+
 ## Slice 1 · Import and retrieve
 
 - Import one or more EPUB 2 or EPUB 3 books into a local SQLite and filesystem library.
@@ -34,7 +36,7 @@ The Windows development build exposed a renderer crash caused by Vite emitting c
 
 All Books remains the first, permanent view. New tabs, duplication, rename, reordering, close and reopen, keyboard navigation, and restoring separate search, book selection, and scroll state are available. The tab strip disappears with just All Books open.
 
-Repository foundations now include Apache 2.0 and attribution, contribution and governance, security reporting and threat modeling, dependency update and audit configuration, CI, native packaging commands, and a four-tier catalog benchmark. The [roadmap](ROADMAP.md) tracks the remaining MVP work and the separate MMP proposal.
+At this point in the project, repository foundations included Apache 2.0 and attribution, contribution and governance, security reporting and threat modeling, dependency update and audit configuration, CI, native packaging commands, and a four-tier catalog benchmark. The roadmap then tracked remaining MVP work and a separate MMP proposal.
 
 Eight automated tests pass, including a built renderer test for independent tab state, pinned-tab protection, keyboard focus after close, and restored search, selection, and scroll. The 50,000-book catalog p95 was 22.35 ms for title search and 23.04 ms for author search on the benchmark host. It took 413.79 ms to materialize the full list at p95. These figures cover the catalog, and the [benchmark notes](BENCHMARKS.md) track end-to-end desktop measurements separately.
 
