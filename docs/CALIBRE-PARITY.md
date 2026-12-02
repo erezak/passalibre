@@ -37,7 +37,9 @@ These are entry points in the current Passalibre build. Treat them as partial wh
 | Save a copy of a chosen format | EXP-01, EXP-05, EXP-15 | Choose an active format and save a byte-for-byte copy outside the library with a portable default file name. |
 | Export selected books | EXP-02–07, EXP-15 | Export all active formats, a specific format, or EPUB first with PDF as fallback. Choose a flat destination or one folder per record. File names use the catalog ID to separate same-title books. |
 | Export catalog metadata and covers | EXP-11–12 | Optionally save OPF metadata and catalog cover images beside the book files. Catalog-only records can export OPF. A cover reference is included when the corresponding cover was saved. |
-| Inspect and open a book | REC-03, DET-01, DET-02, DET-04, DET-09, FNT-06, RDR-01 (partial), RDR-08 | Double-click a book or press E to open Book Details. Press V for the built-in EPUB text reader with continuous scrolling and next/previous section navigation. The system reader remains available. |
+| Inspect and open a book | REC-03, DET-01, DET-02, DET-04, DET-09, FNT-06, RDR-01 (partial), RDR-04–05, RDR-08 | Double-click a book or press E to open Book Details. Press V for the built-in EPUB text reader with continuous scrolling and section navigation. The reader resumes the saved position for the same EPUB contents. |
+| Edit selected metadata | MED (partial) | Set or clear publisher and series, or add or remove tags across the selection atomically. |
+| Convert an EPUB | CNV, PDO (partial) | Convert a readable EPUB into a text-only A4 PDF and attach it to the same record. The catalog preserves the original EPUB and an existing PDF. |
 | Change appearance | CFG-01, CFG-02 | Bundled Parchment and Evergreen themes. |
 | Run on desktop | SYS-01–03, SYS-14 | Windows, macOS, and Linux source and packaged smoke tests pass. Interactive installation and accessibility acceptance remain open. |
 
@@ -50,7 +52,7 @@ Start with local workflows that build on the existing store. Finish each work sl
 | Order | Work slice | Starting inventory IDs | Acceptance |
 | --- | --- | --- | --- |
 | 1 | Folder import | IMP-03, IMP-04 | Implemented for EPUBs. Catalog tests cover traversal depth, mixed results, symlinks, and byte-for-byte copies. Desktop smoke tests cover the native picker routes. |
-| 2 | Edit book metadata | MED-02, MET-01–23 | Standard fields available for individual records. Bulk editing, sort-name generation, custom columns, page count computation, and advanced metadata workflows remain open. |
+| 2 | Edit book metadata | MED-02, MET-01–23 | Standard fields available for individual records. Bulk editing supports publisher, series and tag changes. More bulk fields, sort-name generation, custom columns, page count computation, and advanced metadata workflows remain open. |
 | 3 | Sort library results | UI-08 | Implemented for title and date added. Tests cover filtering, stable page boundaries, and restoring each tab's choice. |
 | 4 | Expand the record and file model | IMP-20–22, REC-01, REC-02 | Create metadata-only records, attach EPUB/PDF files, and replace either existing format. Catalog tests cover interrupted replacements, concurrent changes, and original-byte preservation. |
 | 5 | Manage books safely | UI-27, REC-12–16, REC-18–20 | Restore whole books and individual formats through the library Trash and Manage files workflows. |

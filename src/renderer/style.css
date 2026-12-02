@@ -159,6 +159,8 @@ button:focus-visible, input:focus-visible, select:focus-visible, .divider:focus-
   background: var(--surface); color: var(--ink); font: inherit;
 }
 .metadata-editor textarea { resize: vertical; }
+.metadata-editor .bulk-clear { display: flex; align-items: center; }
+.metadata-editor .bulk-clear input { width: auto; }
 .isbn-field { display: grid; gap: 6px; }
 .metadata-editor .metadata-error { color: var(--error); }
 .workspace-dialog {

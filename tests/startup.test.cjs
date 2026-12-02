@@ -200,7 +200,7 @@ test('book details, cover previews and EPUB reading are reached from the selecte
     equal(Boolean(query('.book-details-dialog')), false)
     key(tile, 'e')
     await until(() => ok(button('.book-details-dialog', 'Download metadata…')))
-    equal(button('.book-details-dialog', 'Convert…').disabled, true)
+    equal(button('.book-details-dialog', 'Convert…').disabled, false)
     button('.book-details-dialog', 'Close details').click()
     await until(() => equal(Boolean(query('.book-details-dialog')), false))
     tile.dispatchEvent(new window.MouseEvent('dblclick', { bubbles: true }))
@@ -225,6 +225,85 @@ test('book details, cover previews and EPUB reading are reached from the selecte
   } finally {
     window.close()
   }
+})
+
+test('the reader resumes a chapter and its scroll position only for the same EPUB revision', async () => {
+  const book = { id: '4ed71ad9-9031-4a30-92e9-8258f0610ede', title: 'The Folio', authors: [],
+    importedAt: '2024-10-01T00:00:00.000Z', hasCover: false }
+  const api = workspaceFixture([book])
+  const storage = new Map()
+  const storageKey = 'passalibre.reader-positions.v1'
+  const originalSource = 'a'.repeat(64)
+  const replacementSource = 'b'.repeat(64)
+  let sourceKey = originalSource
+  let total = 2
+  const reads = []
+
+  api.readEpubChapter = async (id, index) => {
+    equal(id, book.id)
+    reads.push(index)
+    if (index >= total) throw new Error('The requested EPUB chapter is unavailable.')
+    return { index, total, sourceKey, blocks: [`Words in section ${index + 1}`], truncated: false }
+  }
+
+  async function readInWorkspace(check) {
+    reads.length = 0
+    const window = await bootWorkspace(api, storage)
+    const query = selector => window.document.querySelector(selector)
+    const button = name => [...window.document.querySelectorAll('.reader-dialog button')]
+      .find(button => button.textContent.trim() === name)
+    try {
+      const tile = await until(() => { const tile = query('.book-tile'); ok(tile); return tile })
+      tile.click()
+      await until(() => ok(query('.inspector .inspector-actions')))
+      window.document.body.dispatchEvent(new window.KeyboardEvent('keydown', { bubbles: true, key: 'v' }))
+      await check(window, query, button)
+    } finally {
+      window.close()
+    }
+  }
+
+  await readInWorkspace(async (window, query, button) => {
+    await until(() => equal(query('.reader-chapter p')?.textContent, 'Words in section 1'))
+    const body = query('.reader-dialog .dialog-body')
+    body.scrollTop = 125
+    button('Next').click()
+    await until(() => equal(query('.reader-chapter p')?.textContent, 'Words in section 2'))
+    equal(body.scrollTop, 0)
+    body.scrollTop = 240
+    body.dispatchEvent(new window.Event('scroll'))
+    await until(() => deepEqual(JSON.parse(storage.get(storageKey)), [
+      { id: book.id, index: 1, sourceKey: originalSource, scrollTop: 240 },
+    ]))
+    body.scrollTop = 315
+    window.dispatchEvent(new window.Event('pagehide'))
+    equal(JSON.parse(storage.get(storageKey))[0].scrollTop, 315)
+  })
+
+  await readInWorkspace(async (_window, query) => {
+    await until(() => equal(query('.reader-chapter p')?.textContent, 'Words in section 2'))
+    deepEqual(reads, [1])
+    equal(query('.reader-dialog .dialog-body').scrollTop, 315)
+  })
+
+  const priorPosition = storage.get(storageKey)
+  sourceKey = replacementSource
+  await readInWorkspace(async (_window, query) => {
+    await until(() => equal(query('.reader-chapter p')?.textContent, 'Words in section 1'))
+    deepEqual(reads, [1, 0])
+    equal(query('.reader-dialog .dialog-body').scrollTop, 0)
+    deepEqual(JSON.parse(storage.get(storageKey)), [
+      { id: book.id, index: 0, sourceKey: replacementSource, scrollTop: 0 },
+    ])
+  })
+
+  storage.set(storageKey, priorPosition)
+  total = 1
+  await readInWorkspace(async (_window, query) => {
+    await until(() => equal(query('.reader-chapter p')?.textContent, 'Words in section 1'))
+    deepEqual(reads, [1, 0])
+    equal(query('.reader-dialog .dialog-body').scrollTop, 0)
+  })
 })
 
 test('rich metadata comments keep formatting and discard active markup', async () => {

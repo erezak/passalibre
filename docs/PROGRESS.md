@@ -161,3 +161,15 @@ The download form always shows ISBN, title, and author. A filled ISBN takes prio
 Double-click or press **E** on a selected book to open **Book details**. Use the same screen to edit fields, download metadata or a cover, and manage files. **Convert…** marks the future conversion entry point. Press **V** or choose **Read EPUB** to open the active EPUB in a local, plain-text reader. It follows the publication spine and supports section navigation. Full publisher layout, inline images, and reading-position persistence remain open.
 
 **Download cover…** looks up the current book in Open Library and Google Books, displays vetted candidates with their sources, and applies the selected preview to the catalog. Coverage varies by provider, and Google Books may require credentials from some networks. The saved network proxy now configures the workspace and provider sessions and Electron runtime networking. External applications have independent network settings.
+
+## Slice 25 · Reader resume
+
+The built-in EPUB reader remembers the section and scroll offset across app restarts (RDR-04–05). A changed EPUB fingerprint starts a fresh reading position. Edits to catalog metadata preserve the position. The profile stores up to 500 recent book positions.
+
+## Slice 26 · Bulk metadata
+
+Use **Select books → Edit selected metadata…** to set or clear publisher and series, or add or remove tags across the selection. Clearing series also clears its index. Edits update search and report the number of changed records. A stale selection rolls back the entire operation.
+
+## Slice 27 · Convert EPUB to an attached PDF
+
+**Book details → Convert…** creates an A4 text PDF in reading order from an active EPUB and attaches it alongside the original. Passalibre extracts bounded text and uses Chromium to print a local document. Images and publisher styling are omitted. Conversion checks the source fingerprint again at commit and leaves existing PDFs, including trashed PDFs, in place.

@@ -8,6 +8,9 @@ import { MetadataDetails, MetadataEditor } from './metadata-editor'
 import { MetadataDownload } from './metadata-download'
 import { CoverDownload } from './cover-download'
 import { EpubReader } from './epub-reader'
+import { BulkMetadata } from './bulk-metadata'
+import { BookConversion } from './book-conversion'
+import type { BulkMetadataChange } from '../shared/bulk-metadata'
 import { NetworkSettings } from './network-settings'
 import { WorkspaceDialog } from './workspace-dialog'
 import { VirtualBookGrid } from './virtual-book-grid'
@@ -118,12 +121,13 @@ function ExportSelection({ disabled, start }: {
   </details>
 }
 
-function InspectorBook({ book, open, read, save, download, downloadCover, showDetails, attach, replace, changeFormats, saveCopy, changeCover }: {
+function InspectorBook({ book, open, read, save, download, downloadCover, showDetails, attach, replace, changeFormats, saveCopy, changeCover, convert }: {
   book: BookDetails; open: (format: BookFormat) => void; save: (metadata: BookMetadata) => Promise<void>; attach: () => Promise<void>
   download: () => void
   read?: () => void
   downloadCover: () => void
   showDetails?: () => void
+  convert?: () => void
   replace: (format: BookFormat) => Promise<void>
   changeFormats: (formats: BookFormat[], restore: boolean) => Promise<void>
   saveCopy: (format: BookFormat) => Promise<void>
@@ -137,6 +141,9 @@ function InspectorBook({ book, open, read, save, download, downloadCover, showDe
   const [changingCover, setChangingCover] = useState(false)
   const unavailable = attaching || replacing !== undefined || changingFormats || savingCopy !== undefined || changingCover
   const trashedFormats = book.trashedFormats ?? []
+  const conversionBlocked = !book.formats.includes('epub') ? 'Attach or restore an EPUB to convert.' :
+    book.formats.includes('pdf') ? 'This book already has a PDF.' :
+    trashedFormats.includes('pdf') ? 'Restore the existing PDF from Trash.' : undefined
   const filesSummary = useRef<HTMLElement>(null)
   const editButton = useRef<HTMLButtonElement>(null)
   const returnFocus = useRef(false)
@@ -224,9 +231,10 @@ function InspectorBook({ book, open, read, save, download, downloadCover, showDe
         <button className="outline" disabled={unavailable} onClick={() => void updateCover(false)}>Choose cover…</button>
         {book.hasCover && <button className="outline" disabled={unavailable} onClick={() => void updateCover(true)}>Remove cover</button>}
       </details>
-      {!showDetails && <div className="convert-action">
-        <button type="button" className="outline" disabled aria-describedby="convert-status">Convert…</button>
-        <small id="convert-status">Format conversion is not available yet.</small>
+      {convert && <div className="convert-action">
+        <button type="button" className="outline" disabled={unavailable || Boolean(conversionBlocked)}
+          aria-describedby={conversionBlocked ? 'convert-status' : undefined} onClick={convert}>Convert…</button>
+        {conversionBlocked && <small id="convert-status">{conversionBlocked}</small>}
       </div>}
     </div>
     <MetadataDetails book={book} />
@@ -329,6 +337,8 @@ function App({ api }: { api: DesktopApi }) {
   const [reader, setReader] = useState<{ id: string; title?: string }>()
   const [downloadTarget, setDownloadTarget] = useState<BookDetails>()
   const [coverTarget, setCoverTarget] = useState<BookDetails>()
+  const [conversionTarget, setConversionTarget] = useState<BookDetails>()
+  const [bulkEdit, setBulkEdit] = useState<string[]>()
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [sidebar, setSidebar] = useState(true)
   const [inspector, setInspector] = useState(true)
@@ -396,7 +406,7 @@ function App({ api }: { api: DesktopApi }) {
   }, [activeTab.id, api, selected, refresh, trashOpen])
 
   useEffect(() => {
-    if (!selected || trashOpen || checked || reader || downloadTarget || coverTarget || settingsOpen) return
+    if (!selected || trashOpen || checked || reader || downloadTarget || coverTarget || conversionTarget || settingsOpen) return
     function shortcut(event: globalThis.KeyboardEvent) {
       if (event.defaultPrevented || event.repeat || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
       if (event.key !== 'e' && event.key !== 'v') return
@@ -413,7 +423,7 @@ function App({ api }: { api: DesktopApi }) {
     }
     window.addEventListener('keydown', shortcut)
     return () => window.removeEventListener('keydown', shortcut)
-  }, [selected, trashOpen, checked, detailsId, reader, downloadTarget, coverTarget, settingsOpen, book?.title])
+  }, [selected, trashOpen, checked, detailsId, reader, downloadTarget, coverTarget, conversionTarget, settingsOpen, book?.title])
 
   useEffect(() => {
     const keep = new Set([...session.tabs, ...session.closed].map(tab => tab.id))
@@ -570,6 +580,19 @@ function App({ api }: { api: DesktopApi }) {
     setNotice({ tone: 'normal', text: 'Book details saved.' })
   }
 
+  async function saveBulkMetadata(ids: string[], change: BulkMetadataChange) {
+    const updated = await api.editBooks(ids, change)
+    if (updated) setRefresh(value => value + 1)
+    setNotice({ tone: 'normal', text: updated ? `Updated ${updated} ${updated === 1 ? 'book' : 'books'}.` : 'Selected metadata already matches.' })
+  }
+
+  async function convertBook(id: string) {
+    const updated = await api.convertBookToPdf(id)
+    setSelection(current => current?.id === id ? updated : current)
+    setRefresh(value => value + 1)
+    setNotice({ tone: 'normal', text: 'PDF created and attached.' })
+  }
+
   async function createBook(metadata: BookMetadata) {
     const created = await api.createBook(metadata)
     updateTab({ query: '', selected: created.id })
@@ -701,6 +724,7 @@ function App({ api }: { api: DesktopApi }) {
       open={format => void openBook(book, format)} save={metadata => saveBook(book.id, metadata)}
       read={fullDetails ? () => setReader({ id: book.id, title: book.title }) : undefined}
       showDetails={fullDetails ? undefined : () => showBookDetails(book.id)}
+      convert={fullDetails ? () => setConversionTarget(book) : undefined}
       download={() => setDownloadTarget(book)} downloadCover={() => setCoverTarget(book)}
       attach={() => updateBookFile(book.id)} replace={format => updateBookFile(book.id, format)}
       changeFormats={(formats, restore) => changeBookFormats(book.id, formats, restore)}
@@ -817,6 +841,8 @@ function App({ api }: { api: DesktopApi }) {
               <button className="outline" disabled={!checked.size || trashBusy} onClick={() => setChecked(new Set())}>Clear selection</button>
               <button className="primary" disabled={!checked.size || busy || exporting || trashBusy}
                 onClick={() => void changeTrash([...checked], false)}>Move to Trash</button>
+              <button className="outline" disabled={!checked.size || busy || exporting || trashBusy}
+                onClick={() => setBulkEdit([...checked])}>Edit selected metadata…</button>
               <ExportSelection disabled={!checked.size || busy || exporting || trashBusy}
                 start={options => void exportBooks([...checked], options)} />
             </div>}
@@ -879,6 +905,10 @@ function App({ api }: { api: DesktopApi }) {
         <div className="book-details-content">{details ? bookActions(details, true) : <p role="status">Loading book details…</p>}</div>
       </WorkspaceDialog>}
       {reader && <EpubReader key={reader.id} {...reader} read={api.readEpubChapter} close={() => setReader(undefined)} />}
+      {conversionTarget && <BookConversion title={conversionTarget.title} convert={() => convertBook(conversionTarget.id)}
+        close={() => setConversionTarget(undefined)} />}
+      {bulkEdit && <BulkMetadata count={bulkEdit.length} save={change => saveBulkMetadata(bulkEdit, change)}
+        close={() => setBulkEdit(undefined)} />}
       {coverTarget && <CoverDownload key={coverTarget.id} book={coverTarget} api={api}
         apply={(token, index) => applyCover(coverTarget.id, token, index)} close={() => setCoverTarget(undefined)} />}
       {downloadTarget && <MetadataDownload key={downloadTarget.id} book={downloadTarget} lookup={api.lookupBookMetadata}

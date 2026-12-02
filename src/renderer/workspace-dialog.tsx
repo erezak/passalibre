@@ -1,7 +1,8 @@
-import { useId, useLayoutEffect, useRef, type ReactNode } from 'react'
+import { useId, useLayoutEffect, useRef, type ReactNode, type Ref } from 'react'
 
-export function WorkspaceDialog({ title, description, close, actions, children, className }: {
+export function WorkspaceDialog({ title, description, close, actions, children, className, bodyRef }: {
   title: string; description?: string; close: (() => void) | undefined; actions: ReactNode; children: ReactNode; className?: string
+  bodyRef?: Ref<HTMLDivElement>
 }) {
   const label = useId()
   const dialog = useRef<HTMLDialogElement>(null)
@@ -25,7 +26,7 @@ export function WorkspaceDialog({ title, description, close, actions, children, 
       <h2 id={label}>{title}</h2>
       {description && <p dir="auto">{description}</p>}
     </header>
-    <div className="dialog-body">{children}</div>
+    <div ref={bodyRef} className="dialog-body">{children}</div>
     <footer className="dialog-actions">{actions}</footer>
   </dialog>
 }

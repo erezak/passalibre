@@ -1,7 +1,7 @@
 import { parentPort, workerData } from 'node:worker_threads'
 import { Catalog } from './catalog.js'
 
-export type Calls = Pick<Catalog, 'workspace' | 'bookPage' | 'bookDetails' | 'editBook' | 'createBook' | 'attachBookFile' | 'replaceBookFile' | 'importBooks' | 'importFolder' | 'original' | 'cover' | 'setBookCover' | 'applyDownloadedCover' | 'readEpubChapter' | 'setTheme' | 'themeResource' | 'trashPage' | 'moveBooksToTrash' | 'restoreBooks' | 'moveBookFormatsToTrash' | 'restoreBookFormats'>
+export type Calls = Pick<Catalog, 'workspace' | 'bookPage' | 'bookDetails' | 'editBook' | 'editBooks' | 'createBook' | 'attachBookFile' | 'replaceBookFile' | 'importBooks' | 'importFolder' | 'original' | 'cover' | 'setBookCover' | 'applyDownloadedCover' | 'readEpubChapter' | 'preparePdfConversion' | 'attachConvertedPdf' | 'setTheme' | 'themeResource' | 'trashPage' | 'moveBooksToTrash' | 'restoreBooks' | 'moveBookFormatsToTrash' | 'restoreBookFormats'>
 type Request = { [Key in keyof Calls]: { id: number; method: Key; args: Parameters<Calls[Key]> } }[keyof Calls]
 
 const port = parentPort
@@ -23,12 +23,15 @@ port.on('message', async (request: Request) => {
       case 'restoreBookFormats': result = service.restoreBookFormats(...request.args); break
       case 'bookDetails': result = service.bookDetails(...request.args); break
       case 'editBook': result = service.editBook(...request.args); break
+      case 'editBooks': result = service.editBooks(...request.args); break
       case 'createBook': result = service.createBook(...request.args); break
       case 'setTheme': result = service.setTheme(...request.args); break
       case 'themeResource': result = await service.themeResource(...request.args); break
       case 'setBookCover': result = await service.setBookCover(...request.args); break
       case 'applyDownloadedCover': result = service.applyDownloadedCover(...request.args); break
       case 'readEpubChapter': result = await service.readEpubChapter(...request.args); break
+      case 'preparePdfConversion': result = await service.preparePdfConversion(...request.args); break
+      case 'attachConvertedPdf': result = await service.attachConvertedPdf(...request.args); break
       case 'cover': result = service.cover(...request.args); break
       case 'original': result = await service.original(...request.args); break
       case 'importBooks':

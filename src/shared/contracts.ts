@@ -1,6 +1,7 @@
 import type { NetworkProxy } from './network-proxy.js'
 import type { MetadataLookupRequest, MetadataMatch } from './metadata-lookup.js'
 import type { EpubChapter } from './epub-reader.js'
+import type { BulkMetadataChange } from './bulk-metadata.js'
 
 export const bookIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
 export const bookPageSize = 100
@@ -291,6 +292,7 @@ export interface DesktopApi {
   restoreBooks(ids: string[]): Promise<TrashMutation>
   bookDetails(id: string): Promise<BookDetails | null>
   editBook(id: string, metadata: BookMetadata): Promise<BookDetails>
+  editBooks(ids: string[], change: BulkMetadataChange): Promise<number>
   lookupBookMetadata(request: MetadataLookupRequest): Promise<MetadataMatch[]>
   loadMetadataMatch(id: string): Promise<AdditionalBookMetadata>
   getNetworkProxy(): Promise<NetworkProxy>
@@ -309,6 +311,7 @@ export interface DesktopApi {
   importFolder(recursive: boolean): Promise<ImportResult | null>
   openBook(id: string, format?: BookFormat): Promise<void>
   readEpubChapter(id: string, index: number): Promise<EpubChapter>
+  convertBookToPdf(id: string): Promise<BookDetails>
   saveBookCopy(id: string, format: BookFormat): Promise<boolean>
   exportBooks(ids: string[], options: BookExportOptions): Promise<BookExportResult | null>
   setTheme(id: string): Promise<void>

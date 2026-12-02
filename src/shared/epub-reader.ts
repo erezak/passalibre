@@ -3,6 +3,7 @@ export const maxEpubChapters = 10_000
 export interface EpubChapter {
   index: number
   total: number
+  sourceKey?: string
   title?: string
   blocks: string[]
   truncated: boolean

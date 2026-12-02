@@ -190,6 +190,88 @@ test('edits catalog metadata and search results while preserving the managed EPU
   }
 })
 
+test('bulk metadata sets or clears fields and adds and removes tags across active books', async t => {
+  const { folder, library } = await workspace(t)
+  const epub = join(folder, 'book.epub')
+  await makeEpub(epub)
+  const catalog = await Catalog.open(library)
+  try {
+    const { imported: [book] } = await catalog.importBooks([epub])
+    const original = await catalog.original(book.id)
+    const first = catalog.editBook(book.id, {
+      title: 'One', authors: ['Ada'], importedAt: '2026-10-01',
+      additional: { publisher: 'Old Press', series: 'Old Series', seriesIndex: 4, tags: ['Read', 'Café'], pages: 123 },
+    })
+    const second = catalog.createBook({
+      title: 'Two', authors: [],
+      additional: { publisher: 'Old Press', tags: ['Fiction', 'rEAd'], rating: 4 },
+    })
+    const other = catalog.createBook({ title: 'Three', authors: [], additional: { publisher: 'Old Press' } })
+    equal(catalog.bookPage('old press', 0).total, 3)
+
+    equal(catalog.editBooks([first.id, second.id, first.id], {
+      publisher: ' New Press ', series: 'New Series',
+      addTags: ['Fiction', 'Next'], removeTags: ['READ', 'Cafe\u0301'],
+    }), 2)
+    const updatedFirst = catalog.bookDetails(first.id)
+    deepEqual(updatedFirst.additional, {
+      publisher: 'New Press', series: 'New Series', seriesIndex: 4, tags: ['Fiction', 'Next'], pages: 123,
+    })
+    const updatedSecond = catalog.bookDetails(second.id)
+    deepEqual(updatedSecond.additional, {
+      publisher: 'New Press', series: 'New Series', tags: ['Fiction', 'Next'], rating: 4,
+    })
+    deepEqual(catalog.bookDetails(other.id), other)
+    equal(updatedFirst.recordId, first.recordId)
+    equal(updatedFirst.importedAt, first.importedAt)
+    equal(updatedFirst.lastModified, updatedSecond.lastModified)
+    equal(await catalog.original(first.id), original)
+    deepEqual(await readFile(original), await readFile(epub))
+    equal(catalog.bookPage('old press', 0).total, 1)
+    equal(catalog.bookPage('new press', 0).total, 2)
+    equal(catalog.bookPage('next', 0).total, 2)
+
+    equal(catalog.editBooks([first.id, second.id], { publisher: 'New Press', addTags: ['fiction'] }), 0)
+    deepEqual(catalog.bookDetails(first.id), updatedFirst)
+    deepEqual(catalog.bookDetails(second.id), updatedSecond)
+    equal(catalog.editBooks([first.id, second.id], { publisher: null, series: null, removeTags: ['Fiction', 'Next'] }), 2)
+    deepEqual(catalog.bookDetails(first.id).additional, { pages: 123 })
+    deepEqual(catalog.bookDetails(second.id).additional, { rating: 4 })
+    equal(catalog.bookPage('next', 0).total, 0)
+  } finally {
+    catalog.close()
+  }
+})
+
+test('bulk metadata validates its selection and rolls back all books on failure', async t => {
+  const { library } = await workspace(t)
+  const catalog = await Catalog.open(library)
+  try {
+    const first = catalog.createBook({ title: 'First', authors: [] })
+    const trashed = catalog.createBook({ title: 'Trashed', authors: [] })
+    catalog.moveBooksToTrash([trashed.id])
+    const full = catalog.createBook({
+      title: 'Full', authors: [], additional: { tags: Array.from({ length: 50 }, (_, index) => `Tag ${index}`) },
+    })
+    throws(() => catalog.editBooks([], { publisher: 'Press' }), /Select 1 to/)
+    throws(() => catalog.editBooks(Array(501).fill(first.id), { publisher: 'Press' }), /Select 1 to/)
+    throws(() => catalog.editBooks([first.id, '../unsafe'], { publisher: 'Press' }), /Invalid book ID/)
+    throws(() => catalog.editBooks([first.id], {}), /Select metadata/)
+    throws(() => catalog.editBooks([first.id], { publisher: '  ' }), /Enter a publisher/)
+    throws(() => catalog.editBooks([first.id], { series: 123 }), /Series/)
+    throws(() => catalog.editBooks([first.id], { addTags: ['valid', 123] }), /tags/)
+    throws(() => catalog.editBooks([first.id, trashed.id], { publisher: 'Press' }), /no longer in the library/)
+    throws(() => catalog.editBooks([first.id, full.id], { publisher: 'Press', addTags: ['Extra'] }), /up to 50 tags/)
+    deepEqual(catalog.bookDetails(first.id), first)
+    deepEqual(catalog.bookDetails(full.id), full)
+    equal(catalog.bookPage('extra', 0).total, 0)
+    catalog.restoreBooks([trashed.id])
+    deepEqual(catalog.bookDetails(trashed.id), trashed)
+  } finally {
+    catalog.close()
+  }
+})
+
 test('imports, edits and clears standard fields without changing managed books or record IDs', async t => {
   const { folder, library } = await workspace(t)
   const source = join(folder, 'edition.epub')
@@ -295,6 +377,35 @@ test('replaces and removes the catalog cover without changing the embedded cover
     equal(catalog.cover(book.id), undefined)
     deepEqual(await readFile(await catalog.original(book.id)), await readFile(source))
     deepEqual(await catalog.importBooks([source]), { imported: [], existing: [summary(removed)], failures: [] })
+  } finally {
+    catalog.close()
+  }
+})
+
+test('conversion carries a source snapshot and attaches a PDF only to an unchanged EPUB with a free PDF slot', async t => {
+  const { folder, library } = await workspace(t)
+  const epub = join(folder, 'book.epub')
+  const replacement = join(folder, 'replacement.epub')
+  const pdf = join(folder, 'converted.pdf')
+  await makeEpub(epub)
+  await makeEpub(replacement, { title: 'A replacement' })
+  await writeFile(pdf, '%PDF-1.7\n%%EOF')
+  const catalog = await Catalog.open(library)
+  try {
+    const { imported: [book] } = await catalog.importBooks([epub])
+    const original = await catalog.preparePdfConversion(book.id)
+    equal(original.title, 'The Evergreen Door')
+    deepEqual(original.sections, [{ title: 'Chapter', blocks: ['The library door opened.'] }])
+    equal((await catalog.readEpubChapter(book.id, 0)).sourceKey, original.sourceKey)
+    await catalog.replaceBookFile(book.id, 'epub', replacement)
+    throws(() => catalog.attachConvertedPdf(book.id, pdf, original.sourceKey), /source EPUB changed/)
+    const current = await catalog.preparePdfConversion(book.id)
+    const updated = await catalog.attachConvertedPdf(book.id, pdf, current.sourceKey)
+    deepEqual(updated.formats, ['epub', 'pdf'])
+    deepEqual(await readFile(await catalog.original(book.id, 'epub')), await readFile(replacement))
+    await rejects(catalog.preparePdfConversion(book.id), /already has a PDF/)
+    catalog.moveBookFormatsToTrash(book.id, ['pdf'])
+    await rejects(catalog.preparePdfConversion(book.id), /Restore the PDF/)
   } finally {
     catalog.close()
   }

@@ -6,12 +6,14 @@ import { CoverCache } from './cover-cache.js'
 import { fetchCoverRedirect } from './cover-download.js'
 import { LibraryClient } from './library-client.js'
 import { createMetadataNetwork } from './network-settings.js'
+import { convertBookToPdf } from './pdf-conversion.js'
 import { saveBookCopy } from './save-book-copy.js'
 import { exportSelectedBooks } from './book-export.js'
 import { bookCopyFilename } from '../library/book-storage.js'
 import { bookIdPattern, isBookFormat, parseBookEditRequest, parseBookExportRequest, parseBookFormatSelection, parseBookMetadata, parseBookPageRequest, parseTrashIds, type ImportResult } from '../shared/contracts.js'
 import { parseMetadataLookupRequest, parseOpenLibraryId } from '../shared/metadata-lookup.js'
 import { parseEpubChapterIndex } from '../shared/epub-reader.js'
+import { parseBulkMetadataChange } from '../shared/bulk-metadata.js'
 import { rendererScheme, rendererUrl, serveRenderer } from './renderer-protocol.js'
 import { serveTheme, themeScheme } from './theme-protocol.js'
 
@@ -117,6 +119,7 @@ function registerHandlers(client: LibraryClient) {
     const request = parseBookEditRequest(id, metadata)
     return client.call('editBook', request.id, request.metadata)
   })
+  handle('edit-books', (ids, change) => client.call('editBooks', parseTrashIds(ids), parseBulkMetadataChange(change)))
   handle('lookup-book-metadata', request => network.lookupBookMetadata(parseMetadataLookupRequest(request)))
   handle('load-metadata-match', id => network.loadMetadataMatch(parseOpenLibraryId(id)))
   handle('get-network-proxy', () => network.getNetworkProxy())
@@ -237,6 +240,17 @@ function registerHandlers(client: LibraryClient) {
   handle('read-epub-chapter', (id, index) => {
     if (typeof id !== 'string' || !bookIdPattern.test(id)) throw new Error('Invalid book ID.')
     return client.call('readEpubChapter', id, parseEpubChapterIndex(index))
+  })
+  let converting = false
+  handle('convert-book-to-pdf', async id => {
+    if (typeof id !== 'string' || !bookIdPattern.test(id)) throw new Error('Invalid book ID.')
+    if (converting) throw new Error('Another EPUB conversion is in progress.')
+    converting = true
+    try {
+      return await convertBookToPdf(client, id)
+    } finally {
+      converting = false
+    }
   })
   handle('open-book', async (id, format) => {
     if (typeof id !== 'string' || !bookIdPattern.test(id)) throw new Error('Invalid book ID.')

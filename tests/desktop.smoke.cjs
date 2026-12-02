@@ -114,6 +114,51 @@ async function captureNextOpen(app) {
   })
 }
 
+test('converts an EPUB to an attached PDF and bulk-edits two books', { timeout: 75_000 }, async t => {
+  const folder = await mkdtemp(join(tmpdir(), 'passalibre-convert-'))
+  t.after(() => rm(folder, { recursive: true, force: true }))
+  const profile = join(folder, 'profile')
+  const library = join(profile, 'library')
+  const epub = join(folder, 'book.epub')
+  await makeEpub(epub)
+  const catalog = await Catalog.open(library)
+  const { imported: [book] } = await catalog.importBooks([epub])
+  const second = catalog.createBook({ title: 'A companion', authors: ['A. Writer'] })
+  catalog.close()
+  const app = await launchDesktop(profile)
+  try {
+    const page = await app.firstWindow()
+    const firstTile = page.getByRole('button', { name: /The Evergreen Door Ada Grove/ })
+    const secondTile = page.getByRole('button', { name: /A companion A. Writer/ })
+    await firstTile.dblclick()
+    const details = page.getByRole('dialog', { name: 'Book details' })
+    await details.getByRole('button', { name: 'Convert…' }).click()
+    await page.getByRole('dialog', { name: 'Convert EPUB to PDF' }).getByRole('button', { name: 'Create PDF' }).click()
+    await details.getByRole('button', { name: 'Open PDF' }).waitFor()
+    await details.getByRole('button', { name: 'Close details' }).click()
+    await page.getByRole('button', { name: 'Select books' }).click()
+    await firstTile.click()
+    await secondTile.click()
+    await page.getByRole('button', { name: 'Edit selected metadata…' }).click()
+    const bulk = page.getByRole('dialog', { name: 'Edit selected metadata' })
+    await bulk.getByLabel('Publisher', { exact: true }).fill('Forest Press')
+    await bulk.getByRole('button', { name: 'Apply to selected books' }).click()
+    await page.getByText('Updated 2 books.', { exact: true }).waitFor()
+  } finally {
+    await app.close()
+  }
+  const reopened = await Catalog.open(library)
+  try {
+    const pdf = await readFile(await reopened.original(book.id, 'pdf'))
+    match(pdf.subarray(0, 16).toString(), /^%PDF-/)
+    ok(pdf.length > 1_000)
+    deepEqual(await readFile(await reopened.original(book.id, 'epub')), await readFile(epub))
+    for (const id of [book.id, second.id]) equal(reopened.bookDetails(id).additional.publisher, 'Forest Press')
+  } finally {
+    reopened.close()
+  }
+})
+
 test('desktop imports, edits, reopens and replaces an EPUB', { timeout: 90_000 }, async t => {
   const folder = await mkdtemp(join(tmpdir(), 'passalibre-desktop-'))
   t.after(() => rm(folder, { recursive: true, force: true }))

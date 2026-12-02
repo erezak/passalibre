@@ -103,8 +103,7 @@ function readText(bytes: Buffer) {
   return { title, blocks, truncated }
 }
 
-export async function readEpubChapter(file: string, chapterIndex: number): Promise<EpubChapter> {
-  const index = parseEpubChapterIndex(chapterIndex)
+function withChapters<T>(file: string, use: (chapters: string[], read: (path: string, limit: number) => Promise<Buffer>) => Promise<T>, strict = false) {
   return withEpubPackage(file, async ({ book, resolve, read }) => {
     const spine = list(book.spine?.itemref)
     if (spine.length > maxEpubChapters) throw new Error('EPUB contains too many spine entries.')
@@ -117,13 +116,44 @@ export async function readEpubChapter(file: string, chapterIndex: number): Promi
     for (const item of spine) {
       if (attr(item, 'linear') === 'no') continue
       const href = manifest.get(attr(item, 'idref'))
-      if (!href) continue
-      let path: string | null
-      try { path = resolve(href) } catch { continue }
+      let path: string | null = null
+      try { if (href) path = resolve(href) } catch { /* Invalid archive reference. */ }
       if (path) chapters.push(path)
+      else if (strict) throw new Error('This EPUB contains an unsupported reading section.')
     }
     if (!chapters.length) throw new Error('This EPUB has no readable text chapters.')
+    return use(chapters, read)
+  }, true)
+}
+
+export async function readEpubChapter(file: string, chapterIndex: number): Promise<EpubChapter> {
+  const index = parseEpubChapterIndex(chapterIndex)
+  return withChapters(file, async (chapters, read) => {
     if (index >= chapters.length) throw new Error('The requested EPUB chapter is unavailable.')
     return { index, total: chapters.length, ...readText(await read(chapters[index], chapterBytes)) }
+  })
+}
+
+export function readEpubForPrint(file: string) {
+  return withChapters(file, async (chapters, read) => {
+    const sections: { title?: string; blocks: string[] }[] = []
+    let textLength = 0
+    let blocks = 0
+    let bytes = 0
+    const limit = 'This EPUB exceeds the text conversion limit.'
+    if (chapters.length > 500) throw new Error(limit)
+    for (const path of chapters) {
+      const chapter = await read(path, chapterBytes)
+      bytes += chapter.byteLength
+      if (bytes > 32 * 1024 * 1024) throw new Error(limit)
+      const section = readText(chapter)
+      if (!section.blocks.length) continue
+      textLength += section.blocks.reduce((length, block) => length + block.length, section.title?.length ?? 0)
+      blocks += section.blocks.length
+      if (section.truncated || textLength > 1_000_000 || blocks > 15_000) throw new Error(limit)
+      sections.push({ title: section.title, blocks: section.blocks })
+    }
+    if (!sections.length) throw new Error('This EPUB has no readable text to convert.')
+    return sections
   }, true)
 }

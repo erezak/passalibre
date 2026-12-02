@@ -1,49 +1,111 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { DesktopApi } from '../shared/contracts'
 import type { EpubChapter } from '../shared/epub-reader'
+import { loadReaderPosition, saveReaderPosition, type ReaderPosition } from './reader-position'
 import { WorkspaceDialog } from './workspace-dialog'
+
+type ChapterRequest = { index: number } & Partial<ReaderPosition>
 
 export function EpubReader({ id, title, read, close }: {
   id: string; title?: string; read: DesktopApi['readEpubChapter']; close: () => void
 }) {
-  const [index, setIndex] = useState(0)
-  const [chapter, setChapter] = useState<EpubChapter>()
+  const [position, setPosition] = useState<ChapterRequest>(
+    () => loadReaderPosition(id) ?? { index: 0 },
+  )
+  const [loaded, setLoaded] = useState<{ request: ChapterRequest; chapter: EpubChapter }>()
   const [error, setError] = useState('')
   const heading = useRef<HTMLHeadingElement>(null)
+  const body = useRef<HTMLDivElement>(null)
+  const rememberScroll = useRef<() => void>(undefined)
+  const { index, sourceKey, scrollTop } = position
+  const chapter = loaded?.chapter
   const total = chapter?.total ?? 0
-  const ready = chapter?.index === index
+  const ready = loaded?.request === position
 
   useEffect(() => {
     let active = true
     void read(id, index).then(value => {
-      if (active) setChapter(value)
+      if (!active) return
+      if (index > 0 && sourceKey && value.sourceKey !== sourceKey) {
+        setPosition({ index: 0 })
+        return
+      }
+      setLoaded({ request: position, chapter: value })
     }).catch((error: unknown) => {
       if (!active) return
+      if (index > 0 && scrollTop !== undefined) {
+        setPosition({ index: 0 })
+        return
+      }
       const text = error instanceof Error
         ? error.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '') : ''
       setError(text || 'Could not open the EPUB.')
     })
     return () => { active = false }
-  }, [id, index, read])
+  }, [id, index, position, read, sourceKey, scrollTop])
 
-  useEffect(() => {
-    if (ready && index > 0) heading.current?.focus()
-  }, [ready, index])
+  useLayoutEffect(() => {
+    const element = body.current
+    if (!ready || !chapter || !element) return
+    if (index > 0) heading.current?.focus({ preventScroll: true })
+    element.scrollTop = sourceKey === chapter.sourceKey ? scrollTop ?? 0 : 0
+
+    const key = chapter.sourceKey
+    if (!key) return
+    let lastSaved: number | undefined
+    let latestTop = element.scrollTop
+    let pending: number | undefined
+
+    const save = () => {
+      window.clearTimeout(pending)
+      pending = undefined
+      if (lastSaved === latestTop) return
+      saveReaderPosition(id, index, key, latestTop)
+      lastSaved = latestTop
+    }
+
+    const flush = () => {
+      latestTop = element.scrollTop
+      save()
+    }
+
+    const onScroll = () => {
+      latestTop = element.scrollTop
+      pending ??= window.setTimeout(save, 250)
+    }
+
+    save()
+    rememberScroll.current = flush
+    element.addEventListener('scroll', onScroll)
+    window.addEventListener('pagehide', flush)
+    return () => {
+      rememberScroll.current = undefined
+      element.removeEventListener('scroll', onScroll)
+      window.removeEventListener('pagehide', flush)
+      save()
+    }
+  }, [chapter, id, index, ready, scrollTop, sourceKey])
+
+  function closeReader() {
+    rememberScroll.current?.()
+    close()
+  }
 
   function navigate(next: number) {
     if (next < 0 || next >= total || next === index) return
+    rememberScroll.current?.()
     setError('')
-    setIndex(next)
+    setPosition({ index: next, sourceKey: chapter?.sourceKey })
   }
 
-  return <WorkspaceDialog className="reader-dialog" title="EPUB reader" description={title} close={close} actions={<>
+  return <WorkspaceDialog className="reader-dialog" title="EPUB reader" description={title} close={closeReader} bodyRef={body} actions={<>
     <button type="button" className="outline" disabled={!ready || index === 0} onClick={() => navigate(index - 1)}>Previous</button>
     {total > 0 && <label className="reader-position">Section <select value={index}
       onChange={event => navigate(Number(event.target.value))}>
       {Array.from({ length: total }, (_, number) => <option key={number} value={number}>{number + 1} of {total}</option>)}
     </select></label>}
     <button type="button" className="outline" disabled={!ready || index >= total - 1} onClick={() => navigate(index + 1)}>Next</button>
-    <button type="button" className="primary" onClick={close}>Close reader</button>
+    <button type="button" className="primary" onClick={closeReader}>Close reader</button>
   </>}>
     {error ? <p role="alert">{error}</p> : ready && chapter ? <article className="reader-chapter"
       onKeyDown={event => {

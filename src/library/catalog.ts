@@ -3,10 +3,11 @@ import { constants, linkSync, renameSync } from 'node:fs'
 import { chmod, copyFile, lstat, mkdir, open, opendir, realpath, rm, type FileHandle } from 'node:fs/promises'
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { bookIdPattern, bookPageSize, isBookFormat, legacyLibraryMessage, parseBookEditRequest, parseBookFormatSelection, parseBookMetadata, parseBookPageRequest, parseTrashIds, type Book, type BookDetails, type BookFormat, type BookMetadata, type BookPage, type BookSort, type ImportResult, type TrashMutation, type Workspace } from '../shared/contracts.js'
+import { parseBulkMetadataChange, type BulkMetadataChange } from '../shared/bulk-metadata.js'
+import { bookIdPattern, bookPageSize, isBookFormat, legacyLibraryMessage, maxBookAuthors, parseBookEditRequest, parseBookFormatSelection, parseBookMetadata, parseBookPageRequest, parseTrashIds, type Book, type BookDetails, type BookFormat, type BookMetadata, type BookPage, type BookSort, type ImportResult, type TrashMutation, type Workspace } from '../shared/contracts.js'
 import { bookStoragePath, isStoppedProcess, managedBookPath, reconcilePendingCopies, removeEmptyBookFolder, removeInterruptedBook, removeUnindexedFile, requireDirectory, stagedBookPath } from './book-storage.js'
 import { inspectEpub, readCoverImage, validateCoverImage, type Cover } from './epub.js'
-import { readEpubChapter } from './epub-reader.js'
+import { readEpubChapter, readEpubForPrint } from './epub-reader.js'
 import { loadExtensions } from './extensions.js'
 import { readThemeImage } from './theme-styles.js'
 
@@ -356,16 +357,66 @@ export class Catalog {
     const book = this.transaction(() => {
       const previous = this.bookDetails(id)
       if (!previous) throw new Error('This book is no longer in the library.')
-      const additional = parsed.additional ?? previous.additional
-      this.database.prepare(`
-        UPDATE books SET title = ?, authors_json = ?, search_text = ?, imported_at = ?,
-          metadata_json = ?, last_modified = ? WHERE id = ?
-      `).run(parsed.title, JSON.stringify(parsed.authors), bookSearchText({ ...parsed, additional }),
-        parsed.importedAt ?? previous.importedAt, JSON.stringify(additional), new Date().toISOString(), id)
+      this.writeBookMetadata(previous, parsed, new Date().toISOString())
       return this.bookDetails(id)!
     })
     this.matchingCount = undefined
     return book
+  }
+
+  editBooks(ids: string[], change: BulkMetadataChange): number {
+    const selected = parseTrashIds(ids)
+    const { publisher, series, addTags, removeTags } = parseBulkMetadataChange(change)
+    const removeTagKeys = new Set(removeTags?.map(searchKey))
+    const now = new Date().toISOString()
+    const changed = this.transaction(() => {
+      let count = 0
+      for (const id of selected) {
+        const previous = this.bookDetails(id)
+        if (!previous) throw new Error('A selected book is no longer in the library.')
+        const additional = { ...previous.additional }
+        if (publisher === null) delete additional.publisher
+        else if (publisher !== undefined) additional.publisher = publisher
+        if (series === null) {
+          delete additional.series
+          delete additional.seriesIndex
+        } else if (series !== undefined) {
+          additional.series = series
+        }
+        if (addTags || removeTags) {
+          const existing = additional.tags ?? []
+          const tags = existing.filter(tag => !removeTagKeys.has(searchKey(tag)))
+          const tagKeys = new Set(tags.map(searchKey))
+          // Apply removals first so a tag can be added back with a different spelling.
+          for (const tag of addTags ?? []) {
+            const key = searchKey(tag)
+            if (tagKeys.has(key)) continue
+            tags.push(tag)
+            tagKeys.add(key)
+          }
+          if (tags.length > maxBookAuthors && tags.length > existing.length) {
+            throw new Error(`A book can have up to ${maxBookAuthors} tags.`)
+          }
+          if (tags.length) additional.tags = tags
+          else delete additional.tags
+        }
+        if (JSON.stringify(additional) === JSON.stringify(previous.additional)) continue
+        this.writeBookMetadata(previous, { ...previous, additional }, now)
+        count++
+      }
+      return count
+    })
+    if (changed) this.matchingCount = undefined
+    return changed
+  }
+
+  private writeBookMetadata(previous: BookDetails, metadata: BookMetadata, modifiedAt: string) {
+    const { title, authors, importedAt = previous.importedAt, additional = previous.additional } = metadata
+    this.database.prepare(`
+      UPDATE books SET title = ?, authors_json = ?, search_text = ?, imported_at = ?,
+        metadata_json = ?, last_modified = ? WHERE id = ?
+    `).run(title, JSON.stringify(authors), bookSearchText({ title, authors, additional }),
+      importedAt, JSON.stringify(additional), modifiedAt, previous.id)
   }
 
   workspace(): Workspace {
@@ -422,7 +473,38 @@ export class Catalog {
   }
 
   async readEpubChapter(id: string, index: number) {
-    return readEpubChapter(await this.original(id, 'epub'), index)
+    const sourceKey = this.activeEpubKey(id)
+    const chapter = await readEpubChapter(await this.original(id, 'epub'), index)
+    this.requireEpubKey(id, sourceKey)
+    return { ...chapter, sourceKey }
+  }
+
+  private activeEpubKey(id: string) {
+    const row = this.database.prepare(`
+      SELECT sha256 FROM book_formats JOIN books ON books.id = book_id
+      WHERE book_id = ? AND format = 'epub' AND books.trashed_at IS NULL AND book_formats.trashed_at IS NULL
+    `).get(id)
+    if (!row) throw new Error('This book has no active EPUB.')
+    return String(row.sha256)
+  }
+
+  private requireEpubKey(id: string, key: string) {
+    if (this.activeEpubKey(id) !== key) throw new Error('The source EPUB changed. Try again.')
+  }
+
+  async preparePdfConversion(id: string) {
+    const book = this.bookDetails(id)
+    if (!book) throw new Error('This book is no longer in the library.')
+    this.bookFileTarget(id, 'pdf', false)
+    const sourceKey = this.activeEpubKey(id)
+    const sections = await readEpubForPrint(await this.original(id, 'epub'))
+    this.requireEpubKey(id, sourceKey)
+    return { title: book.title, authors: book.authors, sections, sourceKey }
+  }
+
+  attachConvertedPdf(id: string, source: string, sourceKey: string) {
+    this.requireEpubKey(id, sourceKey)
+    return this.storeBookFile(id, 'pdf', source, false, sourceKey)
   }
 
   async original(id: string, format?: BookFormat): Promise<string> {
@@ -460,7 +542,7 @@ export class Catalog {
     return this.storeBookFile(id, format, source, true)
   }
 
-  private async storeBookFile(id: string, format: BookFormat, source: string, replacement: boolean) {
+  private async storeBookFile(id: string, format: BookFormat, source: string, replacement: boolean, epubSourceKey?: string) {
     const { storagePath, fileRevision } = this.bookFileTarget(id, format, replacement)
     const stageId = randomUUID()
     const revision = replacement ? stageId : null
@@ -473,6 +555,7 @@ export class Catalog {
       this.recordPendingFile(stageId, id, storagePath, format, replacement)
       journaled = true
       const book = this.transaction(() => {
+        if (epubSourceKey !== undefined) this.requireEpubKey(id, epubSourceKey)
         const current = this.bookFileTarget(id, format, replacement)
         if (current.storagePath !== storagePath || current.fileRevision !== fileRevision) {
           throw new Error('This book file has changed. Try again.')
