@@ -102,10 +102,12 @@ jobs:
           corepack pnpm test:desktop
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node scripts/record-package.cjs $artifact.FullName
-      - name: Retain the tested package and verification evidence
+      - name: Retain package verification evidence
         uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
         with:
-          name: passalibre-verified-${{ runner.os }}-${{ runner.arch }}
-          path: release/verified-package
+          name: passalibre-package-evidence-${{ runner.os }}-${{ runner.arch }}
+          path: |
+            release/verified-package/build-evidence.json
+            release/verified-package/runtime.json
           if-no-files-found: error
           compression-level: 0
