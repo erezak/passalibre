@@ -8,7 +8,7 @@ const { _electron: electron } = require('playwright-core')
 const { Catalog } = require('../../dist/desktop/library/catalog.js')
 
 const root = resolve(__dirname, '../..')
-const width = 1440
+const width = 1500
 const height = 820
 
 async function prepareProfile(scratch) {
@@ -29,8 +29,22 @@ async function prepareProfile(scratch) {
   const plugins = join(root, 'examples', 'plugins')
   const extensions = join(library, 'extensions')
   await mkdir(extensions, { recursive: true })
-  await cp(join(plugins, 'lamp-lit-library.json'), join(extensions, 'lamp-lit-library.json'))
-  await cp(join(plugins, 'examples.lamp-lit'), join(extensions, 'examples.lamp-lit'), { recursive: true })
+  const theme = {
+    id: 'demo.bookbinder',
+    name: 'Bookbinder',
+    apiVersion: 1,
+    kind: 'theme',
+    appearance: 'light',
+    accent: '#8e4031',
+    colors: {
+      bg: '#e9d7be', panel: '#ded1bd', surface: '#fff0dc', border: '#b8a286', ink: '#302320',
+      muted: '#59443c', button: '#6c3229', 'button-text': '#fff2df', selection: '#ead0b3',
+    },
+    stylesheet: 'lamp-lit.css',
+    assets: ['paper.png'],
+  }
+  await writeFile(join(extensions, 'bookbinder.json'), JSON.stringify(theme))
+  await cp(join(plugins, 'examples.lamp-lit'), join(extensions, theme.id), { recursive: true })
   return profile
 }
 
@@ -68,10 +82,10 @@ async function capture(output, profile) {
     await screenshot('library-parchment')
     await selectTheme('passalibre.dark')
     await screenshot('library-evergreen')
-    await selectTheme('examples.lamp-lit.theme')
+    await selectTheme('demo.bookbinder')
     await page.locator('link[href^="passalibre-theme:"]').waitFor({ state: 'attached' })
     await page.waitForFunction(() => getComputedStyle(document.querySelector('.sidebar')).backgroundImage !== 'none')
-    await screenshot('community-lamp-lit')
+    await screenshot('community-bookbinder')
     await selectTheme('passalibre.light')
 
     await orchard.dblclick()
@@ -96,7 +110,7 @@ async function capture(output, profile) {
       await page.getByRole('textbox', { name: 'Tab name' }).fill(name)
       await page.getByRole('button', { name: 'Save name' }).click()
       await page.getByRole('tab', { name, selected: true }).waitFor()
-      await page.locator(".tab-actions[open] > summary").click()
+      await page.locator('.tab-actions[open] > summary').click()
     }
     await addTab('Cover shelf')
     await addTab('Reading desk')

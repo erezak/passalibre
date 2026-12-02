@@ -167,7 +167,7 @@ def write_epub(file, image, index, title, author):
             body = "".join(f"<p>{escape(paragraph)}</p>" for paragraph in paragraphs)
             label = escape(heading)
             book.writestr(name, f"{XHTML}<head><title>{label}</title></head>"
-                               f"<body><h1>{label}</h1>{body}</body></html>")
+                               f"<body>{body}</body></html>")
 
 
 destination = Path(sys.argv[1])
