@@ -12,4 +12,4 @@ Maintainers triage reports, coordinate a fix, and agree on disclosure timing wit
 
 ## Dependency checks
 
-Dependabot checks for pnpm and GitHub Actions updates weekly. The dependency audit checks both runtime and development dependencies for high and critical advisories on relevant changes and on a weekly schedule. Run it locally with `corepack pnpm audit --audit-level high`. Review flagged advisories for affected versions, where the dependency runs, and available fixes before release. Record the reason and follow-up for any time-limited exception in the project tracker. [Audit workflow](.github/workflows/dependencies.yml)
+Dependabot checks pnpm and GitHub Actions weekly. The dependency workflow audits the full locked graph at every candidate revision and on a weekly schedule. Run the same check locally with `corepack pnpm audit --json`. Review each finding's affected version, execution context, and available fix before release. Record any proposed exception with an owner, rationale, and expiry in the release-readiness report. Review the [dependency policy](docs/DEPENDENCY-POLICY.md) and [audit workflow](.github/workflows/dependencies.yml).

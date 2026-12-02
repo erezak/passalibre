@@ -1,3 +1,22 @@
-onlyBuiltDependencies:
-  - electron
-  - esbuild
+minimumReleaseAge: 1440
+minimumReleaseAgeStrict: true
+minimumReleaseAgeIgnoreMissingTime: false
+trustPolicy: no-downgrade
+trustLockfile: false
+blockExoticSubdeps: true
+strictDepBuilds: true
+verifyStoreIntegrity: true
+
+allowBuilds:
+  electron: true
+  electron-winstaller: false
+  esbuild: true
+
+overrides:
+  app-builder-lib@26.18.0>tar: 8.0.4
+  node-gyp@12.4.0>tar: 8.0.4
+  app-builder-lib@26.18.0>minimatch: 11.0.10
+  "@electron/universal@2.0.3>minimatch": 11.0.10
+
+patchedDependencies:
+  node-gyp@12.4.0: patches/node-gyp@12.4.0.patch

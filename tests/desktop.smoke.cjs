@@ -11,12 +11,22 @@ const { Catalog, bookStoragePath } = require('../dist/desktop/library/catalog.js
 
 const root = resolve(__dirname, '..')
 
-function launchDesktop(profile) {
+async function launchDesktop(profile) {
   const executablePath = process.env.PASSALIBRE_TEST_EXECUTABLE || require('electron')
   const args = process.env.PASSALIBRE_TEST_EXECUTABLE ? [] : [root]
   if (process.env.PASSALIBRE_TEST_HEADLESS === '1') args.push('--ozone-platform=headless')
   args.push(`--user-data-dir=${profile}`)
-  return electron.launch({ executablePath, args, timeout: 20_000 })
+  const app = await electron.launch({ executablePath, args, timeout: 20_000 })
+  if (process.env.PASSALIBRE_RUNTIME_EVIDENCE) {
+    try {
+      const versions = await app.evaluate(() => process.versions)
+      await writeFile(process.env.PASSALIBRE_RUNTIME_EVIDENCE, JSON.stringify(versions, null, 2) + '\n')
+    } catch (error) {
+      await app.close()
+      throw error
+    }
+  }
+  return app
 }
 
 test('metadata lookup fits a zoomed window and its saved proxy handles the connection test', { timeout: 60_000 }, async t => {

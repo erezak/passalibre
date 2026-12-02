@@ -3,17 +3,7 @@ name: Dependency audit
 on:
   push:
     branches: [main]
-    paths:
-      - package.json
-      - pnpm-lock.yaml
-      - pnpm-workspace.yaml
-      - .github/workflows/dependencies.yml
   pull_request:
-    paths:
-      - package.json
-      - pnpm-lock.yaml
-      - pnpm-workspace.yaml
-      - .github/workflows/dependencies.yml
   schedule:
     - cron: '27 6 * * 1'
   workflow_dispatch:
@@ -34,4 +24,23 @@ jobs:
           node-version: '24'
           package-manager-cache: false
       - name: Audit the locked dependency graph
-        run: corepack pnpm audit --audit-level high
+        run: |
+          mkdir -p release/dependency-evidence
+          corepack pnpm audit --json | tee release/dependency-evidence/audit.json
+        shell: bash
+      - name: Install locked dependencies
+        run: corepack pnpm install --frozen-lockfile --ignore-scripts
+      - name: Generate SBOMs and license inventory
+        run: |
+          corepack pnpm sbom --lockfile-only --sbom-format cyclonedx --out release/dependency-evidence/locked-build.cdx.json
+          corepack pnpm sbom --lockfile-only --prod --sbom-format cyclonedx --out release/dependency-evidence/locked-production.cdx.json
+          corepack pnpm licenses list --json > release/dependency-evidence/licenses-installed-linux.json
+          corepack pnpm licenses list --prod --json > release/dependency-evidence/licenses-production.json
+          node scripts/check-production-licenses.cjs release/dependency-evidence/licenses-production.json
+      - name: Retain dependency evidence
+        if: always()
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        with:
+          name: dependency-evidence
+          path: release/dependency-evidence
+          if-no-files-found: error

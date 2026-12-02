@@ -1,5 +1,57 @@
 # Passalibre v0.1 release readiness
 
+## Step 1 · Dependency security
+
+The fresh full pnpm audit of the original lockfile on December 2, 2026 reproduced the [historical audit](https://github.com/erezak/passalibre/actions/runs/46821531084). The registry reports 19 unique advisories across 21 version findings. Two minimatch advisories each affect two installed versions.
+
+| Full pnpm audit | Critical | High | Moderate | Low | Total findings |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Original, pnpm 10.12.4 | 0 | 16 | 5 | 0 | 21 |
+| Candidate, pnpm 11.29.0 | 0 | 0 | 0 | 0 | 0 |
+
+### Findings and exposure
+
+All flagged packages are build tooling. The runtime EPUB archive parser uses yauzl. The original lockfile resolves `tar@7.5.24` from `electron-builder → app-builder-lib` and from `electron-builder → app-builder-lib → @electron/rebuild → node-gyp`. The audit printed the direct app-builder-lib path. The lockfile confirms both consumers share the affected tar version. Builder archives and downloaded build tools or native headers enter these paths. A malicious or substituted archive could disrupt a build, escape the intended extraction directory in vulnerable cases, or interfere with the content eventually shipped. The end-user EPUB path is separate.
+
+The two affected minimatch paths are `electron-builder → app-builder-lib → minimatch@10.2.6` and `electron-builder → app-builder-lib → @electron/universal → minimatch@9.0.9`. Patterns and paths used for packaging can affect file selection and build availability. Packaging patterns are repository-controlled, which limits ordinary exposure. The older 3.x and 5.x branches reported by `pnpm why minimatch` fall outside both affected ranges.
+
+| Advisory | Severity | Package | First patched release |
+| --- | --- | --- | --- |
+| [GHSA-g3hv-75wg-m249](https://github.com/advisories/GHSA-g3hv-75wg-m249) | moderate | minimatch | >=11.0.1 |
+| [GHSA-c859-jr93-m5j4](https://github.com/advisories/GHSA-c859-jr93-m5j4) | moderate | minimatch | >=11.0.8 |
+| [GHSA-25mm-r35j-6hgm](https://github.com/advisories/GHSA-25mm-r35j-6hgm) | high | tar | >=8.0.0 |
+| [GHSA-mhqm-9wj8-w7r4](https://github.com/advisories/GHSA-mhqm-9wj8-w7r4) | high | tar | >=8.0.0 |
+| [GHSA-jmj2-9c5q-vw73](https://github.com/advisories/GHSA-jmj2-9c5q-vw73) | high | tar | >=8.0.0 |
+| [GHSA-hqgx-p3r3-2cfg](https://github.com/advisories/GHSA-hqgx-p3r3-2cfg) | high | tar | >=8.0.0 |
+| [GHSA-gvrf-jx37-rjv5](https://github.com/advisories/GHSA-gvrf-jx37-rjv5) | high | tar | >=8.0.0 |
+| [GHSA-6wwr-g865-f46r](https://github.com/advisories/GHSA-6wwr-g865-f46r) | high | tar | >=8.0.0 |
+| [GHSA-4pf9-5fpx-xmr6](https://github.com/advisories/GHSA-4pf9-5fpx-xmr6) | high | tar | >=8.0.0 |
+| [GHSA-3wwj-8j6r-q339](https://github.com/advisories/GHSA-3wwj-8j6r-q339) | high | tar | >=8.0.0 |
+| [GHSA-98v3-7xjr-fg83](https://github.com/advisories/GHSA-98v3-7xjr-fg83) | high | tar | >=8.0.0 |
+| [GHSA-wpwg-r92p-fjjh](https://github.com/advisories/GHSA-wpwg-r92p-fjjh) | high | tar | >=8.0.0 |
+| [GHSA-rgjp-p5j7-w36x](https://github.com/advisories/GHSA-rgjp-p5j7-w36x) | high | tar | >=8.0.0 |
+| [GHSA-qv2w-fc3h-pm27](https://github.com/advisories/GHSA-qv2w-fc3h-pm27) | high | tar | >=8.0.0 |
+| [GHSA-p96f-8xj2-g85p](https://github.com/advisories/GHSA-p96f-8xj2-g85p) | moderate | tar | >=8.0.0 |
+| [GHSA-mpg7-vg3p-wc3m](https://github.com/advisories/GHSA-mpg7-vg3p-wc3m) | high | tar | >=8.0.0 |
+| [GHSA-ffhw-4r4q-5cwv](https://github.com/advisories/GHSA-ffhw-4r4q-5cwv) | high | tar | >=8.0.0 |
+| [GHSA-7c32-79xj-j3jp](https://github.com/advisories/GHSA-7c32-79xj-j3jp) | high | tar | >=8.0.2 |
+| [GHSA-72fp-85cc-g945](https://github.com/advisories/GHSA-72fp-85cc-g945) | high | tar | >=8.0.0 |
+
+### Remediation
+
+- Kept Electron and electron-builder at their current locked releases. Electron-builder 26.18.1 and the available 27 prerelease still depended on tar 7 via app-builder-lib at review time. A direct upgrade would leave the high findings open. [Upstream app-builder-lib manifest](https://github.com/electron-userland/electron-builder/blob/f979f0e/packages/app-builder-lib/package.json)
+- Scoped tar 8.0.4 to app-builder-lib 26.18.0 and node-gyp 12.4.0. It clears all archived findings, including the advisory fixed in 8.0.2, and meets the 24-hour quarantine. The newer 8.0.5 was still in quarantine on the verification date. Tar uses BlueOak-1.0.0 and remains build-only. Tested builder's file-based archive calls and added the narrow node-gyp streaming adaptation while preserving its checksum stage. [tar v8.0.4 release and migration documentation](https://github.com/isaacs/node-tar/tree/v8.0.4)
+- Scoped minimatch 11.0.10 to app-builder-lib 26.18.0 and @electron/universal 2.0.3. It retains the CommonJS exports those consumers use on Node 24. The package is ISC and build-only. [Upstream security advisories](https://github.com/isaacs/minimatch/security/advisories)
+- Moved from pnpm 10.12.4 to digest-pinned pnpm 11.29.0 for native CycloneDX SBOM generation and explicit dependency-script decisions. Refer to the [policy](DEPENDENCY-POLICY.md) for the controls and their coverage.
+
+### Verification and independent review
+
+Local verification passed a frozen install into an empty checkout and store, the full and production pnpm audits, TypeScript, the production build, all 77 automated tests, archive creation and extraction, the checksummed node-gyp header download fixture, and Linux AppImage creation. The independent reviewer verified API compatibility and independently tested the streaming extraction and checksum. The review also identified that the prior matrix smoked unpacked builds. The candidate matrix instead installs the NSIS exe, unpacks the macOS ZIP and extracts the Linux AppImage before smoke testing, then retains the tested bytes and runtime inventory.
+
+The [Dependency audit workflow](https://github.com/erezak/passalibre/actions/workflows/dependencies.yml) records the full audit and SBOMs. [Desktop CI](https://github.com/erezak/passalibre/actions/workflows/ci.yml) records the per-platform packaging and smoke results. Match these runs by commit SHA before accepting this checkpoint.
+
+No unresolved registry advisories or audit suppressions were found in the candidate scan. No exception is proposed. The scan covers the registry graph. The packaged runtime inventory identifies Electron, Chromium, Node, and V8 for separate upstream tracking. Build evidence and archive checksums identify the tested package bytes.
+
 ## Verified checkpoint
 
 The [Desktop CI run for `7c6e597`](https://github.com/erezak/passalibre/actions/runs/46523236497) passed source and packaged-executable smoke tests on Windows x64, macOS ARM64, and Linux x64. The [dependency audit](https://github.com/erezak/passalibre/actions/runs/46523236426) passed. The [packaged Linux benchmark](https://github.com/erezak/passalibre/actions/runs/46523236387) completed at all four catalog sizes. See the [baseline and methodology](BENCHMARKS.md#first-packaged-linux-baseline).

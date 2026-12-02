@@ -16,7 +16,7 @@ jobs:
       matrix:
         include:
           - os: ubuntu-24.04
-            package-script: package:dir
+            package-script: package
           - os: macos-latest
             package-script: package:mac
           - os: windows-latest
@@ -39,6 +39,9 @@ jobs:
         run: corepack pnpm typecheck
       - name: Build and test
         run: corepack pnpm test
+      - name: Verify packaging archive APIs
+        if: runner.os == 'Linux'
+        run: node scripts/check-packaging-dependencies.cjs
       - name: Smoke-test Electron on Linux
         if: runner.os == 'Linux'
         run: |
@@ -62,22 +65,47 @@ jobs:
           PASSALIBRE_TEST_EXECUTABLE="$bundle/Contents/MacOS/Passalibre" corepack pnpm test:desktop
       - name: Package the desktop app
         run: corepack pnpm run ${{ matrix.package-script }}
-      - name: Smoke-test the packaged Linux app
+      - name: Smoke-test the Linux AppImage
         if: runner.os == 'Linux'
-        env:
-          PASSALIBRE_TEST_EXECUTABLE: ./release/linux-unpacked/passalibre
-        run: xvfb-run -a corepack pnpm test:desktop
-      - name: Smoke-test the packaged macOS app
+        run: |
+          artifact="$(find release -maxdepth 1 -name '*.AppImage' -type f -print -quit)"
+          test -n "$artifact"
+          stage="$(mktemp -d)"
+          absolute="$(realpath "$artifact")"
+          (cd "$stage" && "$absolute" --appimage-extract)
+          mkdir -p release/verified-package
+          PASSALIBRE_TEST_EXECUTABLE="$stage/squashfs-root/AppRun" \
+            PASSALIBRE_RUNTIME_EVIDENCE="$PWD/release/verified-package/runtime.json" xvfb-run -a corepack pnpm test:desktop
+          node scripts/record-package.cjs "$artifact"
+      - name: Smoke-test the macOS ZIP
         if: runner.os == 'macOS'
         run: |
-          PASSALIBRE_TEST_EXECUTABLE="$(find release -path release/dev-mac -prune -o -type f -path '*/Passalibre.app/Contents/MacOS/Passalibre' -print -quit)"
-          test -n "$PASSALIBRE_TEST_EXECUTABLE"
-          export PASSALIBRE_TEST_EXECUTABLE
-          corepack pnpm test:desktop
-      - name: Smoke-test the packaged Windows app
+          artifact="$(find release -maxdepth 1 -name '*.zip' -type f -print -quit)"
+          test -n "$artifact"
+          stage="$(mktemp -d)"
+          ditto -x -k "$artifact" "$stage"
+          mkdir -p release/verified-package
+          PASSALIBRE_TEST_EXECUTABLE="$stage/Passalibre.app/Contents/MacOS/Passalibre" \
+            PASSALIBRE_RUNTIME_EVIDENCE="$PWD/release/verified-package/runtime.json" corepack pnpm test:desktop
+          node scripts/record-package.cjs "$artifact"
+      - name: Smoke-test the Windows NSIS installation
         if: runner.os == 'Windows'
         run: |
-          $app = Get-ChildItem release -Recurse -File -Filter 'Passalibre.exe' | Select-Object -First 1
-          if (-not $app) { throw 'Expected a packaged Passalibre executable.' }
-          $env:PASSALIBRE_TEST_EXECUTABLE = $app.FullName
+          $artifact = Get-ChildItem release -File -Filter '*.exe' | Select-Object -First 1
+          if (-not $artifact) { throw 'Expected a Windows installer.' }
+          $install = Join-Path $env:RUNNER_TEMP 'Passalibre-installed'
+          $result = Start-Process -FilePath $artifact.FullName -ArgumentList '/S', "/D=$install" -PassThru -Wait
+          if ($result.ExitCode -ne 0) { throw "Installer exited with $($result.ExitCode)." }
+          $env:PASSALIBRE_TEST_EXECUTABLE = Join-Path $install 'Passalibre.exe'
+          New-Item -ItemType Directory -Path release/verified-package -Force | Out-Null
+          $env:PASSALIBRE_RUNTIME_EVIDENCE = Join-Path (Get-Location) 'release/verified-package/runtime.json'
           corepack pnpm test:desktop
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node scripts/record-package.cjs $artifact.FullName
+      - name: Retain the tested package and verification evidence
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        with:
+          name: passalibre-verified-${{ runner.os }}-${{ runner.arch }}
+          path: release/verified-package
+          if-no-files-found: error
+          compression-level: 0
