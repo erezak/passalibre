@@ -1,16 +1,16 @@
 # Repository protections
 
-This inventory records the GitHub settings and workflow safeguards reviewed for publication readiness. Repository visibility has not been changed. Settings marked **after publication** are not active and must be applied and verified after the repository becomes public.
+This inventory records the GitHub settings and workflow safeguards reviewed for publication readiness and updated after launch. The repository became public on 2026-12-02. Historical target-state instructions are retained below; current activation and verification status is summarized in the inventory and post-publication checklist.
 
 ## Current inventory
 
-Verified through authenticated GitHub access on 2026-12-02:
+Verified through authenticated GitHub access on 2026-12-02, including the post-publication state:
 
 | Area | Observed state | Publication status |
 | --- | --- | --- |
-| Visibility and default branch | Private; default branch is `main`; the authenticated owner has Admin access. | Already configured and verified |
+| Visibility and default branch | Public; default branch is `main`; the authenticated owner has Admin access. | Published and verified |
 | Collaborators | The only Admin entry returned by the collaborators API was the repository owner; no additional collaborator was present. | Already configured and verified |
-| Branch rules | The rulesets and `main` branch-protection endpoints return HTTP 403 explaining that GitHub Pro or public visibility is required. Existing protection state cannot be inspected; no protection is claimed active. | Available only after the repository becomes public |
+| Branch rules | Active repository ruleset `28606519`, scoped only to `refs/heads/main`; effective rules verified through the branch rules API. It requires PRs, one approval, all five CI contexts, and blocks deletion/force-push. The sole owner bypass is pull-request-only. | Active and verified |
 | Merge methods | Merge commits, squash merges, and rebase merges are enabled. Automatic branch deletion after merge is disabled. | Already configured and verified; preserve |
 | Issues, discussions, wiki | Issues and Discussions are enabled; the Wiki is disabled. Blank issues remain permitted by the issue chooser. | Already configured and verified; preserve |
 | Forks | Forking is allowed; the repository currently has no forks. | Already configured and verified |
@@ -18,14 +18,14 @@ Verified through authenticated GitHub access on 2026-12-02:
 | Actions | Actions are enabled and all actions are allowed. SHA pinning was enabled after maintainer approval; all workflow actions were already pinned to full commit SHAs. | Already configured and verified |
 | Workflow token defaults | Effective default `GITHUB_TOKEN` permission is `read`; workflows cannot approve pull-request reviews. Workflows also declare `contents: read`. | Already configured and verified |
 | Dependabot | Weekly npm and GitHub Actions updates are configured. Dependabot alerts and automated security fixes were enabled after maintainer approval. | Already configured and verified |
-| GitHub secret scanning | Native secret scanning alerts are disabled in the private repository. The existing Gitleaks workflow scans current files and full Git history. Push-protection availability cannot be established while private. | Enable and verify after publication; do not purchase a subscription |
-| Code scanning | CodeQL is not enabled. The API does not expose a usable code-scanning configuration while the repository is private. | Enable and verify after publication; keep non-required |
-| Private vulnerability reporting | The repository endpoint returns 404, and the authenticated issue-chooser link to `/security/advisories/new` returns Page not found while private. `SECURITY.md` and the issue chooser provide a fallback if GitHub does not offer the feature. | Verify after publication |
-| Fork-workflow approval | The repository API rejected the setting while private. | Available only after the repository becomes public |
+| GitHub secret scanning | Native secret scanning and push protection are enabled. Gitleaks remains active and scans current files and full Git history. | Enabled and verified |
+| Code scanning | CodeQL default setup is configured for JavaScript/TypeScript; initial `Analyze (javascript-typescript)` run `46976491821` succeeded. CodeQL is not a required check. | Enabled and verified |
+| Private vulnerability reporting | The repository API returns `enabled: true`; the linked `/security/advisories/new` page returns Page not found to a signed-in non-owner reporter. `SECURITY.md` and the issue chooser provide a fallback. | API enabled; usable reporter route still unverified |
+| Fork-workflow approval | The repository API returned 404 for the first-time outside-contributor approval setting; current state is not verified. | Owner must verify in the UI and enable if absent |
 | Integrations and deployments | Repository webhooks, environments, and deployments returned empty lists. The maintainer reviewed and accepted the account-level integration configuration as an intentional residual risk. Integration names and app-specific permission details are intentionally omitted from this public report. | Repository items empty; account-level residual risk accepted by owner |
 | GitHub plan | Plan information was not available. The branch-protection API response names the private-repository restriction; do not infer a subscription or assume public-repository features will remain unavailable. | Not ascertainable |
 
-No repository visibility, merge method, fork, issue, discussion, wiki, or collaborator setting was changed. The only collaborator permission record is the owner account; no collaborator identity is reproduced in this document.
+Publication changed only visibility and the approved security settings/ruleset. Merge methods, fork, issue, discussion, wiki, and collaborator settings were preserved. The only collaborator permission record remains the owner account; no collaborator identity is reproduced in this document.
 
 ## Pull-request workflows and checks
 
@@ -122,6 +122,7 @@ ruleset_payload="$(jq -n --argjson owner_id "$owner_id" '{
         dismiss_stale_reviews_on_push: true,
         require_code_owner_review: false,
         require_last_push_approval: false,
+        require_extra_approval_for_unattributed_changes: false,
         required_approving_review_count: 1,
         required_review_thread_resolution: false
       }
@@ -164,15 +165,15 @@ The preflight is safe for sequential retries after an uncertain/partially comple
 
 ## Post-publication activation and verification
 
-Run these steps after the maintainer changes visibility; this document does not make the repository public.
+The repository became public on 2026-12-02. The ruleset, Dependabot, secret scanning, push protection, and CodeQL steps below are complete and verified. First-time outside-contributor workflow approval and successful use of the private-reporting route remain open.
 
 1. **Confirm access and visibility.** Run `gh repo view erezak/passalibre --json visibility,defaultBranchRef,viewerPermission`. Expect `PUBLIC`, `main`, and owner/Admin access. If the owner is not authenticated, stop rather than applying the ruleset with another user's bypass.
-2. **Create the ruleset.** Run the command above. If the API is still unavailable, use **Settings → Rules → Rulesets → New branch ruleset** and enter the same target, rules, checks, and owner-only pull-request bypass. Do not create overlapping branch-protection rules.
-3. **Verify ruleset and bypass.** Run `gh api 'repos/erezak/passalibre/rulesets?includes_parents=false' --paginate` and inspect the named ruleset by ID. Confirm it is active, targets only `refs/heads/main`, lists all five required check contexts with integration ID `15368`, and has exactly the owner `User` as its `pull_request` bypass actor. Confirm the authenticated owner's effective bypass is pull-requests-only. In GitHub's ruleset UI, confirm the same rules and bypass actor.
-4. **Verify Actions approval.** In **Settings → Actions → General → Fork pull request workflows**, require approval for first-time outside contributors. Confirm this setting is active; a repository-level API setting was unavailable while private.
-5. **Verify security settings.** In **Settings → Code security and analysis**, confirm the already-enabled Dependabot alerts and automated security fixes remain active. Enable and confirm native secret scanning and push protection, private vulnerability reporting, and CodeQL default setup for JavaScript/TypeScript if offered without a paid subscription. Keep CodeQL informational/non-required and retain Gitleaks.
-6. **Verify checks on a pull request.** On the next ordinary PR, including a fork PR after workflow approval, use `gh pr checks <number> --repo erezak/passalibre` and confirm the five exact required contexts complete successfully. Confirm screenshot/performance workflows are not required.
-7. **Verify contributor paths.** Confirm blank issues, the security-report route/fallback, fork-based PRs, and Discussions remain available. No ongoing response-time or support SLA is implied.
+2. **Create the ruleset.** Completed as ruleset `28606519`; do not create another ruleset.
+3. **Verify ruleset and bypass.** Completed through the stored ruleset and effective branch-rules APIs. The owner is the only `User` bypass actor with `pull_request` mode; GitHub reports `current_user_can_bypass: pull_requests_only`. The five required contexts are pinned to integration `15368`.
+4. **Verify Actions approval.** The current state is unverified. In **Settings → Actions → General → Fork pull request workflows**, require approval for first-time outside contributors if not already selected. The repository endpoint returned 404, so use the owner account's UI and verify the saved choice.
+5. **Verify security settings.** Dependabot alerts/security updates, secret scanning, push protection, and CodeQL default setup are enabled. The initial CodeQL JavaScript/TypeScript run succeeded and remains non-required. Private reporting is enabled in the API, but the report route currently returns Page not found; verify it with a non-maintainer account. Retain the Gitleaks workflow and read-only workflow permissions.
+6. **Verify checks on a pull request.** Pending the first suitable ordinary PR. Confirm the five exact required contexts complete successfully and screenshot/performance workflows are not required.
+7. **Verify contributor paths.** Issues, blank issue, forms, forks, and Discussions were verified. The private-reporting route is not yet confirmed usable; retain the `SECURITY.md` fallback. No ongoing response-time or support SLA is implied.
 
 Useful read-only checks:
 
@@ -215,4 +216,4 @@ The three Step 7 workflow logs were checked for common credential patterns; none
 
 The original inventory held 75 artifacts: 54 application packages, 18 dependency-evidence artifacts, and 3 screenshots. At `2026-12-02T17:26:38Z`, after explicit maintainer authorization, exactly the 54 `passalibre-verified-*` package artifact IDs (18 per platform) were deleted; a follow-up inventory confirmed zero package artifacts and 21 other artifacts remaining. The packages had been checksum-verified and inspected; their hashes and findings are recorded in the [release readiness report](RELEASE-READINESS.md). Desktop CI now uploads only the non-binary package build/runtime JSON evidence, while retaining the platform build, install/extract, smoke-test, and integrity checks. Historical completed workflow logs were pattern-scanned as recorded in Step 9. Recheck the live artifact inventory before publication in case new runs occurred.
 
-Private-repository API restrictions prevent verifying current branch protections, first-time fork workflow approvals, native secret scanning/push protection, CodeQL, and private vulnerability reporting. Do not interpret these coverage gaps as a claim that protections are active. Account-level integration names and app-specific permissions are intentionally not reproduced here; the maintainer accepted the reviewed configuration as a residual risk. Reassess if the account-level configuration changes before publication.
+The owner accepted the reviewed account-level integration configuration as a residual risk; its names and app-specific permissions are intentionally not reproduced here. Reassess if that account-level configuration changes. First-time outside-contributor approval and a working private-report route are not claimed active until verified as described above.
