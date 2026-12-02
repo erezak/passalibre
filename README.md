@@ -11,6 +11,8 @@ corepack pnpm install --frozen-lockfile
 corepack pnpm dev
 ```
 
+If the first Corepack download needs a proxy, set `HTTPS_PROXY` to your proxy address and run `NODE_USE_ENV_PROXY=1 corepack pnpm install --frozen-lockfile` on Node 24. Check that `NO_PROXY` does not bypass your package registry. These shell settings apply before Passalibre starts.
+
 On macOS, development runs build and launch a local `Passalibre.app` in `release/dev-mac` so the system menu bar uses the Passalibre name. They open the existing development library profile.
 
 Choose **Import EPUBs** to select one or more DRM-free EPUB files. Try the bundled [sample EPUB](examples/books/the-evergreen-door.epub). Search by title or author, select a book for details, and choose **Open in reader** to open the managed copy. Set a default EPUB reader in your OS first. Passalibre keeps its own byte-for-byte copy. The source you selected stays in place.

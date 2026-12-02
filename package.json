@@ -13,7 +13,7 @@
     "build": "tsc -p tsconfig.desktop.json && vite build",
     "typecheck": "tsc -p tsconfig.desktop.json --noEmit && tsc -p tsconfig.renderer.json",
     "start": "node scripts/start.cjs",
-    "dev": "corepack pnpm build && corepack pnpm start",
+    "dev": "tsc -p tsconfig.desktop.json && vite build && node scripts/start.cjs",
     "test": "corepack pnpm build && node --experimental-vm-modules --test tests/catalog.test.cjs tests/service.test.cjs tests/startup.test.cjs tests/book-export-metadata.test.cjs tests/cover-download.test.cjs",
     "test:desktop": "node --test tests/desktop.smoke.cjs",
     "package:dir": "corepack pnpm build && electron-builder --dir --publish never",
