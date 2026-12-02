@@ -8,7 +8,7 @@ The maintainer accepted the historical C2PA watermark and personal Git author me
 
 ### Independent application and IP review
 
-**Candidate implementation revision:** `bfacc74dc37832463fea7874810f93e3bdad7cff`. Independent read-only reviewers examined the Electron boundary, EPUB/archive/XML/image handling, SQLite and managed filesystem operations, metadata/cover networking and proxy behavior, community extension trust boundaries, and intellectual-property/licensing obligations. Reviewers reconciled conclusions against source code and existing tests.
+**Candidate implementation revision:** `1c231a8338f2d02358f833d5482390a5a7fa59fa`. Independent read-only reviewers examined the Electron boundary, EPUB/archive/XML/image handling, SQLite and managed filesystem operations, metadata/cover networking and proxy behavior, community extension trust boundaries, and intellectual-property/licensing obligations. Reviewers reconciled conclusions against source code and existing tests.
 
 | Review area | Actual coverage | Result |
 | --- | --- | --- |
