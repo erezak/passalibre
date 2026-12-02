@@ -2,7 +2,7 @@
 
 ## Step 2 · Repository disclosure audit
 
-**Status: incomplete — do not make the repository public yet.** The local repository scan found personal contact information in reachable Git commit metadata. Historical GitHub resources could not be inspected with the authenticated GitHub API, and one image contains an unexplained nonstandard metadata chunk. These issues and coverage gaps require maintainer review before a publication decision.
+**Status: incomplete — do not make the repository public yet.** Historical GitHub resources could not be inspected with the authenticated GitHub API, and one image contains an unexplained nonstandard metadata chunk. The maintainer confirmed the long-standing contact address in commit metadata is intentional and not a concern; no history rewrite is proposed for it. The remaining coverage gap and asset uncertainty require resolution before a publication decision.
 
 ### Audit record
 
@@ -16,7 +16,7 @@
 
 | Category | Severity / status | Evidence and disposition |
 | --- | --- | --- |
-| Personal information in Git metadata | **Medium; confirmed publication blocker** | 38 of the 46 commits reachable from `origin/*` use the same non-noreply author and committer email. The address is intentionally omitted from this public-safe report. The commit names themselves match the project's deliberate Erez Korn attribution; the email is a separate personal contact detail. Removing a file or changing current Git configuration will not remove it. |
+| Personal information in Git metadata | **Accepted; intentional** | 38 of the 46 commits reachable from `origin/*` use the same non-noreply author and committer email. The address is intentionally omitted from this public-safe report. The maintainer confirmed this is a long-standing address and not a concern, so no history rewrite is proposed. The address will remain visible in Git metadata if the repository becomes public. |
 | Credential-like scanner matches | **False positives** | Gitleaks found no secret candidates in the current tree, refs' history, or 471 Git blobs. TruffleHog found three unverified URI detections in historical versions of the synthetic proxy-authentication test in `tests/service.test.cjs`; the test uses placeholder/example data, not a live service or credential. A whole-workspace TruffleHog pass also found unverified URI and sample-token matches in ignored `.git`, `node_modules`, and local release output, and reported a parser error on an ignored packaged Electron binary. Those ignored files are not tracked or published by changing repository visibility. Verification was disabled. This evidence does not prove that no secret exists. |
 | Organization or internal configuration | **No confirmed disclosure in inspected source** | Manual searches found no confirmed employer infrastructure, internal AI gateway, or corporate proxy configuration. Generic `.example` endpoints and credential-shaped strings are synthetic test data. Public project and Booklane Labs attribution is intentional. |
 | Example books and fixtures | **Provenance documented; rights review still needed** | `the-evergreen-door.epub` is documented as synthetic and generated from test fixture code. `the-yellow-wallpaper.epub` contains the complete story; the repository documents U.S. public-domain status and its volunteer transcription source. Rights outside the U.S. and the transcription's redistribution terms were not independently established; include this in the Step 3 intellectual-property review. |
@@ -26,7 +26,7 @@
 
 ### Remediation and safeguards
 
-- **History remediation requires maintainer authorization.** Before public visibility, choose whether to replace the exposed author/committer address with the owner's verified GitHub no-reply address. If authorized, prepare a backup of all affected refs, coordinate collaborators and open/closed pull requests, rewrite every affected published branch, account for GitHub-managed pull-request refs, and verify the rewritten refs and full-history scans before any force-push. No history was rewritten, no branch or artifact was deleted, and no credential was revoked during this audit.
+- **History was not rewritten.** The maintainer confirmed the long-standing commit address is intentional and not a concern, so this audit records it as accepted. No history, branch, or artifact was deleted, and no credential was revoked.
 - Grant an authenticated context that can read the repository API, then inspect repository visibility/settings, all issues and pull requests with their comments/attachments, discussions, wiki, workflow runs/logs, retained artifacts/caches, and integrations. Review artifact contents locally with redacted output.
 - Compare the icon chunk with its intended source/export and record a provenance decision. Have the Step 3 reviewer confirm the story transcription and distribution rights for intended jurisdictions.
 - Added a pinned, checksum-verified Gitleaks 8.30.1 workflow for pushes, pull requests, weekly scans, and manual runs. It scans full available history and current files/archives with redacted output and read-only permissions. Expanded ignore rules for local credential and signing files, and documented safe local configuration, synthetic fixtures, and screenshot/log handling in `CONTRIBUTING.md` and `SECURITY.md`.
@@ -36,7 +36,7 @@
 
 The independent confidentiality pass found no clear accidental organizational disclosure in the text it reviewed, but was not a complete history or binary audit. The binary pass independently identified the opaque branding chunk and the story-rights caveat. The security-review pass reported no vulnerability in its reviewed changes; it was not a substitute for this disclosure audit. An independent code review of the proposed report and safeguards found no significant issues. The local findings above were independently checked against Git refs, commit metadata, and scanner locations.
 
-**Recommendation for Step 2: incomplete / not ready for publication.** The personal address in reachable history is an unresolved confirmed disclosure, and GitHub-hosted resources remain uninspected. Complete the authorized history remediation and GitHub resource review, then repeat the relevant scans and update this report. Keep repository visibility unchanged until those blockers and the icon metadata uncertainty are resolved.
+**Recommendation for Step 2: incomplete / not ready for publication.** GitHub-hosted resources remain uninspected, and the icon's metadata chunk is unexplained. Complete the repository-resource review and record the icon provenance decision, then repeat the relevant scans and update this report. The maintainer accepts the long-standing commit address as intentional. Keep repository visibility unchanged until the coverage gap and asset uncertainty are resolved.
 
 ## Step 1 · Dependency security
 
