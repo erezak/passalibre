@@ -169,6 +169,63 @@ test('converts an EPUB to an attached PDF and bulk-edits two books', { timeout: 
   }
 })
 
+test('opens a saved filtered view after restarting Electron', { timeout: 90_000 }, async t => {
+  const profile = await mkdtemp(join(tmpdir(), 'passalibre-views-'))
+  t.after(() => rm(profile, { recursive: true, force: true }))
+  const catalog = await Catalog.open(join(profile, 'library'))
+  try {
+    catalog.createBook({ title: 'Harbor Atlas', authors: ['Iona Bell'], additional: { tags: ['Sea'] } })
+    catalog.createBook({ title: 'Field Atlas', authors: ['Iona Bell'], additional: { tags: ['Land'] } })
+    catalog.createBook({ title: 'After the Tide', authors: ['Iona Bell'], additional: { tags: ['Sea'] } })
+  } finally {
+    catalog.close()
+  }
+
+  async function visit(action) {
+    const app = await launchDesktop(profile)
+    try { await action(await app.firstWindow()) } finally { await app.close() }
+  }
+  const expectOnlyHarbor = async page => {
+    await page.getByRole('button', { name: /Harbor Atlas Iona Bell/ }).waitFor()
+    equal(await page.getByRole('list', { name: 'Books' }).getByRole('button').count(), 1)
+  }
+  await visit(async page => {
+    await page.getByRole('searchbox', { name: 'Search library' }).fill('Atlas')
+    await page.getByRole('button', { name: 'Filters…', exact: true }).click()
+    const filters = page.getByRole('dialog', { name: 'Filter library' })
+    await filters.getByLabel('Tag', { exact: true }).fill('sea')
+    await filters.getByRole('button', { name: 'Apply filters' }).click()
+    await page.getByRole('button', { name: 'List', exact: true }).click()
+    await page.getByRole('combobox', { name: 'Sort books' }).selectOption('title-desc')
+    await expectOnlyHarbor(page)
+    await page.getByRole('button', { name: 'Saved views…' }).click()
+    const saved = page.getByRole('dialog', { name: 'Saved views' })
+    await saved.getByLabel('View name').fill('Sea atlases')
+    await saved.getByRole('button', { name: 'Save current view' }).click()
+    await saved.getByRole('button', { name: 'Open Sea atlases' }).waitFor()
+    await saved.getByRole('button', { name: 'Close', exact: true }).click()
+    await page.getByRole('button', { name: 'New tab' }).click()
+    await page.getByRole('tab', { name: 'Library 1', selected: true }).waitFor()
+  })
+  await visit(async page => {
+    await page.getByRole('tab', { name: 'Library 1', selected: true }).waitFor()
+    await page.getByRole('button', { name: 'Saved views…' }).click()
+    const saved = page.getByRole('dialog', { name: 'Saved views' })
+    await saved.getByRole('button', { name: 'Open Sea atlases' }).click()
+    await page.getByRole('tab', { name: 'Sea atlases', selected: true }).waitFor()
+    await expectOnlyHarbor(page)
+    equal(await page.getByRole('searchbox', { name: 'Search library' }).inputValue(), 'Atlas')
+    equal(await page.getByRole('button', { name: 'List', exact: true }).getAttribute('aria-pressed'), 'true')
+    equal(await page.getByRole('combobox', { name: 'Sort books' }).inputValue(), 'title-desc')
+    await page.getByRole('button', { name: 'Saved views…' }).click()
+    await saved.getByRole('button', { name: 'Remove Sea atlases' }).click()
+    await saved.getByText('No saved views yet.').waitFor()
+    await saved.getByRole('button', { name: 'Close', exact: true }).click()
+    await page.getByRole('tab', { name: 'Sea atlases', selected: true }).waitFor()
+    await expectOnlyHarbor(page)
+  })
+})
+
 test('desktop imports, edits, reopens and replaces an EPUB', { timeout: 90_000 }, async t => {
   const folder = await mkdtemp(join(tmpdir(), 'passalibre-desktop-'))
   t.after(() => rm(folder, { recursive: true, force: true }))

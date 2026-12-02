@@ -90,10 +90,10 @@ export function hasTabSpace(session: TabSession) {
   return session.tabs.length < maxTabs
 }
 
-export function addTab(session: TabSession, copy?: LibraryTab): TabSession {
+export function addTab(session: TabSession, source?: Omit<LibraryTab, 'id'>): TabSession {
   if (!hasTabSpace(session)) return session
   const id = session.nextId
-  const tab = copy ? { ...copy, id, name: `${copy.name.slice(0, 41)} copy` } : newTab(id, `Library ${id}`)
+  const tab = source ? { ...source, id } : newTab(id, `Library ${id}`)
   return { ...session, tabs: [...session.tabs, tab], active: id, nextId: id + 1 }
 }
 

@@ -264,3 +264,11 @@ button:focus-visible, input:focus-visible, select:focus-visible, .divider:focus-
 }
 .tab-actions-menu input { width: 170px; margin-bottom: 4px; padding: 5px; }
 .view-buttons { flex-wrap: wrap; }
+
+.saved-view-error { color: var(--error); }
+.saved-view-list { list-style: none; padding: 0; margin: 16px 0 0; }
+.saved-view-list li {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 8px;
+  padding: 8px 0; border-top: 1px solid var(--border);
+}
+.saved-view-list strong { overflow-wrap: anywhere; }

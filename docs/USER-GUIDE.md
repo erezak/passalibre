@@ -23,6 +23,8 @@ Single-click a book to see it in the details pane. Open **Book details** by doub
 
 **All Books** stays open as the first tab. Choose **New tab** to open a separate view of the library. The tab strip appears when there is a second tab. **Tab actions** lets you duplicate a tab or rename, move, and close a secondary tab. **Reopen closed tab** restores the most recently closed tab. Each tab keeps its search, selection, layout, sort order, and scroll position. Passalibre saves the workspace session in the desktop profile and restores it on relaunch.
 
+Choose **Saved views…**, enter a name, and select **Save current view** to keep the current search, filters, sort, and layout. Open a saved view in a new tab from the same dialog. It runs against the current catalog. Changing or closing the tab does not edit the view. **Remove** deletes the saved view and leaves any tabs opened from it intact. The profile holds up to 20 saved views.
+
 Use the arrow keys, Home, and End to move among tabs. Delete closes a focused secondary tab. Use **Appearance** in the sidebar to choose **Parchment (Light)**, **Evergreen (Dark)**, or an installed theme.
 
 ## Create entries and manage files
@@ -73,7 +75,7 @@ Quit Passalibre before copying the entire `library` folder. To move it to anothe
 
 New libraries store EPUBs at `books/<first listed author>/<title> [<book ID>]/book.epub`. Each book has its own directory. Books without an author use `Unknown Author`. The stored path is set from the author and title at import and stays stable when you edit the displayed metadata.
 
-Workspace tabs, reading positions, and network settings live in the application profile outside the `library` folder. A library-folder copy preserves the catalog, managed books, and extensions.
+Workspace tabs, saved views, reading positions, and network settings live in the application profile outside the `library` folder. A library-folder copy preserves the catalog, managed books, and extensions.
 
 ### Recreate an older library with a flat file layout
 

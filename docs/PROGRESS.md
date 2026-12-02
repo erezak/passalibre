@@ -178,4 +178,8 @@ Use **Select books → Edit selected metadata…** to set or clear publisher and
 
 ## Slice 28 · Exact library filters
 
-Choose **Filters…** to narrow the active tab by author, series, and tag alongside free-text search. Filled filters combine, are case-insensitive, and apply across the entire active catalog before sorting and paging. Each tab saves its own filters in the local profile. The catalog schema is unchanged.
+Choose **Filters…** to narrow the active tab by author, series, and tag alongside free-text search. Filled filters combine, are case-insensitive, and apply across the entire active catalog before sorting and paging. Each tab saves its own filters in the local profile. The catalog schema is unchanged. Filtered queries read the existing metadata in the library worker. The unfiltered count and page path stays in place.
+
+## Slice 29 · Named saved library views
+
+Use **Saved views…** to store the active search, filters, sort, and layout under a name. Opening it creates a new tab with live catalog results. Presets survive relaunch in the local profile independently of the tabs. This does not change the catalog format or library export.

@@ -15,6 +15,8 @@ import { NetworkSettings } from './network-settings'
 import { WorkspaceDialog } from './workspace-dialog'
 import { VirtualBookGrid } from './virtual-book-grid'
 import { LibraryFilters } from './library-filters'
+import { loadSavedViews, saveSavedViews, type SavedLibraryView } from './saved-library-views'
+import { SavedViewsDialog } from './saved-views-dialog'
 import { WorkspaceTabBar } from './workspace-tab-bar'
 import { addTab, closeTab, hasTabSpace, loadTabSession, moveTab, restoreTab, saveTabSession, type LibraryTab, type LibraryView, type TabSession } from './workspace-tabs'
 
@@ -344,6 +346,8 @@ function App({ api }: { api: DesktopApi }) {
   const [bulkEdit, setBulkEdit] = useState<string[]>()
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [filtersOpen, setFiltersOpen] = useState(false)
+  const [savedViewsOpen, setSavedViewsOpen] = useState(false)
+  const [savedViews, setSavedViews] = useState(loadSavedViews)
   const [sidebar, setSidebar] = useState(true)
   const [inspector, setInspector] = useState(true)
   const [creatingTab, setCreatingTab] = useState<number>()
@@ -505,7 +509,18 @@ function App({ api }: { api: DesktopApi }) {
   function copyTab() {
     if (!hasTabSpace(session)) return
     scroll.current[session.nextId] = scroll.current[activeTab.id] ?? 0
-    applyTabAction(current => addTab(current, activeTab))
+    applyTabAction(current => addTab(current, { ...activeTab, name: `${activeTab.name.slice(0, 41)} copy` }))
+  }
+
+  function changeSavedViews(next: SavedLibraryView[]) {
+    saveSavedViews(next)
+    setSavedViews(next)
+  }
+
+  function openSavedView(saved: SavedLibraryView) {
+    if (!hasTabSpace(session) || trashMutation.current) return
+    applyTabAction(current => addTab(current, saved))
+    setSavedViewsOpen(false)
   }
 
   function selectBook(item: Book) {
@@ -835,6 +850,8 @@ function App({ api }: { api: DesktopApi }) {
                 <button type="button" className="outline" disabled={!workspace || trashBusy} onClick={() => setFiltersOpen(true)}>
                   {filterCount ? `Filters (${filterCount})…` : 'Filters…'}
                 </button>
+                <button type="button" className="outline" disabled={!workspace || trashBusy}
+                  onClick={() => setSavedViewsOpen(true)}>Saved views…</button>
                 <select className="outline" aria-label="Sort books" value={sort} disabled={!workspace} onChange={event => {
                   if (isBookSort(event.target.value)) setSort(event.target.value)
                 }}>
@@ -932,6 +949,8 @@ function App({ api }: { api: DesktopApi }) {
         save={metadata => saveBook(downloadTarget.id, metadata)} close={() => setDownloadTarget(undefined)}
         openSettings={() => setSettingsOpen(true)} />}
       {filtersOpen && <LibraryFilters filters={filters} apply={applyFilters} close={() => setFiltersOpen(false)} />}
+      {savedViewsOpen && <SavedViewsDialog views={savedViews} active={{ query, filters, sort, view }}
+        canOpen={hasTabSpace(session)} change={changeSavedViews} open={openSavedView} close={() => setSavedViewsOpen(false)} />}
       {settingsOpen && <NetworkSettings api={api} close={() => setSettingsOpen(false)} />}
     </div>
   )
