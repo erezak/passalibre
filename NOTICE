@@ -1,8 +1,11 @@
 Passalibre
-Copyright 2026 Erez Korn
+Copyright © 2026 Erez Korn (original project material)
 
 Passalibre is a Booklane Labs project. The book-and-portal mark is based on a
 concept supplied by Erez Korn.
+
+Original Passalibre material is licensed under the Apache License, Version 2.0.
+Contributors retain their applicable copyrights.
 
 See docs/ATTRIBUTION.md for the repository's attribution policy and third-party
 notices. Bundled dependencies retain their upstream licenses and notices.

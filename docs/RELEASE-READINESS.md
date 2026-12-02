@@ -1,5 +1,31 @@
 # Passalibre v0.1 release readiness
 
+## Publication checklist
+
+| Step | Status | Evidence or remaining work |
+| --- | --- | --- |
+| 1. Dependency security | PASS | Zero findings in the full candidate audit, frozen installation, and verified distribution packages on three platforms. See [Step 1](#step-1--dependency-security). |
+| 2. Git history, secrets and private information audit | PASS | History and blob scans and the maintainer's GitHub resource review are recorded in [Step 2](#step-2--repository-disclosure-audit). The accepted Git author email and C2PA decisions are closed. |
+| 3. Independent application security and IP reviews | PASS | Independent reviews and exact final revision CI are recorded in [Step 3](#step-3--independent-application-security-and-intellectual-property-review). |
+| 4. Copyright and contribution policy | PASS | Policy, independent review, and distribution checks are recorded in [Step 4](#step-4--copyright-and-contribution-policy). |
+| 5. README and actual screenshots | Pending | Verify the public-facing README and screenshots from the running app. |
+| 6. Issue and PR templates | Pending | Review and prepare GitHub intake templates. |
+| 7. Public roadmap and limitations | Pending | Confirm public scope, limitations, and roadmap. |
+| 8. Repository protections | Pending | Review and configure approved repository protections. |
+| 9. Final publication-candidate verification | Pending | Verify the final revision and release evidence, then obtain the maintainer's visibility decision. |
+
+## Step 4 · Copyright and contribution policy
+
+**Verdict — PASS.** The review found no remaining material licensing or contribution-policy blocker.
+
+Apache-2.0 is the project license. The original project copyright is Copyright © 2026 Erez Korn. Community contributors retain their applicable copyrights. Third-party notices, including the MIT notice for the source-distributed node-gyp patch, are tracked in [Attribution](ATTRIBUTION.md). The [contribution guide](../CONTRIBUTING.md) permits AI assistance under the same review and licensing expectations, and recommends the verbatim [DCO 1.1](../DCO) as optional. A mandatory DCO would require a separate maintainer decision.
+
+Historical EPUB evidence: Git blob `6b1cab1884364b37e804a51d17db7c8e54e389d0`. The recorded GITenberg source SHA-256 `8646a58ee3663ba65f45c3a7e004dd208722efcb47b7638ba370cb1b61f8b945` matched the earlier example README. All 266 story paragraphs matched the source after whitespace normalization. The file contains Passalibre's EPUB wrapper and story text without the upstream distribution preamble, footer, cover, or marks. The [attribution record](ATTRIBUTION.md#provenance-and-rights-review) records the U.S. redistribution basis and its geographic limit. The decision to remove the fixture from the current tree stands.
+
+The independent reviewer verified the verbatim DCO and node-gyp MIT notice, corroborated the historical EPUB evidence, and reviewed the contribution, branding, and governance policies. The review clarified Git sign-off identity, retained the existing privacy safeguards, and distinguished preliminary audit findings from final dispositions.
+
+Verification included byte-for-byte comparison with the official Apache 2.0 and DCO texts, repository-relative policy link and package metadata checks, a Git source-archive inventory, and fresh Linux directory packaging. The Linux package contains the exact project license, notice and attribution files as well as the Electron and Chromium notices. Each of its 13 packaged npm dependencies includes a license file. Type checks, the production build, and all 77 automated tests passed.
+
 ## Step 3 · Independent application security and intellectual property review
 
 **Verdict: PASS — no unresolved, realistically exploitable application security or material intellectual property blocker was identified.** Publication readiness still requires the separate maintainer visibility decision and the repository-specific safeguards documented here.
@@ -40,7 +66,7 @@ No confirmed critical or high-severity application vulnerability was found. The 
 - **Gitleaks:** Gitleaks 8.30.1 current-tree and full-history scans found zero findings. The history scan reported 50 commits.
 - **TruffleHog:** Previous repository scans found only unverified synthetic proxy URI matches with verification disabled; no confirmed secret finding was identified.
 - **Dependency audit:** Step 1 established zero findings for the candidate dependency graph. A repeated live registry audit was attempted during Step 3 but could not complete because registry connections timed out. This does not change the lockfile or invalidate the existing Step 1 candidate audit.
-- **CI:** The local candidate checks above pass. The GitHub Actions result for the exact final candidate commit must be confirmed after it is pushed; no push or visibility change is performed here.
+- **CI:** The final Step 3 revision `0de190049fe70cb1fa8b3255996b4a31469fae89` pins the implementation reviewed at `1c231a8`. Its [Desktop CI](https://github.com/erezak/passalibre/actions/runs/46890309999) passed on Linux, macOS, and Windows. [Secret scanning](https://github.com/erezak/passalibre/actions/runs/46890309886) and the [dependency audit](https://github.com/erezak/passalibre/actions/runs/46890310010) also passed on the same revision.
 
 ### Maintainer-accepted Step 3 risks
 
@@ -63,21 +89,21 @@ The historical C2PA watermark and the maintainer's personal Git author email are
 | Commit identity metadata | **Accepted; intentional** | Of 51 commits reachable from `origin/*`, 43 author and 46 committer identities use a non-GitHub-noreply address. The maintainer previously confirmed the long-standing address is intentional and acceptable; values are not repeated. No unexpected address was identified in commit messages or current text. |
 | Credentials and authentication secrets | **No confirmed secret; scanner caveat** | Gitleaks reported zero findings in the current public tree, history scan, and all 481 blobs at the audited revision; its post-change scan also found zero in 485 blobs. TruffleHog reported one unique unverified URI candidate in `tests/service.test.cjs:493` (three occurrences among blobs); it is the documented synthetic proxy-authentication fixture using example data. Other email-shaped matches came from lockfile author metadata and the node-gyp patch filename. Verification was deliberately disabled. The historical C2PA email-like value was found by manual inspection, illustrating that scanner silence is not proof of no disclosure. |
 | Employer or proprietary source | **No evidence found; cannot certify ownership** | No proprietary Booklane/employer implementation or internal infrastructure was identified in the inspected source, docs, or history. Passalibre identifies Booklane Labs intentionally. Repository evidence alone cannot establish contributor employment rights or compare every line against private source unavailable to this review. |
-| “The Yellow Wallpaper” EPUB | **Remediated** | Removed the example and its anonymous-transcription attribution because the separate transcription rights were not established. Tests now use the documented synthetic Evergreen Door fixture. |
+| “The Yellow Wallpaper” EPUB | **Closed** | Step 3 removed the EPUB as a precaution and switched tests to the synthetic Evergreen Door fixture. Step 4 corroborated the historical unbranded story's U.S. redistribution basis against the recorded edition and upstream terms. |
 | Design references and branding artwork | **Low residual; accepted as project-authored/reasonable reference material** | The screenshots use mock interfaces and geometric placeholder covers, not published-cover scans. The icon's concept is attributed to Erez Korn; no proprietary source code or asset scan is identified. |
-| Example theme texture | **Low; provenance not recorded** | `examples/plugins/examples.lamp-lit/paper.png` is a tiny bundled texture with no metadata or documented source. Confirm it was created for the project or replace it with an original generated pattern. |
-| Calibre capability inventory | **Low; legal review required** | `docs/calibre-9.19-feature-inventory.md` is an 87 KB Passalibre-authored inventory with source links to the public manual, release history, and plugin index. It says plugin descriptions are paraphrased and no Calibre source-code audit was performed. No copied implementation code was identified, but a qualified reviewer should confirm the selection/summaries and attribution are appropriate for distribution under the project license. |
+| Example theme texture | **Closed; replaced** | Uncertain provenance prompted replacement. The current `paper.png` is the original 64×64 synthetic Passalibre texture. |
+| Calibre capability inventory | **Closed; retained with attribution** | The inventory is an 87 KB Passalibre-authored feature reference with sources for the manual, release history, and plugin index. Step 3 identified paraphrased descriptions and no copied implementation code. Step 4 clarified that the project's license covers the original wording and that source material retains its own terms. |
 | Dependency patch and notices | **No incompatibility found; attribution clarified** | `patches/node-gyp@12.4.0.patch` adapts a small portion of node-gyp 12.4.0, whose package declares MIT. The dependency policy already records its build-only role; attribution documentation now names the patch and license. Production license CI reports MIT packages, and packaging includes `LICENSE`, `NOTICE`, and `docs/ATTRIBUTION.md`. |
 | Other repository hygiene | **No inappropriate tracked artifacts found** | No tracked build output, caches, databases, logs, local environment files, private keys, or credentials were found. `.gitignore` excludes local build/release output, environment and credential files, signing material, databases, and `.DS_Store`. Current ignored `dist/`, `release/`, and `node_modules/` files are not tracked or published by a visibility change. |
 
-### Remediation and remaining decisions
+### Remediation record
 
-- The uncertain story transcription and provenance of its example EPUB were removed. No history rewrite or credential revocation was performed.
+- The earlier audit removed the example EPUB from the current tree as a precaution. Step 4 records the rights basis for the historical copy. No history rewrite or credential revocation was performed.
 - The existing icon and design references remain as documented project concepts and mock design material.
-- Have a qualified reviewer confirm the Calibre inventory's summary/selection and the resulting attribution are suitable for publication.
+- Retained the Calibre inventory as a cited, independently worded reference. The audit's initial request for further review was superseded by the final Step 3 assessment and Step 4 attribution clarification.
 - Commit metadata includes the maintainer's long-standing contact address; the maintainer explicitly accepted it in Step 2. It is intentionally not repeated here.
 - Added privacy, third-party provenance, and AI-assisted contribution guidance to `AGENTS.md` and `CONTRIBUTING.md`. Added source/license records and explicit human-review items to `docs/ATTRIBUTION.md`. The existing pinned Gitleaks CI control, Step 1 dependency safeguards, and product behavior are unchanged.
-- Verification: `corepack pnpm test` could not bootstrap pinned pnpm 11.29.0 because the npm registry connection timed out. The equivalent local sequence passed: desktop TypeScript compilation, Vite production build, renderer and desktop type checks, and all 77 unit tests with `node --test --test-concurrency=1`. The first parallel test invocation had an Electron binary directory-creation race; the serialized rerun passed. `test:desktop` and package creation were not run because this audit changes documentation only.
+- In the earlier documentation-only audit, `corepack pnpm test` could not bootstrap pinned pnpm 11.29.0 because the npm registry connection timed out. The equivalent local sequence passed: desktop TypeScript compilation, Vite production build, renderer and desktop type checks, and all 77 unit tests with `node --test --test-concurrency=1`. The first parallel test invocation had an Electron binary directory-creation race; the serialized rerun passed. That earlier audit did not run `test:desktop` or create packages. The final Step 3 results appear in the verification section above.
 
 ### Independent review and limitations
 

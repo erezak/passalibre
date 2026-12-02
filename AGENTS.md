@@ -32,7 +32,7 @@ Prefer strict TypeScript, explicit boundary validation, and small changes throug
 
 Keep renderer sandboxing, context isolation, the restrictive content policy, and the narrow IPC bridge in place. Treat EPUBs, extension manifests, and IPC payloads as untrusted input. Preserve the policy for declarative community extensions documented in [Extension manifests](docs/EXTENSIONS.md). Review new dependencies for compatibility, maintenance, security, and licensing. Keep the lockfile and [attribution records](docs/ATTRIBUTION.md) current.
 
-Keep credentials, personal data, private books, and employer-confidential material out of commits, fixtures, screenshots, logs, and prompts to external AI services. Use synthetic or clearly redistributable examples. For third-party and AI-assisted code or artwork, verify provenance and license compatibility, avoid close reproduction of unlicensed material, and record required sources and notices in [attribution records](docs/ATTRIBUTION.md).
+Follow the [contribution policy](CONTRIBUTING.md) for privacy, AI-assisted work, and licensing, and record required sources and notices in [attribution records](docs/ATTRIBUTION.md). Preserve existing sign-offs. Only a contributor may certify a contribution in their own name.
 
 Delegate when a bounded task materially improves delivery. The lead provides the plan, gives implementation agents distinct file ownership, uses a lower-cost model for implementation when available, and integrates and verifies the full slice. Have one subagent critique the proposed design or resulting change. Use isolated worktrees where compatible with the repository workflow.
 
