@@ -1,0 +1,55 @@
+name: Application screenshots
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/screenshots.yml'
+      - 'docs/screenshots/capture.cjs'
+      - 'docs/screenshots/demo-covers.py'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  capture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Install locked dependencies and build
+        run: |
+          corepack pnpm install --frozen-lockfile
+          corepack pnpm build
+      - name: Capture the real app on a virtual desktop
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb xauth python3-pil fonts-dejavu-core
+          PYTHON=/usr/bin/python3 xvfb-run -a -s '-screen 0 1600x1000x24' node docs/screenshots/capture.cjs "$RUNNER_TEMP/passalibre-screenshots"
+      - name: Optimize screenshots losslessly
+        run: |
+          /usr/bin/python3 - <<'PY'
+          import os
+          from pathlib import Path
+          from PIL import Image
+
+          directory = Path(os.environ["RUNNER_TEMP"]) / "passalibre-screenshots"
+          for file in directory.glob("*.png"):
+              with Image.open(file) as image:
+                  image.save(file.with_suffix(".webp"), lossless=True, method=6)
+              file.unlink()
+          PY
+      - name: Retain screenshots and runtime evidence
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        with:
+          name: passalibre-screenshots
+          path: ${{ runner.temp }}/passalibre-screenshots
+          if-no-files-found: error
+          retention-days: 7
