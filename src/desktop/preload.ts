@@ -3,7 +3,9 @@ const { contextBridge, ipcRenderer } = require('electron') as typeof import('ele
 
 const api: import('../shared/contracts.js').DesktopApi = {
   workspace: () => ipcRenderer.invoke('workspace'),
-  bookPage: (query, offset, sort) => ipcRenderer.invoke('book-page', query, offset, sort),
+  bookPage: (query, offset, sort, filters) => filters === undefined
+    ? ipcRenderer.invoke('book-page', query, offset, sort)
+    : ipcRenderer.invoke('book-page', query, offset, sort, filters),
   trashPage: offset => ipcRenderer.invoke('trash-page', offset),
   moveBooksToTrash: ids => ipcRenderer.invoke('move-books-to-trash', ids),
   restoreBooks: ids => ipcRenderer.invoke('restore-books', ids),

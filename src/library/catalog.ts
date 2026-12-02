@@ -4,7 +4,7 @@ import { chmod, copyFile, lstat, mkdir, open, opendir, realpath, rm, type FileHa
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { parseBulkMetadataChange, type BulkMetadataChange } from '../shared/bulk-metadata.js'
-import { bookIdPattern, bookPageSize, isBookFormat, legacyLibraryMessage, maxBookAuthors, parseBookEditRequest, parseBookFormatSelection, parseBookMetadata, parseBookPageRequest, parseTrashIds, type Book, type BookDetails, type BookFormat, type BookMetadata, type BookPage, type BookSort, type ImportResult, type TrashMutation, type Workspace } from '../shared/contracts.js'
+import { bookIdPattern, bookPageSize, isBookFormat, legacyLibraryMessage, maxBookAuthors, parseBookEditRequest, parseBookFilters, parseBookFormatSelection, parseBookMetadata, parseBookPageRequest, parseTrashIds, type Book, type BookDetails, type BookFilters, type BookFormat, type BookMetadata, type BookPage, type BookSort, type ImportResult, type TrashMutation, type Workspace } from '../shared/contracts.js'
 import { bookStoragePath, isStoppedProcess, managedBookPath, reconcilePendingCopies, removeEmptyBookFolder, removeInterruptedBook, removeUnindexedFile, requireDirectory, stagedBookPath } from './book-storage.js'
 import { inspectEpub, readCoverImage, validateCoverImage, type Cover } from './epub.js'
 import { readEpubChapter, readEpubForPrint } from './epub-reader.js'
@@ -26,6 +26,16 @@ const bookOrders: Record<BookSort, string> = {
   'added-asc': 'ORDER BY imported_at, id',
   'added-desc': 'ORDER BY imported_at DESC, id DESC',
 }
+const bookFilterConditions = {
+  author: `json_type(books.authors_json) = 'array' AND EXISTS (
+    SELECT 1 FROM json_each(books.authors_json) WHERE type = 'text' AND book_search_key(value) = ?
+  )`,
+  series: "book_search_key(json_extract(books.metadata_json, '$.series')) = ?",
+  tag: `json_type(books.metadata_json, '$.tags') = 'array' AND EXISTS (
+    SELECT 1 FROM json_each(books.metadata_json, '$.tags') WHERE type = 'text' AND book_search_key(value) = ?
+  )`,
+} satisfies Record<keyof BookFilters, string>
+const bookFilterFields = Object.keys(bookFilterConditions) as (keyof BookFilters)[]
 const formatsSchema = `
   CREATE TABLE book_formats (
     book_id TEXT NOT NULL REFERENCES books(id) ON DELETE CASCADE,
@@ -104,7 +114,10 @@ export class Catalog {
     private readonly database: DatabaseSync,
     private readonly booksFolder: string,
     private readonly extensions: Awaited<ReturnType<typeof loadExtensions>>,
-  ) {}
+  ) {
+    database.function('book_search_key', { deterministic: true }, value =>
+      typeof value === 'string' ? searchKey(value) : null)
+  }
 
   static async open(folder: string) {
     await mkdir(folder, { recursive: true })
@@ -232,19 +245,31 @@ export class Catalog {
     return this.bookCount
   }
 
-  bookPage(query: string, offset: number, sort?: BookSort): BookPage {
+  bookPage(query: string, offset: number, sort?: BookSort, filters?: BookFilters): BookPage {
     const request = parseBookPageRequest(query, offset, sort)
+    const bookFilters = parseBookFilters(filters)
     const key = searchKey(query.trim())
-    const where = key ? 'WHERE trashed_at IS NULL AND instr(search_text, ?) > 0' : 'WHERE trashed_at IS NULL'
+    const conditions = ['trashed_at IS NULL']
+    if (key) conditions.push('instr(search_text, ?) > 0')
     const parameters = key ? [key] : []
+    for (const field of bookFilterFields) {
+      const text = bookFilters[field]
+      if (text === undefined) continue
+      conditions.push(bookFilterConditions[field])
+      parameters.push(searchKey(text))
+    }
+    const where = `WHERE ${conditions.join(' AND ')}`
     let total: number
-    if (!key) {
+    if (parameters.length === 0) {
       total = this.countAllBooks()
-    } else if (this.matchingCount?.key === key) {
-      total = this.matchingCount.total
     } else {
-      total = Number(this.database.prepare(`SELECT count(*) AS total FROM books ${where}`).get(key)?.total)
-      this.matchingCount = { key, total }
+      const countKey = JSON.stringify([where, ...parameters])
+      if (this.matchingCount?.key !== countKey) {
+        total = Number(this.database.prepare(`SELECT count(*) AS total FROM books ${where}`).get(...parameters)?.total)
+        this.matchingCount = { key: countKey, total }
+      } else {
+        total = this.matchingCount.total
+      }
     }
     if (offset >= total) return { books: [], total }
     const rows = this.database.prepare(`

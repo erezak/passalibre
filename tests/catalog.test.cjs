@@ -8,7 +8,7 @@ const { tmpdir } = require('node:os')
 const { DatabaseSync } = require('node:sqlite')
 const { Catalog, bookStoragePath } = require('../dist/desktop/library/catalog.js')
 const { readEpubChapter } = require('../dist/desktop/library/epub-reader.js')
-const { bookPageSize, maxBookPageOffset, maxBookQueryLength } = require('../dist/desktop/shared/contracts.js')
+const { bookPageSize, maxBookMetadataLength, maxBookPageOffset, maxBookQueryLength, parseBookFilters } = require('../dist/desktop/shared/contracts.js')
 const { makeEpub, png } = require('./fixtures.cjs')
 
 function summary({ additional, lastModified, recordId, formatSizes, trashedFormats, ...book }) {
@@ -137,6 +137,57 @@ test('paginates catalog results by title and date added and reports the matching
     const updated = catalog.bookPage('Élan', 0)
     equal(updated.total, authorIds.length + 1)
     equal(updated.books[0].id, imported[0].id)
+  } finally {
+    catalog.close()
+  }
+})
+
+test('validates structured book filters and omits blank values', () => {
+  deepEqual(parseBookFilters(), {})
+  deepEqual(parseBookFilters({ author: ' Élan ', series: '   ', tag: 'Fiction' }), {
+    author: 'Élan', tag: 'Fiction',
+  })
+  for (const value of [null, '', [], new Date(), { genre: 'Fiction' }, { tag: 0 }, { series: null },
+    { author: 'x'.repeat(maxBookMetadataLength + 1) }]) {
+    throws(() => parseBookFilters(value), /filter/i)
+  }
+})
+
+test('filters active books by exact normalized metadata before counting and paging', async t => {
+  const { library } = await workspace(t)
+  const catalog = await Catalog.open(library)
+  try {
+    const metadata = {
+      authors: ['Ada Grove', 'Élan'], additional: { series: 'Ｗren', tags: ['Fiction', "Editor's Pick"] },
+    }
+    const first = catalog.createBook({ title: 'Almanac', ...metadata })
+    const second = catalog.createBook({ title: 'Field Guide', ...metadata })
+    catalog.createBook({ title: 'Journal', authors: ['Élan Grove'], additional: metadata.additional })
+    catalog.createBook({ title: 'Notebook', ...metadata, additional: { series: 'Wren Lane', tags: ['Fiction'] } })
+    catalog.createBook({ title: 'Sketchbook', ...metadata, additional: { series: 'Wren', tags: ['Historical Fiction'] } })
+    catalog.createBook({ title: 'Yearbook', authors: ['Wren'], additional: { tags: ['Élan'] } })
+
+    const filters = { author: ' e\u0301LAN ', series: 'wren', tag: 'Ｆiction' }
+    const page = catalog.bookPage('', 0, 'title-desc', filters)
+    deepEqual(page.books.map(({ id }) => id), [second.id, first.id])
+    equal(page.total, 2)
+    deepEqual(catalog.bookPage('', 1, undefined, filters), { books: [summary(second)], total: 2 })
+    deepEqual(catalog.bookPage('', 2, undefined, filters), { books: [], total: 2 })
+    deepEqual(catalog.bookPage('field', 0, undefined, filters), { books: [summary(second)], total: 1 })
+    deepEqual(catalog.bookPage('notebook', 0, undefined, filters), { books: [], total: 0 })
+    equal(catalog.bookPage('', 0, undefined, { author: 'élan' }).total, 4)
+    equal(catalog.bookPage('', 0, undefined, { tag: 'élan' }).total, 1)
+    equal(catalog.bookPage('', 0, undefined, { tag: "editor's pick" }).total, 3)
+    equal(catalog.bookPage('', 0, undefined, { author: '  ' }).total, 6)
+    throws(() => catalog.bookPage('', 0, undefined, { publisher: 'Wren' }), /filter/i)
+
+    equal(catalog.bookPage('', 0, undefined, filters).total, 2)
+    catalog.moveBooksToTrash([first.id])
+    equal(catalog.bookPage('', 0, undefined, filters).total, 1)
+    catalog.restoreBooks([first.id])
+    equal(catalog.bookPage('', 0, undefined, filters).total, 2)
+    catalog.editBook(first.id, { title: first.title, authors: first.authors, additional: { series: 'Other' } })
+    deepEqual(catalog.bookPage('', 0, undefined, filters), { books: [summary(second)], total: 1 })
   } finally {
     catalog.close()
   }

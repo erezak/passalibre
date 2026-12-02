@@ -1,4 +1,4 @@
-import { defaultBookSort, isBookSort, type BookSort } from '../shared/contracts'
+import { defaultBookSort, isBookSort, parseBookFilters, type BookFilters, type BookSort } from '../shared/contracts'
 
 export type LibraryView = 'covers' | 'list'
 
@@ -9,6 +9,7 @@ export interface LibraryTab {
   selected?: string
   view?: LibraryView
   sort?: BookSort
+  filters?: BookFilters
 }
 
 export interface TabSession {
@@ -26,7 +27,7 @@ function newTab(id: number, name: string): LibraryTab {
   return { id, name, query: '' }
 }
 
-type SavedTab = Omit<LibraryTab, 'view' | 'sort'> & { view?: unknown; sort?: unknown }
+type SavedTab = Omit<LibraryTab, 'view' | 'sort' | 'filters'> & { view?: unknown; sort?: unknown; filters?: unknown }
 
 function validTab(value: unknown): value is SavedTab {
   if (!value || typeof value !== 'object') return false
@@ -37,8 +38,14 @@ function validTab(value: unknown): value is SavedTab {
     (tab.selected === undefined || typeof tab.selected === 'string' && tab.selected.length <= 64)
 }
 
-function restoreTabOptions({ view, sort, ...tab }: SavedTab): LibraryTab {
-  return { ...tab, view: view === 'list' ? 'list' : 'covers', sort: isBookSort(sort) ? sort : defaultBookSort }
+function restoreTabOptions({ view, sort, filters, ...tab }: SavedTab): LibraryTab {
+  const restored = { ...tab, view: view === 'list' ? 'list' as const : 'covers' as const,
+    sort: isBookSort(sort) ? sort : defaultBookSort }
+  try {
+    return { ...restored, filters: filters === undefined ? undefined : parseBookFilters(filters) }
+  } catch {
+    return restored
+  }
 }
 
 export function loadTabSession(): { session: TabSession; scroll: Record<number, number> } {

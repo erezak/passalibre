@@ -175,3 +175,7 @@ Use **Select books → Edit selected metadata…** to set or clear publisher and
 ## Slice 27 · Convert EPUB to an attached PDF
 
 **Book details → Convert…** creates an A4 text PDF in reading order from an active EPUB and attaches it alongside the original. Passalibre extracts bounded text and uses Chromium to print a local document. Images and publisher styling are omitted. Conversion checks the source fingerprint again at commit and leaves existing PDFs, including trashed PDFs, in place.
+
+## Slice 28 · Exact library filters
+
+Choose **Filters…** to narrow the active tab by author, series, and tag alongside free-text search. Filled filters combine, are case-insensitive, and apply across the entire active catalog before sorting and paging. Each tab saves its own filters in the local profile. The catalog schema is unchanged.

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react'
 import { createRoot } from 'react-dom/client'
 import { bookPageSize, defaultBookSort, isBookSort, legacyLibraryMessage, maxTrashBatch, themeColorNames,
-  type Book, type BookDetails, type BookExportOptions, type BookFormat, type BookMetadata, type BookPage, type BookSort, type DesktopApi, type ExtensionCommand, type ImportResult, type Theme, type Workspace } from '../shared/contracts'
+  type Book, type BookDetails, type BookExportOptions, type BookFilters, type BookFormat, type BookMetadata, type BookPage, type BookSort, type DesktopApi, type ExtensionCommand, type ImportResult, type Theme, type Workspace } from '../shared/contracts'
 import icon from '../../resources/branding/icon.png'
 import './style.css'
 import { MetadataDetails, MetadataEditor } from './metadata-editor'
@@ -14,6 +14,7 @@ import type { BulkMetadataChange } from '../shared/bulk-metadata'
 import { NetworkSettings } from './network-settings'
 import { WorkspaceDialog } from './workspace-dialog'
 import { VirtualBookGrid } from './virtual-book-grid'
+import { LibraryFilters } from './library-filters'
 import { WorkspaceTabBar } from './workspace-tab-bar'
 import { addTab, closeTab, hasTabSpace, loadTabSession, moveTab, restoreTab, saveTabSession, type LibraryTab, type LibraryView, type TabSession } from './workspace-tabs'
 
@@ -317,7 +318,9 @@ function App({ api }: { api: DesktopApi }) {
   const focusTabs = useRef(false)
   const newTabButton = useRef<HTMLButtonElement>(null)
   const activeTab = session.tabs.find(tab => tab.id === session.active) ?? session.tabs[0]
-  const { query, selected, view = 'covers', sort = defaultBookSort } = activeTab
+  const { query, selected, view = 'covers', sort = defaultBookSort, filters } = activeTab
+  const filterCount = Object.keys(filters ?? {}).length
+  const narrowed = Boolean(query.trim()) || filterCount > 0
   const [total, setTotal] = useState(0)
   const [theme, setTheme] = useState(defaultTheme)
   const [busy, setBusy] = useState(false)
@@ -329,7 +332,7 @@ function App({ api }: { api: DesktopApi }) {
   const trashMutation = useRef(false)
   const [notice, setNotice] = useState<{ tone: 'normal' | 'error'; text: string; failures?: ImportResult['failures']; operation?: 'export' }>()
   const [refresh, setRefresh] = useState(0)
-  const pageKey = `${sort}:${query}`
+  const pageKey = JSON.stringify([sort, query, filters])
   const page = results?.revision === refresh ? results.pages.get(pageKey) : undefined
   const searchFailed = failedSearch?.key === pageKey && failedSearch.revision === refresh
   const [selection, setSelection] = useState<BookDetails | null>(null)
@@ -340,6 +343,7 @@ function App({ api }: { api: DesktopApi }) {
   const [conversionTarget, setConversionTarget] = useState<BookDetails>()
   const [bulkEdit, setBulkEdit] = useState<string[]>()
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [filtersOpen, setFiltersOpen] = useState(false)
   const [sidebar, setSidebar] = useState(true)
   const [inspector, setInspector] = useState(true)
   const [creatingTab, setCreatingTab] = useState<number>()
@@ -348,7 +352,7 @@ function App({ api }: { api: DesktopApi }) {
   const search = useRef<HTMLInputElement>(null)
   const book = selection?.id === selected ? selection : null
   const details = selection?.id === detailsId ? selection : null
-  const loadPage = useCallback((offset: number) => api.bookPage(query, offset, sort), [api, query, sort])
+  const loadPage = useCallback((offset: number) => api.bookPage(query, offset, sort, filters), [api, query, sort, filters])
 
   useEffect(() => {
     let active = true
@@ -462,6 +466,14 @@ function App({ api }: { api: DesktopApi }) {
     resetActiveScroll()
     if (checked) setChecked(new Set())
     updateTab({ query: value })
+  }
+
+  function applyFilters(filters: BookFilters, clearSearch = false) {
+    resetActiveScroll()
+    if (checked) setChecked(new Set())
+    updateTab({ filters: Object.keys(filters).length ? filters : undefined, selected: undefined,
+      ...(clearSearch ? { query: '' } : {}) })
+    setFiltersOpen(false)
   }
 
   function setView(next: LibraryView) {
@@ -807,7 +819,7 @@ function App({ api }: { api: DesktopApi }) {
             <div className="workspace-heading">
               <div>
                 <h1>{activeTab.name}</h1>
-                <p>{query ? `${page?.total ?? 0} of ${total} ${words}` : `${total} ${words}`}</p>
+                <p>{narrowed ? `${page?.total ?? 0} of ${total} ${words}` : `${total} ${words}`}</p>
               </div>
               <div className="view-buttons">
                 <button className="outline" disabled={!workspace || !!checked} onClick={() => {
@@ -820,6 +832,9 @@ function App({ api }: { api: DesktopApi }) {
                   <button className="outline" aria-pressed={view === 'covers'} onClick={() => setView('covers')}>Covers</button>
                   <button className="outline" aria-pressed={view === 'list'} onClick={() => setView('list')}>List</button>
                 </div>
+                <button type="button" className="outline" disabled={!workspace || trashBusy} onClick={() => setFiltersOpen(true)}>
+                  {filterCount ? `Filters (${filterCount})…` : 'Filters…'}
+                </button>
                 <select className="outline" aria-label="Sort books" value={sort} disabled={!workspace} onChange={event => {
                   if (isBookSort(event.target.value)) setSort(event.target.value)
                 }}>
@@ -870,9 +885,10 @@ function App({ api }: { api: DesktopApi }) {
                 {workspace ? !page && !searchFailed ? <p>Searching library…</p>
                   : !page ? <><p>Search unavailable</p>
                     <button className="outline" onClick={() => setRefresh(value => value + 1)}>Retry search</button></> : <>
-                  <img src={icon} alt="" /><h2>{query ? 'No matching books' : 'Your library is empty'}</h2>
-                  <button className="outline" disabled={busy || trashBusy} onClick={query ? () => setQuery('') : () => void importBooks()}>
-                    {query ? 'Clear search' : 'Import your first EPUB'}
+                  <img src={icon} alt="" /><h2>{narrowed ? 'No matching books' : 'Your library is empty'}</h2>
+                  <button className="outline" disabled={busy || trashBusy}
+                    onClick={filterCount ? () => applyFilters({}, true) : narrowed ? () => setQuery('') : () => void importBooks()}>
+                    {filterCount ? (query.trim() ? 'Clear search and filters' : 'Clear filters') : narrowed ? 'Clear search' : 'Import your first EPUB'}
                   </button>
                 </> : <p>{notice ? 'Library unavailable' : 'Opening library…'}</p>}
               </div>
@@ -915,6 +931,7 @@ function App({ api }: { api: DesktopApi }) {
         loadMatch={api.loadMetadataMatch}
         save={metadata => saveBook(downloadTarget.id, metadata)} close={() => setDownloadTarget(undefined)}
         openSettings={() => setSettingsOpen(true)} />}
+      {filtersOpen && <LibraryFilters filters={filters} apply={applyFilters} close={() => setFiltersOpen(false)} />}
       {settingsOpen && <NetworkSettings api={api} close={() => setSettingsOpen(false)} />}
     </div>
   )
