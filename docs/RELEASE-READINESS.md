@@ -15,6 +15,8 @@ All flagged packages are build tooling. The runtime EPUB archive parser uses yau
 
 The two affected minimatch paths are `electron-builder → app-builder-lib → minimatch@10.2.6` and `electron-builder → app-builder-lib → @electron/universal → minimatch@9.0.9`. Patterns and paths used for packaging can affect file selection and build availability. Packaging patterns are repository-controlled, which limits ordinary exposure. The older 3.x and 5.x branches reported by `pnpm why minimatch` fall outside both affected ranges.
 
+The three distinct moderate advisories were remediated. GHSA-g3hv-75wg-m249 could consume build resources processing crafted glob patterns. GHSA-c859-jr93-m5j4 could change the meaning of an escaped pattern and thus select the wrong files in a caller that relies on that API. GHSA-p96f-8xj2-g85p concerned tar metadata framing when processing an untrusted archive. None of these tools handle EPUB content in the shipped application.
+
 | Advisory | Severity | Package | First patched release |
 | --- | --- | --- | --- |
 | [GHSA-g3hv-75wg-m249](https://github.com/advisories/GHSA-g3hv-75wg-m249) | moderate | minimatch | >=11.0.1 |
@@ -41,16 +43,22 @@ The two affected minimatch paths are `electron-builder → app-builder-lib → m
 
 - Kept Electron and electron-builder at their current locked releases. Electron-builder 26.18.1 and the available 27 prerelease still depended on tar 7 via app-builder-lib at review time. A direct upgrade would leave the high findings open. [Upstream app-builder-lib manifest](https://github.com/electron-userland/electron-builder/blob/f979f0e/packages/app-builder-lib/package.json)
 - Scoped tar 8.0.4 to app-builder-lib 26.18.0 and node-gyp 12.4.0. It clears all archived findings, including the advisory fixed in 8.0.2, and meets the 24-hour quarantine. The newer 8.0.5 was still in quarantine on the verification date. Tar uses BlueOak-1.0.0 and remains build-only. Tested builder's file-based archive calls and added the narrow node-gyp streaming adaptation while preserving its checksum stage. [tar v8.0.4 release and migration documentation](https://github.com/isaacs/node-tar/tree/v8.0.4)
-- Scoped minimatch 11.0.10 to app-builder-lib 26.18.0 and @electron/universal 2.0.3. It retains the CommonJS exports those consumers use on Node 24. The package is ISC and build-only. [Upstream security advisories](https://github.com/isaacs/minimatch/security/advisories)
+- Scoped minimatch 11.0.10 to app-builder-lib 26.18.0 and @electron/universal 2.0.3. It retains the CommonJS exports those consumers use on Node 24. This version declares BlueOak-1.0.0 and remains build-only. [Upstream security advisories](https://github.com/isaacs/minimatch/security/advisories)
 - Moved from pnpm 10.12.4 to digest-pinned pnpm 11.29.0 for native CycloneDX SBOM generation and explicit dependency-script decisions. Refer to the [policy](DEPENDENCY-POLICY.md) for the controls and their coverage.
 
 ### Verification and independent review
 
 Local verification passed a frozen install into an empty checkout and store, the full and production pnpm audits, TypeScript, the production build, all 77 automated tests, archive creation and extraction, the checksummed node-gyp header download fixture, and Linux AppImage creation. The independent reviewer verified API compatibility and independently tested the streaming extraction and checksum. The review also identified that the prior matrix smoked unpacked builds. The candidate matrix instead installs the NSIS exe, unpacks the macOS ZIP and extracts the Linux AppImage before smoke testing, then retains the tested bytes and runtime inventory.
 
-The [Dependency audit workflow](https://github.com/erezak/passalibre/actions/workflows/dependencies.yml) records the full audit and SBOMs. [Desktop CI](https://github.com/erezak/passalibre/actions/workflows/ci.yml) records the per-platform packaging and smoke results. Match these runs by commit SHA before accepting this checkpoint.
+The [dependency audit](https://github.com/erezak/passalibre/actions/runs/46862148024) and [Desktop CI](https://github.com/erezak/passalibre/actions/runs/46862148040) both passed on [candidate `c801265`](https://github.com/erezak/passalibre/commit/c801265d82b9e7c00c27a28bd7becdce8f552981). Each desktop job passed a frozen install, type checking, production build, 77 automated tests, and source or development-bundle Electron smoke. Linux also passed the packaging archive regression. The [dependency evidence artifact](https://github.com/erezak/passalibre/actions/runs/46862148024/artifacts/15594376978) includes the full audit JSON, both SBOMs, and the license inventories.
 
-No unresolved registry advisories or audit suppressions were found in the candidate scan. No exception is proposed. The scan covers the registry graph. The packaged runtime inventory identifies Electron, Chromium, Node, and V8 for separate upstream tracking. Build evidence and archive checksums identify the tested package bytes.
+| Platform | Distribution smoke test | Retained artifact |
+| --- | --- | --- |
+| Linux x64 | Extracted AppImage and tested AppRun | [AppImage and evidence](https://github.com/erezak/passalibre/actions/runs/46862148040/artifacts/15595450316) |
+| macOS ARM64 | Extracted ZIP and tested the app bundle | [ZIP and evidence](https://github.com/erezak/passalibre/actions/runs/46862148040/artifacts/15595375228) |
+| Windows x64 | Installed the NSIS package and tested the installed executable | [Installer and evidence](https://github.com/erezak/passalibre/actions/runs/46862148040/artifacts/15595137318) |
+
+No unresolved registry advisories or audit suppressions were found in the candidate scan. No exception is proposed. The two CycloneDX 1.7 inventories contain 381 full-graph components and 14 production npm components. The installed production license inventory reports MIT. Electron 45.5.0 already includes the fixes for the recent upstream Electron advisories reviewed on December 2. The packaged runtime version inventory supports continued upstream tracking of Electron, Chromium, Node, and V8. Build evidence and archive checksums identify the tested package bytes. [Electron security advisories](https://github.com/electron/electron/security/advisories)
 
 ## Verified checkpoint
 
