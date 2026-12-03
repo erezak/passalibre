@@ -40,7 +40,7 @@ h3 { font-size: 1.5rem; }
 .intro { max-width: 35rem; margin: 1.5rem auto 0; font-size: clamp(1rem, 2vw, 1.16rem); color: var(--muted); text-wrap: pretty; }
 .actions { display: flex; gap: .7rem; flex-wrap: wrap; margin-top: 1.55rem; }
 .hero .actions { justify-content: center; }
-.button { display: inline-flex; align-items: center; gap: .65rem; min-height: 2.85rem; padding: .62rem 1rem; border: 1px solid transparent; border-radius: .54rem; font-weight: 680; font-size: .9rem; }
+.button { display: inline-flex; align-items: center; min-height: 2.85rem; padding: .62rem 1rem; border: 1px solid transparent; border-radius: .54rem; font-weight: 680; font-size: .9rem; }
 .button.primary { background: var(--green); color: #14251a; }
 .button.primary:hover { background: #ddf3d4; }
 .button.quiet { border-color: var(--line); background: #15251d; }
