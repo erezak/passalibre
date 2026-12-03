@@ -93,7 +93,7 @@ function registerHandlers(client: LibraryClient) {
   const covers = new CoverCache()
   const workspaceSession = session.defaultSession
   const providerSession = session.fromPartition('passalibre-metadata', { cache: false })
-  const clientId = process.env.PASSALIBRE_HARDCOVER_CLIENT_ID?.trim()
+  const clientId = process.env.PASSALIBRE_HARDCOVER_CLIENT_ID?.trim() || 'ec2ecdb3-c3b7-4f93-afdd-5420eee08b57'
   const network = createMetadataNetwork(app.getPath('userData'), providerSession, undefined, {
     sessions: [workspaceSession],
     setRuntimeProxy: config => app.setProxy(config),

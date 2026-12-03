@@ -46,4 +46,4 @@ Register a public **Mobile, desktop, or CLI** application in [Hardcover's OAuth 
 - `dev.booklane.passalibre:/oauth/hardcover` for packaged macOS and Windows when the OS recognizes the protocol handler.
 - `http://127.0.0.1/oauth/hardcover` for source builds, Linux, and desktop builds without a registered handler. Passalibre binds an available port during sign-in.
 
-Set `PASSALIBRE_HARDCOVER_CLIENT_ID` to the registered public client ID in the environment that launches Passalibre. A client secret is unnecessary. In an unconfigured build, the personal API token connection is available.
+Passalibre includes a public client ID for the project’s Hardcover registration. When testing with a separate registration, set `PASSALIBRE_HARDCOVER_CLIENT_ID` in the environment that launches Passalibre. A client secret is unnecessary.
