@@ -45,6 +45,8 @@ Use the versions in [pnpm-lock.yaml](../pnpm-lock.yaml) and the license and noti
 | fast-xml-parser | MIT | [NaturalIntelligence/fast-xml-parser](https://github.com/NaturalIntelligence/fast-xml-parser) |
 | image-size | MIT | [image-size/image-size](https://codeberg.org/image-size/image-size) |
 | yauzl | MIT | [thejoshwolfe/yauzl](https://github.com/thejoshwolfe/yauzl) |
+| yazl | MIT | [thejoshwolfe/yazl](https://github.com/thejoshwolfe/yazl) |
+| buffer-crc32 | MIT | [brianloveswords/buffer-crc32](https://github.com/brianloveswords/buffer-crc32) |
 
 React, React DOM, and Scheduler are embedded in the renderer output. Their shared upstream MIT notice is reproduced here for that distribution.
 

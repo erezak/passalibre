@@ -1,7 +1,7 @@
 import { parentPort, workerData } from 'node:worker_threads'
 import { Catalog } from './catalog.js'
 
-export type Calls = Pick<Catalog, 'workspace' | 'bookPage' | 'bookDetails' | 'editBook' | 'editBooks' | 'createBook' | 'attachBookFile' | 'replaceBookFile' | 'importBooks' | 'importFolder' | 'original' | 'cover' | 'setBookCover' | 'applyDownloadedCover' | 'readEpubChapter' | 'preparePdfConversion' | 'attachConvertedPdf' | 'setTheme' | 'themeResource' | 'trashPage' | 'moveBooksToTrash' | 'restoreBooks' | 'moveBookFormatsToTrash' | 'restoreBookFormats'>
+export type Calls = Pick<Catalog, 'workspace' | 'bookPage' | 'bookDetails' | 'editBook' | 'editBooks' | 'createBook' | 'attachBookFile' | 'replaceBookFile' | 'importBooks' | 'importFolder' | 'original' | 'cover' | 'setBookCover' | 'applyDownloadedCover' | 'readEpubChapter' | 'epubExportSource' | 'preparePdfConversion' | 'attachConvertedPdf' | 'setTheme' | 'themeResource' | 'trashPage' | 'moveBooksToTrash' | 'restoreBooks' | 'moveBookFormatsToTrash' | 'restoreBookFormats'>
 type Request = { [Key in keyof Calls]: { id: number; method: Key; args: Parameters<Calls[Key]> } }[keyof Calls]
 
 const port = parentPort
@@ -30,6 +30,7 @@ port.on('message', async (request: Request) => {
       case 'setBookCover': result = await service.setBookCover(...request.args); break
       case 'applyDownloadedCover': result = service.applyDownloadedCover(...request.args); break
       case 'readEpubChapter': result = await service.readEpubChapter(...request.args); break
+      case 'epubExportSource': result = await service.epubExportSource(...request.args); break
       case 'preparePdfConversion': result = await service.preparePdfConversion(...request.args); break
       case 'attachConvertedPdf': result = await service.attachConvertedPdf(...request.args); break
       case 'cover': result = service.cover(...request.args); break

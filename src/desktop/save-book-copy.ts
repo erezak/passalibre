@@ -3,6 +3,10 @@ import { constants, type BigIntStats } from 'node:fs'
 import { copyFile, link, lstat, mkdir, open, realpath, stat, unlink, type FileHandle } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path'
 
+import { writeUpdatedEpub } from '../library/updated-epub.js'
+import type { Cover } from '../library/epub.js'
+import type { BookMetadata } from '../shared/contracts.js'
+
 const insideLibrary = 'Choose a save location outside the Passalibre library.'
 const existingFile = 'A file already exists at that location. Choose a new file name.'
 const unsupportedLink = new Set(['ENOSYS', 'ENOTSUP', 'EOPNOTSUPP', 'EPERM'])
@@ -157,4 +161,9 @@ export async function saveBookCopy(source: string, destination: string, libraryF
 
 export async function saveBookSidecar(bytes: Uint8Array, destination: string, libraryFolder: string): Promise<void> {
   await saveStagedFile(destination, libraryFolder, output => output.writeFile(bytes))
+}
+
+export async function saveUpdatedEpub(source: string, book: BookMetadata, cover: Cover | undefined,
+  destination: string, libraryFolder: string): Promise<void> {
+  await saveStagedFile(destination, libraryFolder, output => writeUpdatedEpub(source, output, book, cover))
 }

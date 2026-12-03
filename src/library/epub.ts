@@ -1,7 +1,8 @@
 import { close, constants, fstat, open as openDescriptor } from 'node:fs'
-import { open } from 'node:fs/promises'
+import { lstat, open } from 'node:fs/promises'
 import { posix } from 'node:path'
 import { promisify } from 'node:util'
+import { crc32 } from 'node:zlib'
 import { XMLBuilder, XMLParser, XMLValidator } from 'fast-xml-parser'
 import { imageSize } from 'image-size'
 import { fromFdPromise, openPromise, type Entry, type ZipFile } from 'yauzl'
@@ -13,7 +14,7 @@ export interface Cover {
   mime: 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp'
 }
 
-const xmlLimit = 2 * 1024 * 1024
+export const epubXmlLimit = 2 * 1024 * 1024
 const coverLimit = 8 * 1024 * 1024
 
 const parser = new XMLParser({
@@ -197,14 +198,15 @@ function extractMetadata(metadata: Record<string, unknown>, title: unknown, crea
   return Object.keys(extracted).length ? extracted : undefined
 }
 
-function resolveItem(packagePath: string, href: string) {
-  const relative = decodeURIComponent(href.split(/[?#]/, 1)[0])
+export function resolveEpubItem(packagePath: string, href: string) {
+  let relative: string
+  try { relative = decodeURIComponent(href.split(/[?#]/, 1)[0]) } catch { return null }
   if (!relative || relative.startsWith('/') || /[\\:\0]/.test(relative)) return null
   const path = posix.normalize(posix.join(posix.dirname(packagePath), relative))
   return path === '..' || path.startsWith('../') ? null : path
 }
 
-async function readEntry(zip: ZipFile, entry: Entry | undefined, limit: number) {
+export async function readEpubEntry(zip: ZipFile, entry: Entry | undefined, limit: number, verifyChecksum = false) {
   if (!entry || entry.uncompressedSize > limit || entry.compressedSize > limit + 64 * 1024) {
     throw new Error('Missing or oversized EPUB entry.')
   }
@@ -217,7 +219,9 @@ async function readEntry(zip: ZipFile, entry: Entry | undefined, limit: number) 
     if (size > limit) throw new Error('Oversized EPUB entry.')
     chunks.push(bytes)
   }
-  return Buffer.concat(chunks)
+  const bytes = Buffer.concat(chunks)
+  if (verifyChecksum && crc32(bytes) !== entry.crc32) throw new Error('EPUB entry checksum does not match.')
+  return bytes
 }
 
 function image(bytes: Buffer): Cover | undefined {
@@ -269,40 +273,80 @@ interface EpubPackage {
 
 const archiveOptions = { autoClose: false, lazyEntries: true, strictFileNames: true }
 
-async function openReaderArchive(file: string) {
+async function openReaderArchive(file: string, updating: boolean) {
+  const initial = updating ? await lstat(file, { bigint: true }) : undefined
+  if (initial && !initial.isFile()) throw new Error('The EPUB must be a regular file.')
   const flags = constants.O_RDONLY | (constants.O_NONBLOCK ?? 0) | (constants.O_NOFOLLOW ?? 0)
   const fd = await promisify(openDescriptor)(file, flags)
   try {
-    const info = await promisify(fstat)(fd)
-    if (!info.isFile()) throw new Error('The EPUB must be a regular file.')
+    const info = await promisify(fstat)(fd, { bigint: true })
+    if (!info.isFile() || (initial && (initial.ino !== info.ino || initial.dev !== info.dev))) {
+      throw new Error('The EPUB must be a regular file.')
+    }
     if (info.size > 512 * 1024 * 1024) throw new Error('EPUB exceeds the 512 MiB reader limit.')
     // The ZIP object takes ownership of the descriptor once the archive opens.
-    return await fromFdPromise(fd, archiveOptions)
+    const zip = await fromFdPromise(fd, archiveOptions)
+    return {
+      zip,
+      async checkSource() {
+        const current = await promisify(fstat)(fd, { bigint: true })
+        if (info.size !== current.size || info.mtimeNs !== current.mtimeNs || info.ctimeNs !== current.ctimeNs) {
+          throw new Error('The source EPUB changed while it was being copied.')
+        }
+      },
+    }
   } catch (error) {
     await promisify(close)(fd)
     throw error
   }
 }
 
-export async function withEpubPackage<T>(file: string, use: (packageData: EpubPackage) => T | Promise<T>, reading = false) {
-  const zip = reading ? await openReaderArchive(file) : await openPromise(file, archiveOptions)
+interface EpubArchive {
+  zip: ZipFile
+  entries: ReadonlyMap<string, Entry>
+  packagePath: string
+  checkSource(): Promise<void>
+}
+
+export function withEpubPackage<T>(file: string, use: (packageData: EpubPackage) => T | Promise<T>, reading = false) {
+  return withPackageArchive(file, use, reading ? 'reader' : 'import')
+}
+
+export function withEpubForUpdate<T>(file: string, use: (packageData: EpubPackage, archive: EpubArchive) => Promise<T>) {
+  return withPackageArchive(file, use, 'update')
+}
+
+async function withPackageArchive<T>(
+  file: string,
+  use: (packageData: EpubPackage, archive: EpubArchive) => T | Promise<T>,
+  mode: 'import' | 'reader' | 'update',
+) {
+  const bounded = mode !== 'import'
+  const { zip, checkSource } = bounded ? await openReaderArchive(file, mode === 'update')
+    : { zip: await openPromise(file, archiveOptions), checkSource: async () => {} }
   try {
-    if (reading && zip.fileSize > 512 * 1024 * 1024) throw new Error('EPUB exceeds the 512 MiB reader limit.')
+    if (bounded && zip.fileSize > 512 * 1024 * 1024) throw new Error('EPUB exceeds the 512 MiB reader limit.')
     if (zip.entryCount > 10_000) throw new Error('EPUB contains too many entries.')
     const entries = new Map<string, Entry>()
     let indexSize = 0
     for await (const entry of zip.eachEntry()) {
       indexSize += entry.fileNameLength + entry.extraFieldLength + entry.fileCommentLength
-      if (reading && indexSize > 8 * 1024 * 1024) throw new Error('EPUB archive index is too large for the reader.')
+      if (bounded && indexSize > 8 * 1024 * 1024) throw new Error('EPUB archive index is too large.')
       if (entries.has(entry.fileName)) throw new Error('EPUB contains duplicate entry names.')
       if (entry.isEncrypted()) throw new Error('Encrypted EPUB entries are unsupported.')
       entries.set(entry.fileName, entry)
     }
-    const kind = await readEntry(zip, entries.get('mimetype'), 64)
-    if (kind.toString('ascii') !== 'application/epub+zip') throw new Error('Invalid EPUB media type.')
+    const read = (path: string, limit: number) => readEpubEntry(zip, entries.get(path), limit, mode === 'update')
+    const kind = await read('mimetype', 64)
+    if ((mode === 'update' ? kind.toString('utf8') : kind.toString('ascii')) !== 'application/epub+zip') {
+      throw new Error('Invalid EPUB media type.')
+    }
+    if (mode === 'update' && entries.has('META-INF/signatures.xml')) {
+      throw new Error('Updating a signed EPUB is unsupported.')
+    }
     const encryption = entries.get('META-INF/encryption.xml')
     if (encryption) {
-      const data = xml(await readEntry(zip, encryption, xmlLimit))
+      const data = xml(await read('META-INF/encryption.xml', epubXmlLimit))
       const encrypted = asArray(data.encryption?.EncryptedData)
       const fontAlgorithms = new Set(['http://www.idpf.org/2008/embedding', 'http://ns.adobe.com/pdf/enc#RC'])
       if (!encrypted.length || encrypted.some(value => {
@@ -310,20 +354,21 @@ export async function withEpubPackage<T>(file: string, use: (packageData: EpubPa
         return !fontAlgorithms.has(entry?.EncryptionMethod?.['@_Algorithm'] ?? '')
       })) throw new Error('DRM-protected EPUBs are unsupported.')
     }
-    const container = xml(await readEntry(zip, entries.get('META-INF/container.xml'), xmlLimit))
+    const container = xml(await read('META-INF/container.xml', epubXmlLimit))
     const rootfiles = asArray(container.container?.rootfiles?.rootfile) as Record<string, string>[]
+    if (mode === 'update' && rootfiles.length > 1) throw new Error('Updating an EPUB with multiple renditions is unsupported.')
     const packagePath = rootfiles.find(root => root?.['@_media-type'] === 'application/oebps-package+xml')?.['@_full-path']
     if (!packagePath || !entries.has(packagePath)) throw new Error('EPUB package document is missing.')
-    const opf = await readEntry(zip, entries.get(packagePath), xmlLimit)
+    const opf = await read(packagePath, epubXmlLimit)
     const { package: book } = xml(opf)
     if (!book || typeof book !== 'object') throw new Error('EPUB package document is invalid.')
     return await use({ book, opf,
-      read: (path, limit) => readEntry(zip, entries.get(path), limit),
+      read,
       resolve: href => {
-        const path = resolveItem(packagePath, href)
+        const path = resolveEpubItem(packagePath, href)
         return path && entries.has(path) ? path : null
       },
-    })
+    }, { zip, entries, packagePath, checkSource })
   } finally {
     zip.close()
   }

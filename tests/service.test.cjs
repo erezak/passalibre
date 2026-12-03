@@ -6,8 +6,25 @@ const { tmpdir } = require('node:os')
 const { LibraryClient } = require('../dist/desktop/desktop/library-client.js')
 const { createMetadataNetwork } = require('../dist/desktop/desktop/network-settings.js')
 const { createOpenLibraryLookup } = require('../dist/desktop/desktop/open-library.js')
-const { bookExportDestination, createBookExportDirectory, saveBookCopy, saveBookSidecar } = require('../dist/desktop/desktop/save-book-copy.js')
+const { bookExportDestination, createBookExportDirectory, saveBookCopy, saveBookSidecar, saveUpdatedEpub } = require('../dist/desktop/desktop/save-book-copy.js')
 const { makeEpub } = require('./fixtures.cjs')
+
+test('updated EPUB export leaves the destination free on archive failure and refuses to overwrite', async t => {
+  const base = await mkdtemp(join(tmpdir(), 'passalibre-updated-copy-'))
+  t.after(() => rm(base, { recursive: true, force: true }))
+  const library = join(base, 'library')
+  await mkdir(library)
+  const source = join(library, 'source.epub')
+  const destination = join(base, 'export.epub')
+  const metadata = { title: 'Edited title', authors: ['Ada Grove'] }
+  await writeFile(source, 'Invalid EPUB')
+  await rejects(saveUpdatedEpub(source, metadata, undefined, destination, library), /zip|end of central/i)
+  deepEqual((await readdir(base)).sort(), ['library'])
+  await writeFile(destination, 'Existing ebook')
+  await rejects(saveUpdatedEpub(source, metadata, undefined, destination, library), /already exists/)
+  equal(await readFile(destination, 'utf8'), 'Existing ebook')
+  equal(await readFile(source, 'utf8'), 'Invalid EPUB')
+})
 
 test('the desktop library client can send imports, covers and reader requests to the worker', async t => {
   const base = await mkdtemp(join(tmpdir(), 'passalibre-worker-'))

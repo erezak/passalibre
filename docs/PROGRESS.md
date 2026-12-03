@@ -2,6 +2,10 @@
 
 This is a historical implementation log. Statements about planned or remaining work describe the project at the time each slice was recorded; they are not current status. For present capabilities and limitations, see the [README](../README.md), [roadmap](ROADMAP.md), and [limitations](LIMITATIONS.md).
 
+## Slice 30 · Export an updated EPUB
+
+**Book details → Manage files → Export updated EPUB…** writes catalog metadata and cover art into a new EPUB. The export keeps the original publication identifier, reading order, navigation, and unrelated resources. The existing **Save EPUB copy…** action remains byte-for-byte. Updated exports use the same staged, no-overwrite publication path as other single-file exports.
+
 ## Slice 1 · Import and retrieve
 
 - Import one or more EPUB 2 or EPUB 3 books into a local SQLite and filesystem library.
