@@ -226,6 +226,66 @@ test('opens a saved filtered view after restarting Electron', { timeout: 90_000 
   })
 })
 
+test('exports an EPUB with catalog edits and keeps the original copy intact', { timeout: 90_000 }, async t => {
+  const folder = await mkdtemp(join(tmpdir(), 'passalibre-updated-epub-'))
+  t.after(() => rm(folder, { recursive: true, force: true }))
+  const profile = join(folder, 'profile')
+  const source = join(folder, 'original.epub')
+  const updated = join(folder, 'updated.epub')
+  const unchanged = join(folder, 'unchanged.epub')
+  const coverPath = join(folder, 'cover.png')
+  const cover = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAMAAAAECAIAAADETxJQAAAAF0lEQVR4nGM0yHBjYGBgYGBgYoABbCwAIaYA5gSNDtkAAAAASUVORK5CYII=', 'base64')
+  await makeEpub(source)
+  await writeFile(coverPath, cover)
+  const catalog = await Catalog.open(join(profile, 'library'))
+  let managed
+  try {
+    const { imported: [book] } = await catalog.importBooks([source])
+    catalog.editBook(book.id, { title: 'The revised door', authors: ['Ada Grove'],
+      additional: { series: 'Forest tales', seriesIndex: 2, comments: 'An updated description.' } })
+    await catalog.setBookCover(book.id, coverPath)
+    managed = await catalog.original(book.id, 'epub')
+  } finally {
+    catalog.close()
+  }
+  const app = await launchDesktop(profile)
+  try {
+    await app.evaluate(({ dialog }, paths) => {
+      dialog.showSaveDialog = async (_, options) => {
+        globalThis.passalibreSaveOptions = options
+        const filePath = paths.shift()
+        return { canceled: false, filePath }
+      }
+    }, [updated, unchanged])
+    const page = await app.firstWindow()
+    await page.getByRole('button', { name: /The revised door Ada Grove/ }).dblclick()
+    const details = page.getByRole('dialog', { name: 'Book details' })
+    await details.getByText('Manage files', { exact: true }).click()
+    await details.getByRole('button', { name: 'Export updated EPUB…' }).click()
+    await details.getByText('Updated EPUB exported.', { exact: true }).waitFor()
+    equal((await app.evaluate(() => globalThis.passalibreSaveOptions)).defaultPath, 'The revised door - updated.epub')
+    await details.getByRole('button', { name: 'Save EPUB copy…' }).click()
+    await details.getByText('EPUB copy saved.', { exact: true }).waitFor()
+  } finally {
+    await app.close()
+  }
+  const original = await readFile(source)
+  deepEqual(await readFile(managed), original)
+  deepEqual(await readFile(unchanged), original)
+  const reopened = await Catalog.open(join(folder, 'export-check'))
+  try {
+    const { imported: [book] } = await reopened.importBooks([updated])
+    equal(book.title, 'The revised door')
+    equal(reopened.bookDetails(book.id).additional.series, 'Forest tales')
+    equal(reopened.bookDetails(book.id).additional.comments, 'An updated description.')
+    deepEqual(Buffer.from(reopened.cover(book.id).bytes), cover)
+    const chapter = await reopened.readEpubChapter(book.id, 0)
+    ok(chapter.blocks.some(block => block.includes('The library door opened.')))
+  } finally {
+    reopened.close()
+  }
+})
+
 test('desktop imports, edits, reopens and replaces an EPUB', { timeout: 90_000 }, async t => {
   const folder = await mkdtemp(join(tmpdir(), 'passalibre-desktop-'))
   t.after(() => rm(folder, { recursive: true, force: true }))

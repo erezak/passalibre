@@ -15,7 +15,7 @@ Passalibre is a local-first desktop ebook library from Booklane Labs. It’s for
 - **Build your library.** Import DRM-free EPUBs individually or from folders, including subfolders. Passalibre keeps managed copies and reuses an active entry when the EPUB bytes match.
 - **Make the workspace yours.** Search, filter, and sort your books. Switch between covers and a compact list, or reopen a saved view in a new workspace tab. Choose Parchment (Light) or Evergreen (Dark).
 - **Curate your catalog.** Edit details and covers, apply selected metadata changes in bulk, or look up metadata and covers online for a book and choose what to keep.
-- **Read and manage your files.** Read EPUB text offline with section navigation and resume, or open EPUB and PDF files in your system’s default apps. Attach a PDF to a book or create a text-only PDF from its EPUB. Export files and metadata, and restore books or individual formats from Trash.
+- **Read and manage your files.** Read EPUB text offline with section navigation and resume, or open EPUB and PDF files in your system’s default apps. Attach a PDF to a book or create a text-only PDF from its EPUB. Export an EPUB with your catalog edits, save original files and metadata, and restore books or individual formats from Trash.
 
 ## Get started
 

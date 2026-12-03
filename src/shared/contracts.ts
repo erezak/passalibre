@@ -331,6 +331,7 @@ export interface DesktopApi {
   openBook(id: string, format?: BookFormat): Promise<void>
   readEpubChapter(id: string, index: number): Promise<EpubChapter>
   convertBookToPdf(id: string): Promise<BookDetails>
+  exportUpdatedEpub(id: string): Promise<boolean>
   saveBookCopy(id: string, format: BookFormat): Promise<boolean>
   exportBooks(ids: string[], options: BookExportOptions): Promise<BookExportResult | null>
   setTheme(id: string): Promise<void>

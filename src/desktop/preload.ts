@@ -31,6 +31,7 @@ const api: import('../shared/contracts.js').DesktopApi = {
   openBook: (id, format) => ipcRenderer.invoke('open-book', id, format),
   readEpubChapter: (id, index) => ipcRenderer.invoke('read-epub-chapter', id, index),
   convertBookToPdf: id => ipcRenderer.invoke('convert-book-to-pdf', id),
+  exportUpdatedEpub: id => ipcRenderer.invoke('export-updated-epub', id),
   saveBookCopy: (id, format) => ipcRenderer.invoke('save-book-copy', id, format),
   exportBooks: (ids, options) => ipcRenderer.invoke('export-books', ids, options),
   setTheme: id => ipcRenderer.invoke('set-theme', id),

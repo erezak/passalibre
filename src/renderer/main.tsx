@@ -124,7 +124,7 @@ function ExportSelection({ disabled, start }: {
   </details>
 }
 
-function InspectorBook({ book, open, read, save, download, downloadCover, showDetails, attach, replace, changeFormats, saveCopy, changeCover, convert }: {
+function InspectorBook({ book, open, read, save, download, downloadCover, showDetails, attach, replace, changeFormats, saveCopy, exportUpdated, changeCover, convert }: {
   book: BookDetails; open: (format: BookFormat) => void; save: (metadata: BookMetadata) => Promise<void>; attach: () => Promise<void>
   download: () => void
   read?: () => void
@@ -134,13 +134,14 @@ function InspectorBook({ book, open, read, save, download, downloadCover, showDe
   replace: (format: BookFormat) => Promise<void>
   changeFormats: (formats: BookFormat[], restore: boolean) => Promise<void>
   saveCopy: (format: BookFormat) => Promise<void>
+  exportUpdated: () => Promise<void>
   changeCover: (remove: boolean) => Promise<void>
 }) {
   const [editing, setEditing] = useState(false)
   const [attaching, setAttaching] = useState(false)
   const [replacing, setReplacing] = useState<BookFormat>()
   const [changingFormats, setChangingFormats] = useState(false)
-  const [savingCopy, setSavingCopy] = useState<BookFormat>()
+  const [savingCopy, setSavingCopy] = useState<BookFormat | 'updated-epub'>()
   const [changingCover, setChangingCover] = useState(false)
   const unavailable = attaching || replacing !== undefined || changingFormats || savingCopy !== undefined || changingCover
   const trashedFormats = book.trashedFormats ?? []
@@ -218,6 +219,10 @@ function InspectorBook({ book, open, read, save, download, downloadCover, showDe
             setSavingCopy(format)
             try { await saveCopy(format) } finally { setSavingCopy(undefined) }
           }}>{savingCopy === format ? 'Saving…' : `Save ${format.toUpperCase()} copy…`}</button>
+          {format === 'epub' && <button className="outline" disabled={unavailable} onClick={async () => {
+            setSavingCopy('updated-epub')
+            try { await exportUpdated() } finally { setSavingCopy(undefined) }
+          }}>{savingCopy === 'updated-epub' ? 'Exporting EPUB…' : 'Export updated EPUB…'}</button>}
           <button className="outline" disabled={unavailable} onClick={() => void changeFormatTrash([format], false)}>
             Move {format.toUpperCase()} to Trash
           </button>
@@ -654,13 +659,14 @@ function App({ api }: { api: DesktopApi }) {
     }
   }
 
-  async function saveCopy(id: string, format: BookFormat) {
+  async function saveCopy(id: string, format: BookFormat, updated = false) {
     try {
-      if (await api.saveBookCopy(id, format)) setNotice({ tone: 'normal', text: `${format.toUpperCase()} copy saved.` })
+      const saved = await (updated ? api.exportUpdatedEpub(id) : api.saveBookCopy(id, format))
+      if (saved) setNotice({ tone: 'normal', text: updated ? 'Updated EPUB exported.' : `${format.toUpperCase()} copy saved.` })
     } catch (error) {
       const message = error instanceof Error
         ? error.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '') : ''
-      setNotice({ tone: 'error', text: message || 'Could not save the book copy.' })
+      setNotice({ tone: 'error', text: message || (updated ? 'Could not export the updated EPUB.' : 'Could not save the book copy.') })
     }
   }
 
@@ -755,7 +761,7 @@ function App({ api }: { api: DesktopApi }) {
       download={() => setDownloadTarget(book)} downloadCover={() => setCoverTarget(book)}
       attach={() => updateBookFile(book.id)} replace={format => updateBookFile(book.id, format)}
       changeFormats={(formats, restore) => changeBookFormats(book.id, formats, restore)}
-      saveCopy={format => saveCopy(book.id, format)}
+      saveCopy={format => saveCopy(book.id, format)} exportUpdated={() => saveCopy(book.id, 'epub', true)}
       changeCover={remove => changeCover(book.id, remove)} />
   }
 

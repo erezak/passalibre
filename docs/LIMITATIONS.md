@@ -35,6 +35,8 @@ Passalibre is an early v0.1 desktop MVP. This page describes current, verified b
 
 ## Interoperability and future work
 
+Updated EPUB export supports single-rendition, unsigned, DRM-free EPUB 2 and EPUB 3 files. EPUB 2 replacement covers must be PNG, JPEG, or GIF. The archive must fit within 512 MiB and the total uncompressed contents within 1 GiB. Individual resources are limited to 128 MiB. If no catalog cover is present, export keeps the embedded cover. Custom cover layouts can retain the original artwork after an image format change.
+
 There is no general import from other library databases, no device synchronization, no server or remote-access mode, and no broad editing or conversion suite. Export can write active EPUB/PDF files and optional OPF metadata and cover sidecars; exported OPF files cannot currently be imported back into the catalog. These are current scope limits, not confirmed defects. The [roadmap](ROADMAP.md) describes areas for further discussion without promising delivery.
 
 ## Accessibility and feedback

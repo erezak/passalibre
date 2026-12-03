@@ -517,6 +517,15 @@ export class Catalog {
     if (this.activeEpubKey(id) !== key) throw new Error('The source EPUB changed. Try again.')
   }
 
+  async epubExportSource(id: string) {
+    const sourceKey = this.activeEpubKey(id)
+    const source = await this.original(id, 'epub')
+    this.requireEpubKey(id, sourceKey)
+    const book = this.bookDetails(id)
+    if (!book) throw new Error('This book is no longer in the library.')
+    return { source, book, cover: this.cover(id) }
+  }
+
   async preparePdfConversion(id: string) {
     const book = this.bookDetails(id)
     if (!book) throw new Error('This book is no longer in the library.')

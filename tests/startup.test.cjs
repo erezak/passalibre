@@ -54,6 +54,7 @@ test('the compiled preload exposes the IPC bridge without Node module globals', 
   await api.openBook('one', 'pdf')
   await api.readEpubChapter('one', 2)
   await api.saveBookCopy('one', 'pdf')
+  await api.exportUpdatedEpub('one')
   const exportOptions = { format: 'all', layout: 'flat' }
   await api.exportBooks(['one'], exportOptions)
   await api.importFolder(true)
@@ -66,7 +67,7 @@ test('the compiled preload exposes the IPC bridge without Node module globals', 
     ['move-book-formats-to-trash', 'one', ['epub', 'pdf']], ['restore-book-formats', 'one', ['pdf']],
     ['choose-book-cover', 'one'], ['find-book-covers', 'one'], ['apply-book-cover', 'one', 'token', 1],
     ['remove-book-cover', 'one'], ['open-book', 'one', 'pdf'], ['read-epub-chapter', 'one', 2],
-    ['save-book-copy', 'one', 'pdf'], ['export-books', ['one'], exportOptions], ['import-folder', true]])
+    ['save-book-copy', 'one', 'pdf'], ['export-updated-epub', 'one'], ['export-books', ['one'], exportOptions], ['import-folder', true]])
 })
 
 test('the workspace origin serves the built page and its assets with strict MIME types', async () => {

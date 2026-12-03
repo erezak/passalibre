@@ -65,6 +65,8 @@ To remove just the files and keep the catalog entry, open **Manage files** and c
 
 To export one file, open **Manage files** and choose **Save EPUB copy…** or **Save PDF copy…**. Pick a new filename outside the library. Passalibre copies the current file byte for byte and protects any existing file at the destination.
 
+To embed catalog changes in an ebook, open **Book details → Manage files → Export updated EPUB…**. Choose a new destination outside the library. Passalibre writes the current catalog metadata and cover into a separate EPUB, preserving the publication's chapters, navigation, and styling. If the catalog has no cover, the embedded cover stays in the export. Some publisher-designed cover pages can still show their original artwork when the cover image format changes.
+
 For several books, choose **Select books**, pick the entries, and open **Export selected…**. Set **Formats** to **All active formats**, **EPUB only**, **PDF only**, or **Preferred format (EPUB first)**, which falls back to PDF if EPUB is unavailable. Set **Layout** to **One folder per book** or **Single folder**. Select **Include OPF metadata** or **Include catalog cover** to export those as separate files. You can include metadata for books without an EPUB or PDF. Choose **Choose export folder…** to start. If a file is missing or a destination name is taken, export continues with the remaining books. Open **View export failures** for details.
 
 ## Back up or move your library

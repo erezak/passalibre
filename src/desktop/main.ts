@@ -7,7 +7,7 @@ import { fetchCoverRedirect } from './cover-download.js'
 import { LibraryClient } from './library-client.js'
 import { createMetadataNetwork } from './network-settings.js'
 import { convertBookToPdf } from './pdf-conversion.js'
-import { saveBookCopy } from './save-book-copy.js'
+import { saveBookCopy, saveUpdatedEpub } from './save-book-copy.js'
 import { exportSelectedBooks } from './book-export.js'
 import { bookCopyFilename } from '../library/book-storage.js'
 import { bookIdPattern, isBookFormat, parseBookEditRequest, parseBookExportRequest, parseBookFilters, parseBookFormatSelection, parseBookMetadata, parseBookPageRequest, parseTrashIds, type ImportResult } from '../shared/contracts.js'
@@ -259,30 +259,37 @@ function registerHandlers(client: LibraryClient) {
     const error = await shell.openPath(file)
     if (error) throw new Error('Could not open the book file. Check that a default reader is installed.')
   })
-  handle('save-book-copy', (id, format) => {
+  function saveBookFile(id: unknown, format: unknown, updated = false) {
     if (typeof id !== 'string' || !bookIdPattern.test(id)) throw new Error('Invalid book ID.')
     if (!isBookFormat(format)) throw new Error('Unsupported book format.')
     return withFilePicker(async owner => {
       const book = await client.call('bookDetails', id)
       if (!book?.formats.includes(format)) throw new Error('This book does not have the requested file.')
       const label = format.toUpperCase()
+      const filename = bookCopyFilename(book.title, format)
       const { canceled, filePath } = await dialog.showSaveDialog(owner, {
-        title: `Save ${label} copy`,
-        defaultPath: bookCopyFilename(book.title, format),
+        title: updated ? 'Export updated EPUB' : `Save ${label} copy`,
+        defaultPath: updated ? filename.replace(/\.epub$/, ' - updated.epub') : filename,
         filters: [{ name: `${label} files`, extensions: [format] }],
       })
       if (canceled || !filePath) return false
       if (extname(filePath).toLowerCase() !== `.${format}`) throw new Error(`Use the .${format} extension for this copy.`)
-      const source = await client.call('original', id, format)
       try {
-        await saveBookCopy(source, filePath, libraryFolder)
+        if (updated) {
+          const snapshot = await client.call('epubExportSource', id)
+          await saveUpdatedEpub(snapshot.source, snapshot.book, snapshot.cover, filePath, libraryFolder)
+        } else {
+          await saveBookCopy(await client.call('original', id, format), filePath, libraryFolder)
+        }
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code) throw new Error('Could not save the copy. Check the destination and try again.')
         throw error
       }
       return true
     })
-  })
+  }
+  handle('save-book-copy', (id, format) => saveBookFile(id, format))
+  handle('export-updated-epub', id => saveBookFile(id, 'epub', true))
   handle('export-books', (ids, options) => {
     const request = parseBookExportRequest(ids, options)
     return withFilePicker(async owner => {
