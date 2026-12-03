@@ -210,11 +210,13 @@ button:focus-visible, input:focus-visible, select:focus-visible, .divider:focus-
 .metadata-download > p { margin: 0 0 14px; color: var(--muted); }
 .metadata-download .metadata-error { color: var(--error); margin: 0; }
 .lookup-isbn, .lookup-names { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: 8px; }
-.lookup-isbn button { align-self: end; justify-self: start; }
+.lookup-source button, .lookup-isbn button { align-self: end; justify-self: start; }
 .lookup-search { justify-self: start; max-width: 100%; white-space: normal; }
 .lookup-error, .connection-test { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
 .network-settings p { margin: 0; color: var(--muted); }
 .network-settings .metadata-error { color: var(--error); }
+.included-plugins { margin-top: 20px; border-top: 1px solid var(--border); padding-top: 14px; }
+.included-plugins h3 { margin: 0 0 8px; font-size: 1rem; }
 .download-candidate { display: grid; gap: 5px; margin-top: 14px; }
 .download-candidate select { min-width: 0; width: 100%; padding: 7px; font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--border); border-radius: 6px; }
 .download-fields { min-width: 0; border: 1px solid var(--border); margin: 12px 0; padding: 8px; }

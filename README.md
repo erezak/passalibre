@@ -44,6 +44,8 @@ Your books and catalog live on your computer. Browsing, editing, and built-in re
 
 ## Make it your own
 
+The included [Hardcover plugin](docs/USER-GUIDE.md#connect-hardcover) adds an optional source for book metadata.
+
 Community extensions can add themes and a small set of library commands, such as focusing or clearing search. Themes can use custom palettes, scoped styles, and local image assets. Extensions use [declarative manifests](docs/EXTENSIONS.md). Passalibre does not run executable community plugins.
 
 ## Project

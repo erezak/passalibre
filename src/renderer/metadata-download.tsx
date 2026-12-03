@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { maxBookAuthors, maxBookMetadataLength, parseBookMetadata, type AdditionalBookMetadata, type BookDetails, type BookMetadata, type DesktopApi } from '../shared/contracts'
 import { isBookIsbn, normalizeIsbn, parseMetadataLookupRequest, type MetadataMatch } from '../shared/metadata-lookup'
 import { WorkspaceDialog } from './workspace-dialog'
+import { includedMetadataPlugins, type MetadataPluginId } from '../shared/included-plugins'
 
 const downloadLabels = {
   publisher: 'Publisher', publicationDate: 'Publication date', tags: 'Tags', languages: 'Languages',
@@ -78,10 +79,12 @@ function mergeMetadata(book: BookDetails, match: MetadataMatch, chosen: Readonly
   })
 }
 
-export function MetadataDownload({ book, lookup, loadMatch, save, close, openSettings }: {
+export function MetadataDownload({ book, lookup, loadMatch, lookupPlugin, save, close, openSettings, openPlugin }: {
   book: BookDetails
   lookup: DesktopApi['lookupBookMetadata']
   loadMatch: DesktopApi['loadMetadataMatch']
+  lookupPlugin: DesktopApi['lookupPluginMetadata']
+  openPlugin: (id: MetadataPluginId) => void
   save: (metadata: BookMetadata) => Promise<void>
   close: () => void
   openSettings: () => void
@@ -95,6 +98,9 @@ export function MetadataDownload({ book, lookup, loadMatch, save, close, openSet
   const [selected, setSelected] = useState(0)
   const [chosen, setChosen] = useState<ReadonlySet<DownloadField>>(new Set())
   const [searching, setSearching] = useState(false)
+  const [pluginId, selectPlugin] = useState<MetadataPluginId>()
+  const plugin = includedMetadataPlugins.find(item => item.id === pluginId)
+  const source = plugin?.name ?? 'Open Library'
   const [loadingMatch, setLoadingMatch] = useState(false)
   const [detailsFailed, setDetailsFailed] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -151,13 +157,13 @@ export function MetadataDownload({ book, lookup, loadMatch, save, close, openSet
     setSearching(true)
     try {
       const request = parseMetadataLookupRequest(searchByIsbn ? { kind: 'isbn', isbn } : { kind: 'title', title, author })
-      const results = await lookup(request)
+      const results = await (plugin ? lookupPlugin(plugin.id, request) : lookup(request))
       setMatches(results)
       void chooseMatch(results, 0)
     } catch (error) {
       const message = error && typeof error === 'object' && 'message' in error && typeof error.message === 'string'
         ? error.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '') : ''
-      setProblem(message || 'Could not search Open Library. Try again.')
+      setProblem(message || `Could not search ${source}. Try again.`)
     } finally {
       setSearching(false)
     }
@@ -183,9 +189,22 @@ export function MetadataDownload({ book, lookup, loadMatch, save, close, openSet
       onClick={() => void apply()}>{saving ? 'Applying…' : 'Apply selected changes'}</button>}
   </>}>
     <section className="metadata-download">
-      <p>Search Open Library by ISBN. Leave ISBN blank to search by title and author.</p>
+      <p>Search the selected source by ISBN. Leave ISBN blank to search by title and author.</p>
       <form className="metadata-editor" onSubmit={search}>
         <fieldset disabled={unavailable}>
+          <div className="lookup-names lookup-source">
+            <label>Metadata source<select value={pluginId ?? ''} onChange={event => {
+              const value = event.target.value
+              selectPlugin(includedMetadataPlugins.find(item => item.id === value)?.id)
+              clearMatches()
+            }}>
+              <option value="">Open Library</option>
+              {includedMetadataPlugins.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+            </select></label>
+            {plugin && <button type="button" className="outline" onClick={() => openPlugin(plugin.id)}>
+              {plugin.name} settings…
+            </button>}
+          </div>
           <div className="lookup-isbn">
             <label>ISBN<input id="lookup-isbn" data-dialog-focus value={isbn} list="stored-isbns" maxLength={maxBookMetadataLength}
               placeholder="ISBN-10 or ISBN-13" aria-invalid={searchByIsbn && !normalizeIsbn(isbn)}
@@ -203,7 +222,7 @@ export function MetadataDownload({ book, lookup, loadMatch, save, close, openSet
             <label>Author (optional)<input value={author} maxLength={maxBookMetadataLength}
               onChange={event => { setAuthor(event.target.value); clearMatches() }} /></label>
           </div>
-          <button className="outline lookup-search" disabled={unavailable}>{searching ? 'Searching…' : 'Search Open Library'}</button>
+          <button className="outline lookup-search" disabled={unavailable}>{searching ? 'Searching…' : `Search ${source}`}</button>
         </fieldset>
       </form>
       {matches?.length === 0 && <>
@@ -247,7 +266,7 @@ export function MetadataDownload({ book, lookup, loadMatch, save, close, openSet
       </>}
       {problem && <div className="lookup-error">
         <p className="metadata-error" role="alert">{problem}</p>
-        {/(Could not reach Open Library|proxy settings)/i.test(problem) &&
+        {/(Could not reach Open Library|Could not reach Hardcover|proxy settings)/i.test(problem) &&
           <button type="button" className="outline" onClick={event => {
             event.currentTarget.focus({ preventScroll: true })
             openSettings()

@@ -49,6 +49,12 @@ Choose **Download metadata…** to look up a book in [Open Library](https://open
 
 Choose **Download cover…** in **Book details** or under **Cover options** in the details pane. Passalibre checks [Open Library](https://openlibrary.org/dev/docs/api/covers) and [Google Books](https://developers.google.com/books/docs/v1/reference/volumes/list) using a stored ISBN when available, or the title and author. Google Books may reject requests without a key. Preview the matches and choose **Use selected cover** to update the catalog.
 
+### Connect Hardcover
+
+Open **Settings → Included plugins → Hardcover settings…**. Get a personal API token from [Hardcover's API settings](https://hardcover.app/account/api), paste it, and choose **Connect Hardcover**. For a scoped token, select catalog read access (`read:catalog`). Passalibre checks the token using the selected proxy. The token is kept in memory until you disconnect or quit Passalibre. The settings dialog also lets you replace it.
+
+In a book's **Download metadata…** dialog, select **Hardcover** under **Metadata source**. Search by ISBN or clear ISBN to search by title and author. Review the suggested changes and apply the fields you want, including the Hardcover identifier if offered. The search sends only the search terms and the authentication header. Cover downloads use their existing providers. This plugin reads Hardcover catalog metadata and leaves your account library and reading activity unchanged.
+
 ### Configure a network proxy
 
 Open **Settings** and use **Proxy mode** under **Network proxy** to choose **Use system proxy**, **Connect directly**, or **Use a custom proxy**. For a custom proxy, enter an HTTP, HTTPS, or SOCKS5 address without credentials. For example, `http://127.0.0.1:9051` points to port 9051 on the computer running Passalibre.

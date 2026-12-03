@@ -1,3 +1,4 @@
+import type { MetadataPluginId } from './included-plugins.js'
 import type { NetworkProxy } from './network-proxy.js'
 import type { MetadataLookupRequest, MetadataMatch } from './metadata-lookup.js'
 import type { EpubChapter } from './epub-reader.js'
@@ -313,6 +314,10 @@ export interface DesktopApi {
   editBook(id: string, metadata: BookMetadata): Promise<BookDetails>
   editBooks(ids: string[], change: BulkMetadataChange): Promise<number>
   lookupBookMetadata(request: MetadataLookupRequest): Promise<MetadataMatch[]>
+  isMetadataPluginConnected(id: MetadataPluginId): Promise<boolean>
+  connectMetadataPlugin(id: MetadataPluginId, token: string): Promise<void>
+  disconnectMetadataPlugin(id: MetadataPluginId): Promise<void>
+  lookupPluginMetadata(id: MetadataPluginId, request: MetadataLookupRequest): Promise<MetadataMatch[]>
   loadMetadataMatch(id: string): Promise<AdditionalBookMetadata>
   getNetworkProxy(): Promise<NetworkProxy>
   setNetworkProxy(value: NetworkProxy): Promise<NetworkProxy>

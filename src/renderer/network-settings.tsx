@@ -2,13 +2,16 @@ import { useEffect, useState } from 'react'
 import type { DesktopApi } from '../shared/contracts'
 import { parseNetworkProxy, type NetworkProxy } from '../shared/network-proxy'
 import { WorkspaceDialog } from './workspace-dialog'
+import { includedMetadataPlugins, type MetadataPluginId } from '../shared/included-plugins'
 
 function message(error: unknown, fallback: string) {
   return error && typeof error === 'object' && 'message' in error && typeof error.message === 'string'
     ? error.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '') || fallback : fallback
 }
 
-export function NetworkSettings({ api, close }: { api: DesktopApi; close: () => void }) {
+export function NetworkSettings({ api, close, openPlugin }: {
+  api: DesktopApi; close: () => void; openPlugin: (id: MetadataPluginId) => void
+}) {
   const [stored, setStored] = useState<NetworkProxy>()
   const [mode, setMode] = useState<NetworkProxy['mode']>('system')
   const [url, setUrl] = useState('')
@@ -95,5 +98,10 @@ export function NetworkSettings({ api, close }: { api: DesktopApi; close: () => 
       </div>
       {status && <p className={status.error ? 'metadata-error' : ''} role={status.error ? 'alert' : 'status'}>{status.text}</p>}
     </form>
+    <section className="included-plugins" aria-labelledby="included-plugins-title">
+      <h3 id="included-plugins-title">Included plugins</h3>
+      {includedMetadataPlugins.map(({ id, name }) => <button key={id} type="button" className="outline"
+        disabled={Boolean(working)} onClick={() => openPlugin(id)}>{name} settings…</button>)}
+    </section>
   </WorkspaceDialog>
 }
