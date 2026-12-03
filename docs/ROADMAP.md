@@ -13,7 +13,7 @@ The current MVP provides a working local collection and desktop workspace:
 - **Curate catalog details:** Edit book information and covers, look up metadata and cover candidates online, and choose which metadata suggestions to apply. Bulk editing currently supports publisher, series, and tags.
 - **Read and manage files:** Read EPUB text offline with section navigation and saved reading position, or open managed EPUB/PDF files in the system's chosen application. Attach or replace EPUB and PDF files, create a text-only PDF from an EPUB, export files and catalog sidecars, and restore books or formats from Trash.
 - **Customize the workspace:** Use bundled themes or install declarative community theme and command manifests. The host supports constrained palettes, stylesheets, local raster images, and a small set of predefined library commands; it does not execute community code.
-- **Build and verify:** The project provides source and local packaging workflows for macOS, Windows, and Linux, plus CI smoke and package checks. No official public installer or update service is currently offered.
+- **Build and verify:** The project provides source and local packaging workflows for macOS, Windows, and Linux, plus CI smoke and package checks. The first [installable preview](PREVIEW-INSTALL.md) covers macOS on Apple silicon and x64 Windows and Linux. Updates are manual.
 
 These are complete workflows within stated boundaries, not claims of broad format support or a finished commercial product. See [Limitations](LIMITATIONS.md) for what those boundaries mean in practice.
 

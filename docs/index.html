@@ -22,7 +22,7 @@
       <nav aria-label="Main">
         <a href="#features">Features</a>
         <a href="#themes">Themes</a>
-        <a href="#start">Get started</a>
+        <a href="#start">Download</a>
         <a class="source-link" href="https://github.com/erezak/passalibre">GitHub</a>
       </nav>
     </header>
@@ -33,7 +33,7 @@
           <h1 id="hero-title">A home for <em>your ebooks.</em></h1>
           <p class="intro">Browse your books by cover, organize your collection, and get back to reading. Passalibre keeps your library on your computer and works offline.</p>
           <div class="actions">
-            <a class="button primary" href="#start">Get started</a>
+            <a class="button primary" href="#start">Download preview</a>
             <a class="button quiet" href="#screenshots">Explore screenshots</a>
           </div>
         </div>
@@ -97,13 +97,41 @@
         </div>
       </section>
       <section id="start" class="start wrap" aria-labelledby="start-title">
+        <div class="preview-panel">
+          <div class="section-heading">
+            <p class="eyebrow">Early preview · v0.1.0-preview.1</p>
+            <h2 id="start-title">Download Passalibre.</h2>
+            <p>Choose the package for your computer. Preview releases are installed and updated manually.</p>
+          </div>
+          <div class="download-grid">
+            <article>
+              <h3>macOS</h3>
+              <p>Apple silicon (ARM64). ZIP with no Developer ID signature or Apple notarization. Gatekeeper may block launch.</p>
+              <a class="button primary" href="https://github.com/erezak/passalibre/releases/download/v0.1.0-preview.1/Passalibre-macos-arm64.zip">Download macOS ZIP</a>
+            </article>
+            <article>
+              <h3>Windows</h3>
+              <p>x64. Unsigned installer. Windows security controls may warn or block installation.</p>
+              <a class="button primary" href="https://github.com/erezak/passalibre/releases/download/v0.1.0-preview.1/Passalibre-windows-x64.exe">Download Windows installer</a>
+            </article>
+            <article>
+              <h3>Linux</h3>
+              <p>x64. AppImage tested on Ubuntu 24.04. Running it directly requires FUSE 2 compatibility.</p>
+              <a class="button primary" href="https://github.com/erezak/passalibre/releases/download/v0.1.0-preview.1/Passalibre-linux-x64.AppImage">Download Linux AppImage</a>
+            </article>
+          </div>
+          <div class="actions">
+            <a class="button quiet" href="https://github.com/erezak/passalibre/blob/v0.1.0-preview.1/docs/PREVIEW-INSTALL.md">Install guide</a>
+            <a class="button quiet" href="https://github.com/erezak/passalibre/releases/download/v0.1.0-preview.1/SHA256SUMS.txt">SHA-256 checksums</a>
+            <a class="button quiet" href="https://github.com/erezak/passalibre/releases/tag/v0.1.0-preview.1">GitHub release</a>
+          </div>
+        </div>
         <div class="start-panel">
           <div class="section-heading">
-            <p class="eyebrow">Get started</p>
-            <h2 id="start-title">Start with your own shelf.</h2>
-            <p>Passalibre is in early development for macOS, Windows, and Linux. Run it from source with Node.js 24 and Corepack.</p>
+            <h3>Build from source</h3>
+            <p>Run Passalibre with Node.js 24 and Corepack.</p>
             <div class="actions">
-              <a class="button primary" href="https://github.com/erezak/passalibre/blob/main/docs/BUILDING.md">Build from source</a>
+              <a class="button quiet" href="https://github.com/erezak/passalibre/blob/main/docs/BUILDING.md">Build guide</a>
               <a class="button quiet" href="https://github.com/erezak/passalibre/blob/main/docs/USER-GUIDE.md">User guide</a>
             </div>
           </div>
