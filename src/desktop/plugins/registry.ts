@@ -12,7 +12,7 @@ export function createIncludedPlugins(fetcher: typeof fetch) {
   const plugins: ReadonlyMap<unknown, MetadataPlugin> = new Map<MetadataPluginId, MetadataPlugin>([
     ['hardcover', createHardcoverPlugin(fetcher)],
   ])
-  const credentials = new Map<MetadataPlugin, string>()
+  const credentials = new Map<MetadataPlugin, () => Promise<string>>()
 
   function get(id: unknown) {
     const plugin = plugins.get(id)
@@ -28,16 +28,21 @@ export function createIncludedPlugins(fetcher: typeof fetch) {
       const plugin = get(id)
       const token = parsePluginToken(value)
       await plugin.testConnection(token)
-      credentials.set(plugin, token)
+      credentials.set(plugin, async () => token)
+    },
+    async connectWithBrowser(id: unknown, signIn: () => Promise<() => Promise<string>>) {
+      const plugin = get(id)
+      const accessToken = await signIn()
+      credentials.set(plugin, accessToken)
     },
     disconnect(id: unknown) {
       credentials.delete(get(id))
     },
     async lookup(id: unknown, request: MetadataLookupRequest) {
       const plugin = get(id)
-      const token = credentials.get(plugin)
-      if (!token) throw new Error('Connect the plugin in Settings before searching.')
-      return plugin.lookup(request, token)
+      const accessToken = credentials.get(plugin)
+      if (!accessToken) throw new Error('Connect the plugin in Settings before searching.')
+      return plugin.lookup(request, await accessToken())
     },
   }
 }

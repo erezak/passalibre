@@ -10,6 +10,8 @@ The production build, type check, and 99 automated tests passed. The Linux unpac
 
 Hardcover HTML descriptions now retain their format when applied. The download preview and Book Details share the restricted HTML renderer, including for legacy formatted descriptions associated with a Hardcover identifier.
 
+OAuth-enabled builds can open Hardcover sign-in in the default browser. The plugin supports the desktop URL scheme `dev.booklane.passalibre` and an ephemeral loopback fallback. It requests catalog read access and keeps credentials in memory. Builds require a registered public client ID to enable browser sign-in.
+
 ## Slice 30 · Export an updated EPUB
 
 **Book details → Manage files → Export updated EPUB…** writes catalog metadata and cover art into a new EPUB. The export keeps the original publication identifier, reading order, navigation, and unrelated resources. The existing **Save EPUB copy…** action remains byte-for-byte. Updated exports use the same staged, no-overwrite publication path as other single-file exports.

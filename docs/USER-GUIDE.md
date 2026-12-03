@@ -51,7 +51,9 @@ Choose **Download cover…** in **Book details** or under **Cover options** in t
 
 ### Connect Hardcover
 
-Open **Settings → Included plugins → Hardcover settings…**. Get a personal API token from [Hardcover's API settings](https://hardcover.app/account/api), paste it, and choose **Connect Hardcover**. For a scoped token, select catalog read access (`read:catalog`). Passalibre checks the token using the selected proxy. The token is kept in memory until you disconnect or quit Passalibre. The settings dialog also lets you replace it.
+Open **Settings → Included plugins → Hardcover settings…**. In a build configured for OAuth, choose **Sign in with Hardcover** and approve catalog access in your default browser. Passalibre keeps the connection for the current session. **Disconnect** clears the local session. To revoke the app's authorization, use [Authorized Apps](https://hardcover.app/account/api/authorized-apps) in Hardcover.
+
+You can also get a personal API token from [Hardcover's API settings](https://hardcover.app/account/api), paste it, and choose **Connect with API token** or **Connect Hardcover**, depending on the build. For a scoped token, select catalog read access (`read:catalog`). Passalibre uses its selected proxy for token checks, OAuth token requests, and metadata lookups. Your default browser uses its own network settings during authorization. The token is kept in memory until you disconnect or quit Passalibre. The settings dialog also lets you replace it.
 
 In a book's **Download metadata…** dialog, select **Hardcover** under **Metadata source**. Search by ISBN or clear ISBN to search by title and author. Review the suggested changes and apply the fields you want, including the Hardcover identifier if offered. Formatted descriptions display in the review and Book Details. For an older saved description that still shows tags, edit the book and set **Comments format** to **HTML**. The search sends only the search terms and the authentication header. Cover downloads use their existing providers. This plugin reads Hardcover catalog metadata and leaves your account library and reading activity unchanged.
 

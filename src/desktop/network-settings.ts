@@ -8,6 +8,7 @@ import type { MetadataLookupRequest } from '../shared/metadata-lookup.js'
 import { parseNetworkProxy, type NetworkProxy } from '../shared/network-proxy.js'
 import { findBookCovers } from './cover-download.js'
 import { createOpenLibraryLookup } from './open-library.js'
+import { createHardcoverOAuth } from './plugins/hardcover-oauth.js'
 import { createIncludedPlugins } from './plugins/registry.js'
 
 const settingsFile = 'network-proxy.json'
@@ -71,6 +72,11 @@ type SessionProxy = Pick<Session, 'setProxy' | 'closeAllConnections'>
 type AppProxyTargets = {
   sessions?: SessionProxy[]
   setRuntimeProxy?: (config: ProxyConfig) => Promise<void>
+  hardcoverOAuth?: {
+    clientId: string
+    openExternal: (url: string) => Promise<void>
+    useCustomCallback: () => boolean
+  }
   fetchCoverRedirect?: (url: URL, init?: RequestInit) => Promise<Response>
 }
 
@@ -88,6 +94,8 @@ export function createMetadataNetwork(profile: string, metadataSession: Pick<Ses
   })
   const lookup = createOpenLibraryLookup(request, now)
   const plugins = createIncludedPlugins(request)
+  const oauth = targets.hardcoverOAuth
+  const hardcover = oauth && createHardcoverOAuth({ ...oauth, fetcher: request })
 
   async function apply(proxy: NetworkProxy) {
     const config = proxyConfig(proxy)
@@ -161,6 +169,18 @@ export function createMetadataNetwork(profile: string, metadataSession: Pick<Ses
     },
 
     isMetadataPluginConnected: plugins.connected,
+    isMetadataPluginBrowserSignInAvailable: (id: unknown) => id === 'hardcover' && Boolean(hardcover),
+    connectMetadataPluginWithBrowser(id: unknown) {
+      if (id !== 'hardcover' || !oauth || !hardcover) throw new Error('Browser sign-in is unavailable for this plugin.')
+      return run(async () => {
+        if (!configured) throw new Error(unavailable)
+        await plugins.connectWithBrowser(id, () => hardcover.signIn(oauth.useCustomCallback()))
+      })
+    },
+    cancelMetadataPluginSignIn(id: unknown) {
+      if (id === 'hardcover') hardcover?.cancel()
+    },
+    acceptHardcoverCallback: (url: string) => hardcover?.acceptDeepLink(url) ?? false,
     connectMetadataPlugin(id: unknown, token: unknown) {
       return run(async () => {
         if (!configured) throw new Error(unavailable)

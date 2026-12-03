@@ -5,6 +5,7 @@ import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, session, shell } f
 import { CoverCache } from './cover-cache.js'
 import { fetchCoverRedirect } from './cover-download.js'
 import { LibraryClient } from './library-client.js'
+import { hardcoverOAuthScheme } from './plugins/hardcover-oauth.js'
 import { createMetadataNetwork } from './network-settings.js'
 import { convertBookToPdf } from './pdf-conversion.js'
 import { saveBookCopy, saveUpdatedEpub } from './save-book-copy.js'
@@ -30,6 +31,22 @@ let window: BrowserWindow | null = null
 let library: LibraryClient | undefined
 let libraryFolder: string
 let importing = false
+let acceptHardcoverCallback: ((url: string) => boolean) | undefined
+
+function openHardcoverCallback(url: string) {
+  if (acceptHardcoverCallback?.(url)) {
+    if (window?.isMinimized()) window.restore()
+    window?.focus()
+  }
+}
+
+function useHardcoverCustomCallback() {
+  if (!app.isPackaged || customProfile || process.platform === 'linux') return false
+  if (process.platform === 'win32' && !app.isDefaultProtocolClient(hardcoverOAuthScheme)) {
+    app.setAsDefaultProtocolClient(hardcoverOAuthScheme)
+  }
+  return app.isDefaultProtocolClient(hardcoverOAuthScheme)
+}
 
 function log(message: string) {
   const file = join(app.getPath('userData'), 'application.log')
@@ -76,11 +93,18 @@ function registerHandlers(client: LibraryClient) {
   const covers = new CoverCache()
   const workspaceSession = session.defaultSession
   const providerSession = session.fromPartition('passalibre-metadata', { cache: false })
+  const clientId = process.env.PASSALIBRE_HARDCOVER_CLIENT_ID?.trim()
   const network = createMetadataNetwork(app.getPath('userData'), providerSession, undefined, {
     sessions: [workspaceSession],
     setRuntimeProxy: config => app.setProxy(config),
+    hardcoverOAuth: clientId && /^[a-zA-Z0-9._~-]{1,128}$/.test(clientId) ? {
+      clientId,
+      openExternal: url => shell.openExternal(url),
+      useCustomCallback: useHardcoverCustomCallback,
+    } : undefined,
     fetchCoverRedirect: (url, init) => fetchCoverRedirect(providerSession, url, init),
   })
+  acceptHardcoverCallback = network.acceptHardcoverCallback
   const remoteRequests = { urls: ['http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*'] }
   for (const target of [workspaceSession, providerSession]) {
     target.webRequest.onBeforeRequest(remoteRequests, (_details, callback) => callback({ cancel: !network.isConfigured() }))
@@ -122,6 +146,9 @@ function registerHandlers(client: LibraryClient) {
   handle('edit-books', (ids, change) => client.call('editBooks', parseTrashIds(ids), parseBulkMetadataChange(change)))
   handle('lookup-book-metadata', request => network.lookupBookMetadata(parseMetadataLookupRequest(request)))
   handle('is-metadata-plugin-connected', id => network.isMetadataPluginConnected(id))
+  handle('is-metadata-plugin-browser-sign-in-available', id => network.isMetadataPluginBrowserSignInAvailable(id))
+  handle('connect-metadata-plugin-with-browser', id => network.connectMetadataPluginWithBrowser(id))
+  handle('cancel-metadata-plugin-sign-in', id => network.cancelMetadataPluginSignIn(id))
   handle('connect-metadata-plugin', (id, token) => network.connectMetadataPlugin(id, token))
   handle('disconnect-metadata-plugin', id => network.disconnectMetadataPlugin(id))
   handle('lookup-plugin-metadata', (id, request) => network.lookupPluginMetadata(id, parseMetadataLookupRequest(request)))
@@ -345,7 +372,14 @@ if (process.platform === 'win32') app.setAppUserModelId('com.booklanelabs.passal
 if (!app.requestSingleInstanceLock()) {
   app.quit()
 } else {
-  app.on('second-instance', () => {
+  app.on('open-url', (event, url) => {
+    if (!url.startsWith(hardcoverOAuthScheme + ':')) return
+    event.preventDefault()
+    openHardcoverCallback(url)
+  })
+  app.on('second-instance', (_event, args) => {
+    const url = args.find(value => value.startsWith(hardcoverOAuthScheme + ':'))
+    if (url) return openHardcoverCallback(url)
     if (window?.isMinimized()) window.restore()
     window?.focus()
   })

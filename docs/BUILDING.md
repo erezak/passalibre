@@ -38,3 +38,12 @@ Run the packaging command on its target operating system. An unpacked app from `
 The packaging scripts never publish automatically. A local build's signature depends on the signing setup on the host.
 
 See [implementation progress](PROGRESS.md), [architecture decisions](adr), and [extension manifests](EXTENSIONS.md).
+
+## Hardcover browser sign-in
+
+Register a public **Mobile, desktop, or CLI** application in [Hardcover's OAuth settings](https://hardcover.app/account/developer-apps/new). Allow catalog read access (`read:catalog`) and register both callback addresses:
+
+- `dev.booklane.passalibre:/oauth/hardcover` for packaged macOS and Windows when the OS recognizes the protocol handler.
+- `http://127.0.0.1/oauth/hardcover` for source builds, Linux, and desktop builds without a registered handler. Passalibre binds an available port during sign-in.
+
+Set `PASSALIBRE_HARDCOVER_CLIENT_ID` to the registered public client ID in the environment that launches Passalibre. A client secret is unnecessary. In an unconfigured build, the personal API token connection is available.

@@ -583,6 +583,48 @@ test('included plugin credentials are session-only and Hardcover uses the config
   deepEqual(await readdir(profile), ['network-proxy.json'])
 })
 
+test('Hardcover browser sign-in sends its exchange and subsequent lookup through the saved proxy', async t => {
+  const profile = await mkdtemp(join(tmpdir(), 'passalibre-browser-signin-'))
+  t.after(() => rm(profile, { recursive: true, force: true }))
+  const browser = Promise.withResolvers()
+  const calls = []
+  let route
+  const network = createMetadataNetwork(profile, {
+    async setProxy(config) { route = config.mode },
+    async closeAllConnections() {},
+    async fetch(url, options) {
+      const headers = new Headers(options.headers)
+      calls.push([url, route, headers.get('authorization'), options.redirect, options.cache])
+      if (url.endsWith('/oauth2/token')) return Response.json({ access_token: 'session-token', token_type: 'Bearer', expires_in: 60 })
+      return Response.json({ data: { search: { ids: [] } } })
+    },
+  }, undefined, {
+    hardcoverOAuth: {
+      clientId: 'test-public-client',
+      async openExternal(url) { browser.resolve(new URL(url)) },
+      useCustomCallback: () => true,
+    },
+  })
+  await network.setNetworkProxy({ mode: 'custom', url: 'http://127.0.0.1:9051' })
+  equal(network.isMetadataPluginBrowserSignInAvailable('hardcover'), true)
+  const signIn = network.connectMetadataPluginWithBrowser('hardcover')
+  const authorize = await browser.promise
+  equal(authorize.origin, 'https://hardcover.app')
+  const callback = new URL(authorize.searchParams.get('redirect_uri'))
+  callback.search = new URLSearchParams({ code: 'example-code', state: authorize.searchParams.get('state'),
+    iss: 'https://api.hardcover.app' }).toString()
+  equal(network.acceptHardcoverCallback(callback.href), true)
+  await signIn
+  equal(network.isMetadataPluginConnected('hardcover'), true)
+  deepEqual(await network.lookupPluginMetadata('hardcover', { kind: 'title', title: 'A book' }), [])
+  await network.disconnectMetadataPlugin('hardcover')
+  equal(network.isMetadataPluginConnected('hardcover'), false)
+  deepEqual(calls, [
+    ['https://api.hardcover.app/oauth2/token', 'fixed_servers', null, 'error', 'no-store'],
+    ['https://api.hardcover.app/v1/graphql', 'fixed_servers', 'Bearer session-token', 'error', 'no-store'],
+  ])
+})
+
 test('custom proxy addresses accept supported host and port pairs, not credentials or rule lists', () => {
   const { parseNetworkProxy } = require('../dist/desktop/shared/network-proxy.js')
   deepEqual(parseNetworkProxy({ mode: 'custom', url: ' HTTPS://Proxy.example:8443/ ' }),
