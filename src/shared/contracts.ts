@@ -10,6 +10,11 @@ export const maxBookQueryLength = 256
 export const legacyLibraryMessage = 'This library uses an older storage layout. Back it up and create a new library.'
 export const bookSorts = ['title-asc', 'title-desc', 'added-asc', 'added-desc'] as const
 export type BookSort = typeof bookSorts[number]
+export interface BookFilters {
+  author?: string
+  series?: string
+  tag?: string
+}
 export const defaultBookSort: BookSort = 'title-asc'
 export const maxBookMetadataLength = 500
 export const maxBookAuthors = 50
@@ -74,6 +79,20 @@ function optionalText(value: unknown, label: string, limit = maxBookMetadataLeng
   if (value === undefined) return undefined
   if (typeof value !== 'string' || value.length > limit) throw new Error(`${label} must be at most ${limit} characters.`)
   return value.trim() || undefined
+}
+
+export function parseBookFilters(value: unknown = {}): BookFilters {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid book filters.')
+  const prototype = Object.getPrototypeOf(value)
+  if (prototype !== Object.prototype && prototype !== null) throw new Error('Invalid book filters.')
+  const result: BookFilters = {}
+  const input = value as Record<string, unknown>
+  for (const key of Reflect.ownKeys(input)) {
+    if (key !== 'author' && key !== 'series' && key !== 'tag') throw new Error('Invalid book filter field.')
+    const text = optionalText(input[key], `${key[0].toUpperCase()}${key.slice(1)} filter`)
+    if (text) result[key] = text
+  }
+  return result
 }
 
 function validDate(value: string) {
@@ -286,7 +305,7 @@ export interface CoverSearch {
 
 export interface DesktopApi {
   workspace(): Promise<Workspace>
-  bookPage(query: string, offset: number, sort?: BookSort): Promise<BookPage>
+  bookPage(query: string, offset: number, sort?: BookSort, filters?: BookFilters): Promise<BookPage>
   trashPage(offset: number): Promise<BookPage>
   moveBooksToTrash(ids: string[]): Promise<TrashMutation>
   restoreBooks(ids: string[]): Promise<TrashMutation>

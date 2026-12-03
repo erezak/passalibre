@@ -16,7 +16,7 @@ Passalibre is an early v0.1 desktop MVP. This page describes current, verified b
 
 ## Finding and organizing books
 
-- **Search and sorting are focused.** Search matches text across supported catalog fields. Sorting is by title or date added, ascending or descending. There are no advanced filters, named saved searches, category browser, configurable list columns, or custom metadata fields yet.
+- **Search and sorting are focused.** Search matches text across supported catalog fields. Sorting is by title or date added, ascending or descending. Exact author, series, and tag filters combine with the text query. Enter the values in the filter dialog. Saved views belong to the local application profile. A category browser, configurable list columns, and custom metadata fields remain outside the current scope.
 - **Bulk edits cover a subset.** Bulk operations set or clear publisher and series, and add or remove tags. Other metadata fields are edited per book.
 - **One local library is active.** The app uses a single catalog under its application profile; it does not provide an in-app library switcher or multi-library manager. Workspace tabs are separate views of that same catalog, not separate libraries.
 

@@ -9,7 +9,7 @@ This roadmap describes direction, not a delivery schedule. The “Next” priori
 The current MVP provides a working local collection and desktop workspace:
 
 - **Import and organize:** Import EPUB 2/3 books individually or from folders, optionally including subfolders. Passalibre preserves the source and stores a managed copy, recognizes exact duplicate bytes, and groups files in per-book folders.
-- **Browse a collection:** Use a cover grid or compact list, search catalog text, sort by title or date added, and open independent workspace tabs with saved searches, selections, layouts, and scroll positions.
+- **Browse a collection:** Use a cover grid or compact list, search catalog text, filter by author, series, or tag, and sort by title or date added. Open named saved views or independent workspace tabs with saved searches, selections, layouts, and scroll positions.
 - **Curate catalog details:** Edit book information and covers, look up metadata and cover candidates online, and choose which metadata suggestions to apply. Bulk editing currently supports publisher, series, and tags.
 - **Read and manage files:** Read EPUB text offline with section navigation and saved reading position, or open managed EPUB/PDF files in the system's chosen application. Attach or replace EPUB and PDF files, create a text-only PDF from an EPUB, export files and catalog sidecars, and restore books or formats from Trash.
 - **Customize the workspace:** Use bundled themes or install declarative community theme and command manifests. The host supports constrained palettes, stylesheets, local raster images, and a small set of predefined library commands; it does not execute community code.
@@ -21,7 +21,7 @@ These are complete workflows within stated boundaries, not claims of broad forma
 
 The following progression is a proposed way to make the app more useful to a broader range of readers. Priorities may change as users provide feedback and maintainers assess scope; there are no committed release dates or fixed milestone boundaries.
 
-1. **Find and navigate a growing collection.** Improve search and library navigation with useful filters, grouping, and saved ways to return to a subset. This builds on the existing paged catalog and workspace tabs, addresses a central everyday need, and should precede adding more organization controls. Keep the interface responsive for large collections.
+1. **Find and navigate a growing collection.** Build on exact filters and named saved views with easier discovery of catalog values and useful grouping. This work should precede adding more organization controls. Keep the interface responsive for large collections.
 2. **Make catalog organization more adaptable.** Extend bulk operations and evaluate custom metadata and richer organization after the core search/navigation model is clear. These changes depend on stable catalog and migration design; introduce them incrementally so existing libraries and metadata remain safe.
 3. **Improve reading for more books.** Explore richer EPUB presentation while retaining the safe, offline treatment of untrusted book content. This is a substantial renderer and content-security effort; first define what readers need and test accessibility, resource limits, and platform behavior.
 4. **Build confidence in library care and portability.** Improve backup and recovery guidance, migration, and interoperability around user-owned books and catalog data. Prioritize safe recovery and clear data-preservation behavior before broadening format support or adding automation.

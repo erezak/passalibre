@@ -12,6 +12,8 @@ Importing the exact same EPUB again reuses its active library entry, even if the
 
 Use **Search library** to find books by title, author, or other metadata such as series, tags, or ISBN. Choose **Covers** for the cover grid or **List** for a compact title and author view. In **List**, use Up and Down to move between books, or Home and End to jump to the first or last result. The **Sort books** control orders the entire result set by title or date added. When a book has an explicit title sort value, title sorting uses that value.
 
+Choose **Filters…** to narrow the current tab by exact author, series, or tag. Filters use the same Unicode normalization and lowercase matching as search. A book must match every filled field and any text in **Search library**. Reopen the dialog to change or clear its filters. Filters are saved with the tab.
+
 Single-click a book to see it in the details pane. Open **Book details** by double-clicking the book, pressing `e` with the book selected, or choosing **Book details…** in the pane. Use **Sidebar** and **Details** in the workspace toolbar to show or hide the panes. Drag a divider to resize its pane, or use the arrow keys when the divider has focus.
 
 - For the built-in reader, select a book with an active EPUB and press `v`, or choose **Read EPUB** in **Book details**. The reader works offline and displays text in the EPUB's reading order. Use **Previous**, **Next**, or the **Section** menu to navigate. Reopening the same EPUB resumes the saved section and scroll position. When the EPUB contents change, reading starts at the beginning.
@@ -20,6 +22,8 @@ Single-click a book to see it in the details pane. Open **Book details** by doub
 ## Use workspace tabs and themes
 
 **All Books** stays open as the first tab. Choose **New tab** to open a separate view of the library. The tab strip appears when there is a second tab. **Tab actions** lets you duplicate a tab or rename, move, and close a secondary tab. **Reopen closed tab** restores the most recently closed tab. Each tab keeps its search, selection, layout, sort order, and scroll position. Passalibre saves the workspace session in the desktop profile and restores it on relaunch.
+
+Choose **Saved views…**, enter a name, and select **Save current view** to keep the current search, filters, sort, and layout. Open a saved view in a new tab from the same dialog. It runs against the current catalog. Changing or closing the tab does not edit the view. **Remove** deletes the saved view and leaves any tabs opened from it intact. The profile holds up to 20 saved views.
 
 Use the arrow keys, Home, and End to move among tabs. Delete closes a focused secondary tab. Use **Appearance** in the sidebar to choose **Parchment (Light)**, **Evergreen (Dark)**, or an installed theme.
 
@@ -71,7 +75,7 @@ Quit Passalibre before copying the entire `library` folder. To move it to anothe
 
 New libraries store EPUBs at `books/<first listed author>/<title> [<book ID>]/book.epub`. Each book has its own directory. Books without an author use `Unknown Author`. The stored path is set from the author and title at import and stays stable when you edit the displayed metadata.
 
-Workspace tabs, reading positions, and network settings live in the application profile outside the `library` folder. A library-folder copy preserves the catalog, managed books, and extensions.
+Workspace tabs, saved views, reading positions, and network settings live in the application profile outside the `library` folder. A library-folder copy preserves the catalog, managed books, and extensions.
 
 ### Recreate an older library with a flat file layout
 
