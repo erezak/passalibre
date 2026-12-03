@@ -12,7 +12,7 @@ import { convertBookToPdf } from './pdf-conversion.js'
 import { saveBookCopy, saveUpdatedEpub } from './save-book-copy.js'
 import { exportSelectedBooks } from './book-export.js'
 import { bookCopyFilename } from '../library/book-storage.js'
-import { bookIdPattern, isBookFormat, parseBookEditRequest, parseBookExportRequest, parseBookFilters, parseBookFormatSelection, parseBookMetadata, parseBookPageRequest, parseTrashIds, type ImportResult } from '../shared/contracts.js'
+import { bookIdPattern, isBookFormat, parseBookEditRequest, parseBookExportRequest, parseBookFilterOptionRequest, parseBookFilters, parseBookFormatSelection, parseBookMetadata, parseBookPageRequest, parseTrashIds, type ImportResult } from '../shared/contracts.js'
 import { parseMetadataLookupRequest, parseOpenLibraryId } from '../shared/metadata-lookup.js'
 import { parseEpubChapterIndex } from '../shared/epub-reader.js'
 import { parseBulkMetadataChange } from '../shared/bulk-metadata.js'
@@ -151,6 +151,10 @@ function registerHandlers(client: LibraryClient) {
   handle('book-page', (query, offset, sort, filters) => {
     const request = parseBookPageRequest(query, offset, sort)
     return client.call('bookPage', request.query, request.offset, request.sort, parseBookFilters(filters))
+  })
+  handle('book-filter-options', (field, query) => {
+    const request = parseBookFilterOptionRequest(field, query)
+    return client.call('bookFilterOptions', request.field, request.query)
   })
   handle('trash-page', offset => client.call('trashPage', parseBookPageRequest('', offset).offset))
   handle('move-books-to-trash', ids => client.call('moveBooksToTrash', parseTrashIds(ids)))

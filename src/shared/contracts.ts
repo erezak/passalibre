@@ -16,6 +16,16 @@ export interface BookFilters {
   series?: string
   tag?: string
 }
+export type BookFilterField = keyof BookFilters
+export type BookFilterOption = { value: string; count: number }
+export const bookFilterOptionLimit = 20
+
+export function parseBookFilterOptionRequest(field: unknown, query: unknown): { field: BookFilterField; query: string } {
+  if (field !== 'author' && field !== 'series' && field !== 'tag') throw new Error('Invalid book filter field.')
+  if (typeof query !== 'string' || query.length > maxBookMetadataLength) throw new Error('Invalid filter search.')
+  return { field, query: query.trim() }
+}
+
 export const defaultBookSort: BookSort = 'title-asc'
 export const maxBookMetadataLength = 500
 export const maxBookAuthors = 50
@@ -307,6 +317,7 @@ export interface CoverSearch {
 export interface DesktopApi {
   workspace(): Promise<Workspace>
   bookPage(query: string, offset: number, sort?: BookSort, filters?: BookFilters): Promise<BookPage>
+  bookFilterOptions(field: BookFilterField, query: string): Promise<BookFilterOption[]>
   trashPage(offset: number): Promise<BookPage>
   moveBooksToTrash(ids: string[]): Promise<TrashMutation>
   restoreBooks(ids: string[]): Promise<TrashMutation>

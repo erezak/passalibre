@@ -958,7 +958,7 @@ function App({ api }: { api: DesktopApi }) {
         loadMatch={api.loadMetadataMatch} lookupPlugin={api.lookupPluginMetadata} openPlugin={setPluginSettings}
         save={metadata => saveBook(downloadTarget.id, metadata)} close={() => setDownloadTarget(undefined)}
         openSettings={() => setSettingsOpen(true)} />}
-      {filtersOpen && <LibraryFilters filters={filters} apply={applyFilters} close={() => setFiltersOpen(false)} />}
+      {filtersOpen && <LibraryFilters filters={filters} loadOptions={api.bookFilterOptions} apply={applyFilters} close={() => setFiltersOpen(false)} />}
       {savedViewsOpen && <SavedViewsDialog views={savedViews} active={{ query, filters, sort, view }}
         canOpen={hasTabSpace(session)} change={changeSavedViews} open={openSavedView} close={() => setSavedViewsOpen(false)} />}
       {settingsOpen && <NetworkSettings api={api} close={() => setSettingsOpen(false)} openPlugin={setPluginSettings} />}

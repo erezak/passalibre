@@ -4,7 +4,7 @@ import { chmod, copyFile, lstat, mkdir, open, opendir, realpath, rm, type FileHa
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { parseBulkMetadataChange, type BulkMetadataChange } from '../shared/bulk-metadata.js'
-import { bookIdPattern, bookPageSize, isBookFormat, legacyLibraryMessage, maxBookAuthors, parseBookEditRequest, parseBookFilters, parseBookFormatSelection, parseBookMetadata, parseBookPageRequest, parseTrashIds, type Book, type BookDetails, type BookFilters, type BookFormat, type BookMetadata, type BookPage, type BookSort, type ImportResult, type TrashMutation, type Workspace } from '../shared/contracts.js'
+import { bookFilterOptionLimit, bookIdPattern, bookPageSize, isBookFormat, legacyLibraryMessage, maxBookAuthors, maxBookMetadataLength, parseBookEditRequest, parseBookFilterOptionRequest, parseBookFilters, parseBookFormatSelection, parseBookMetadata, parseBookPageRequest, parseTrashIds, type Book, type BookDetails, type BookFilterField, type BookFilterOption, type BookFilters, type BookFormat, type BookMetadata, type BookPage, type BookSort, type ImportResult, type TrashMutation, type Workspace } from '../shared/contracts.js'
 import { bookStoragePath, isStoppedProcess, managedBookPath, reconcilePendingCopies, removeEmptyBookFolder, removeInterruptedBook, removeUnindexedFile, requireDirectory, stagedBookPath } from './book-storage.js'
 import { inspectEpub, readCoverImage, validateCoverImage, type Cover } from './epub.js'
 import { readEpubChapter, readEpubForPrint } from './epub-reader.js'
@@ -36,6 +36,15 @@ const bookFilterConditions = {
   )`,
 } satisfies Record<keyof BookFilters, string>
 const bookFilterFields = Object.keys(bookFilterConditions) as (keyof BookFilters)[]
+const bookFilterOptionSources = {
+  author: `CASE WHEN json_valid(books.authors_json) THEN
+    CASE WHEN json_type(books.authors_json) = 'array' THEN books.authors_json END
+  END`,
+  series: `CASE WHEN json_type(books.metadata_json, '$.series') = 'text'
+    THEN json_array(json_extract(books.metadata_json, '$.series')) END`,
+  tag: `CASE WHEN json_type(books.metadata_json, '$.tags') = 'array'
+    THEN json_extract(books.metadata_json, '$.tags') END`,
+} satisfies Record<BookFilterField, string>
 const formatsSchema = `
   CREATE TABLE book_formats (
     book_id TEXT NOT NULL REFERENCES books(id) ON DELETE CASCADE,
@@ -117,6 +126,9 @@ export class Catalog {
   ) {
     database.function('book_search_key', { deterministic: true }, value =>
       typeof value === 'string' ? searchKey(value) : null)
+    database.function('book_filter_option_key', { deterministic: true }, value =>
+      typeof value === 'string' && value.length > 0 && value.length <= maxBookMetadataLength && value === value.trim()
+        ? searchKey(value) : null)
   }
 
   static async open(folder: string) {
@@ -277,6 +289,21 @@ export class Catalog {
       ${bookOrders[request.sort]} LIMIT ? OFFSET ?
     `).all(...parameters, bookPageSize, offset)
     return { books: (rows as unknown as BookRow[]).map(bookFromRow), total }
+  }
+
+  bookFilterOptions(field: BookFilterField, query: string): BookFilterOption[] {
+    const request = parseBookFilterOptionRequest(field, query)
+    const rows = this.database.prepare(`
+      WITH candidates AS (
+        SELECT books.id, entry.value, book_filter_option_key(entry.value) AS key
+        FROM books JOIN json_each(${bookFilterOptionSources[request.field]}) AS entry
+        WHERE books.trashed_at IS NULL AND entry.type = 'text'
+      )
+      SELECT min(value) AS value, count(DISTINCT id) AS count
+      FROM candidates WHERE instr(key, ?) > 0
+      GROUP BY key ORDER BY key, value LIMIT ?
+    `).all(searchKey(request.query), bookFilterOptionLimit)
+    return (rows as unknown as BookFilterOption[]).map(({ value, count }) => ({ value, count }))
   }
 
   trashPage(offset: number): BookPage {

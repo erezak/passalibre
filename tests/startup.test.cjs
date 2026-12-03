@@ -30,6 +30,7 @@ test('the compiled preload exposes the IPC bridge without Node module globals', 
   await api.workspace()
   await api.bookPage('Ada Grove', 200, 'title-desc')
   await api.bookPage('', 0, 'title-asc', { series: 'Field Notes' })
+  await api.bookFilterOptions('author', 'grove')
   await api.trashPage(100)
   await api.moveBooksToTrash(['one', 'two'])
   await api.restoreBooks(['two'])
@@ -64,7 +65,7 @@ test('the compiled preload exposes the IPC bridge without Node module globals', 
   await api.exportBooks(['one'], exportOptions)
   await api.importFolder(true)
   deepEqual(calls, [['workspace'], ['book-page', 'Ada Grove', 200, 'title-desc'],
-    ['book-page', '', 0, 'title-asc', { series: 'Field Notes' }], ['trash-page', 100],
+    ['book-page', '', 0, 'title-asc', { series: 'Field Notes' }], ['book-filter-options', 'author', 'grove'], ['trash-page', 100],
     ['move-books-to-trash', ['one', 'two']], ['restore-books', ['two']], ['book-details', 'one'],
     ['edit-book', 'one', metadata], ['lookup-book-metadata', lookup],
     ['is-metadata-plugin-connected', 'hardcover'],
@@ -175,12 +176,19 @@ test('the production renderer mounts All Books without a global React', async ()
   }
 })
 
-test('the renderer applies exact filters and keeps them scoped to the active tab', async () => {
+test('the renderer browses catalog values and applies exact filters and keeps them scoped to the active tab', async () => {
   const books = [
     { id: '1', title: 'Atlas', authors: ['Ada Grove'], hasCover: false },
     { id: '2', title: 'Island', authors: ['Mira Rowan'], hasCover: false },
   ]
   const api = workspaceFixture(books)
+  const requests = []
+  const unfiltered = Promise.withResolvers()
+  api.bookFilterOptions = async (field, query) => {
+    requests.push([field, query])
+    if (!query) return unfiltered.promise
+    return [{ value: 'Ada Grove', count: 1 }]
+  }
   const bookPage = api.bookPage.bind(api)
   api.bookPage = async (query, offset, sort, filters) => {
     if (!filters?.author) return bookPage(query, offset, sort)
@@ -199,7 +207,25 @@ test('the renderer applies exact filters and keeps them scoped to the active tab
     await until(() => deepEqual(visibleBooks(), ['Atlas', 'Island']))
     click('Filters…')
     await until(() => ok(doc.querySelector('dialog[open] [name="author"]')))
-    doc.querySelector('dialog[open] [name="author"]').value = 'Ada Grove'
+    deepEqual(requests, [])
+    click('Browse authors')
+    await until(() => deepEqual(requests, [['author', '']]))
+    const search = doc.querySelector('.filter-options input')
+    equal(doc.activeElement, search)
+    const setValue = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set
+    setValue.call(search, 'gro')
+    search.dispatchEvent(new window.Event('input', { bubbles: true }))
+    await until(() => match(doc.querySelector('.filter-options ul')?.textContent ?? '', /Ada Grove.*1 book/s))
+    unfiltered.resolve([{ value: 'Mira Rowan', count: 1 }])
+    setValue.call(search, ' gro ')
+    search.dispatchEvent(new window.Event('input', { bubbles: true }))
+    await until(() => match(doc.querySelector('.filter-options ul')?.textContent ?? '', /Ada Grove/))
+    equal(doc.querySelector('.filter-options ul').textContent.includes('Mira Rowan'), false)
+    doc.querySelector('.filter-options li button').click()
+    const author = doc.querySelector('dialog[open] [name="author"]')
+    await until(() => equal(author.value, 'Ada Grove'))
+    equal(doc.activeElement, author)
+    deepEqual(requests, [['author', ''], ['author', 'gro']])
     doc.querySelector('dialog form').dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }))
     await until(() => deepEqual(visibleBooks(), ['Atlas']))
     click('New tab')

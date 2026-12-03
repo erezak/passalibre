@@ -6,6 +6,7 @@ const api: import('../shared/contracts.js').DesktopApi = {
   bookPage: (query, offset, sort, filters) => filters === undefined
     ? ipcRenderer.invoke('book-page', query, offset, sort)
     : ipcRenderer.invoke('book-page', query, offset, sort, filters),
+  bookFilterOptions: (field, query) => ipcRenderer.invoke('book-filter-options', field, query),
   trashPage: offset => ipcRenderer.invoke('trash-page', offset),
   moveBooksToTrash: ids => ipcRenderer.invoke('move-books-to-trash', ids),
   restoreBooks: ids => ipcRenderer.invoke('restore-books', ids),
