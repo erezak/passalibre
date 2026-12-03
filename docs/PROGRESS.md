@@ -14,6 +14,10 @@ Passalibre can open Hardcover sign-in in the default browser. The plugin support
 
 Hardcover now uses browser sign-in only. The app restores credentials from the OS-encrypted profile file across restarts, saves rotated refresh tokens, and clears the file on disconnect.
 
+## Slice 32 · Browse filter values
+
+Open **Filters…** to browse authors, series, and tags already in the library. Search the bounded list and select a value to fill an exact filter. Counts cover active books across the library. Applying filters still affects the current tab and combines the selected values with the tab’s text search.
+
 ## Slice 30 · Export an updated EPUB
 
 **Book details → Manage files → Export updated EPUB…** writes catalog metadata and cover art into a new EPUB. The export keeps the original publication identifier, reading order, navigation, and unrelated resources. The existing **Save EPUB copy…** action remains byte-for-byte. Updated exports use the same staged, no-overwrite publication path as other single-file exports.

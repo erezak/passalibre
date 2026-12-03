@@ -277,3 +277,12 @@ button:focus-visible, input:focus-visible, select:focus-visible, .divider:focus-
   padding: 8px 0; border-top: 1px solid var(--border);
 }
 .saved-view-list strong { overflow-wrap: anywhere; }
+
+.filter-field { display: grid; gap: 6px; }
+.filter-controls { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: end; }
+.filter-options { border: 1px solid var(--border); border-radius: 6px; padding: 8px; }
+.filter-options p { margin: 5px 0; color: var(--muted); }
+.filter-options ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; max-height: 13rem; overflow: auto; }
+.filter-options button { width: 100%; display: flex; justify-content: space-between; align-items: baseline; gap: 8px; text-align: left; }
+.filter-options button span { overflow-wrap: anywhere; }
+.filter-options button small { flex-shrink: 0; color: var(--muted); }

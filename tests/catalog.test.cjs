@@ -8,7 +8,7 @@ const { tmpdir } = require('node:os')
 const { DatabaseSync } = require('node:sqlite')
 const { Catalog, bookStoragePath } = require('../dist/desktop/library/catalog.js')
 const { readEpubChapter } = require('../dist/desktop/library/epub-reader.js')
-const { bookPageSize, maxBookMetadataLength, maxBookPageOffset, maxBookQueryLength, parseBookFilters } = require('../dist/desktop/shared/contracts.js')
+const { bookFilterOptionLimit, bookPageSize, maxBookMetadataLength, maxBookPageOffset, maxBookQueryLength, parseBookFilters } = require('../dist/desktop/shared/contracts.js')
 const { makeEpub, png } = require('./fixtures.cjs')
 
 function summary({ additional, lastModified, recordId, formatSizes, trashedFormats, ...book }) {
@@ -188,6 +188,67 @@ test('filters active books by exact normalized metadata before counting and pagi
     equal(catalog.bookPage('', 0, undefined, filters).total, 2)
     catalog.editBook(first.id, { title: first.title, authors: first.authors, additional: { series: 'Other' } })
     deepEqual(catalog.bookPage('', 0, undefined, filters), { books: [summary(second)], total: 1 })
+  } finally {
+    catalog.close()
+  }
+})
+
+test('suggests normalized filter values with distinct counts across active books', async t => {
+  const { library } = await workspace(t)
+  const catalog = await Catalog.open(library)
+  try {
+    const first = catalog.createBook({
+      title: 'Almanac', authors: ['Élan', 'élan'], additional: { series: 'Wren', tags: ['Fiction', 'Ｆiction'] },
+    })
+    catalog.createBook({
+      title: 'Notebook', authors: ['élan', 'Naomi Élan'], additional: { series: 'Ｗren', tags: ['fiction', 'Historical Fiction'] },
+    })
+    const missing = catalog.createBook({ title: 'Missing metadata', authors: [] })
+    const malformed = catalog.createBook({ title: 'Malformed metadata', authors: [] })
+    const database = new DatabaseSync(join(library, 'catalog.sqlite'))
+    try {
+      database.prepare('UPDATE books SET authors_json = ?, metadata_json = ? WHERE id = ?')
+        .run('{', '{"series":12,"tags":[null,{"value":"Fiction"},"\u00a0"]}', malformed.id)
+      database.prepare('UPDATE books SET authors_json = ?, metadata_json = ? WHERE id = ?')
+        .run('"Narrator"', '{"tags":"Fiction"}', missing.id)
+    } finally {
+      database.close()
+    }
+
+    catalog.bookPage('almanac', 0, undefined, { tag: 'fiction' })
+    deepEqual(catalog.bookFilterOptions('author', ' e\u0301LAN '), [
+      { value: 'Naomi Élan', count: 1 }, { value: 'Élan', count: 2 },
+    ])
+    deepEqual(catalog.bookFilterOptions('series', 'ＲＥＮ'), [{ value: 'Wren', count: 2 }])
+    deepEqual(catalog.bookFilterOptions('tag', ''), [
+      { value: 'Fiction', count: 2 }, { value: 'Historical Fiction', count: 1 },
+    ])
+    deepEqual(catalog.bookFilterOptions('tag', '%'), [])
+    deepEqual(catalog.bookFilterOptions('author', ''), catalog.bookFilterOptions('author', 'élan'))
+
+    catalog.moveBooksToTrash([first.id])
+    deepEqual(catalog.bookFilterOptions('tag', 'fiction'), [
+      { value: 'fiction', count: 1 }, { value: 'Historical Fiction', count: 1 },
+    ])
+    catalog.restoreBooks([first.id])
+    deepEqual(catalog.bookFilterOptions('tag', 'fiction')[0], { value: 'Fiction', count: 2 })
+  } finally {
+    catalog.close()
+  }
+})
+
+test('caps and validates filter option requests', async t => {
+  const { library } = await workspace(t)
+  const catalog = await Catalog.open(library)
+  try {
+    const values = Array.from({ length: bookFilterOptionLimit + 2 }, (_, index) => `Tag ${String(index).padStart(2, '0')}`)
+    catalog.createBook({ title: 'Tagged book', authors: [], additional: { tags: [...values].reverse() } })
+    equal(bookFilterOptionLimit, 20)
+    deepEqual(catalog.bookFilterOptions('tag', ''), values.slice(0, 20).map(value => ({ value, count: 1 })))
+    throws(() => catalog.bookFilterOptions('series); DROP TABLE books;', ''), /filter/i)
+    throws(() => catalog.bookFilterOptions('__proto__', ''), /filter/i)
+    throws(() => catalog.bookFilterOptions('tag', null), /filter search/i)
+    throws(() => catalog.bookFilterOptions('tag', 'x'.repeat(maxBookMetadataLength + 1)), /filter search/i)
   } finally {
     catalog.close()
   }

@@ -12,7 +12,7 @@ Importing the exact same EPUB again reuses its active library entry, even if the
 
 Use **Search library** to find books by title, author, or other metadata such as series, tags, or ISBN. Choose **Covers** for the cover grid or **List** for a compact title and author view. In **List**, use Up and Down to move between books, or Home and End to jump to the first or last result. The **Sort books** control orders the entire result set by title or date added. When a book has an explicit title sort value, title sorting uses that value.
 
-Choose **Filters…** to narrow the current tab by exact author, series, or tag. Filters use the same Unicode normalization and lowercase matching as search. A book must match every filled field and any text in **Search library**. Reopen the dialog to change or clear its filters. Filters are saved with the tab.
+Choose **Filters…** to narrow the current tab by exact author, series, or tag. Use **Browse authors**, **Browse series**, or **Browse tags** to find and select values already in the library. The list shows up to 20 matching values and counts active books across the whole library. You can also type a value directly. Filters use the same Unicode normalization and lowercase matching as search. A book must match every filled field and any text in **Search library**. Reopen the dialog to change or clear its filters. Filters are saved with the tab.
 
 Single-click a book to see it in the details pane. Open **Book details** by double-clicking the book, pressing `e` with the book selected, or choosing **Book details…** in the pane. Use **Sidebar** and **Details** in the workspace toolbar to show or hide the panes. Drag a divider to resize its pane, or use the arrow keys when the divider has focus.
 
