@@ -9,7 +9,8 @@ export function PluginSettings({ api, plugin, close }: {
   close: () => void
 }) {
   const [connected, setConnected] = useState<boolean>()
-  const [working, setWorking] = useState(false)
+  const [browserAvailable, setBrowserAvailable] = useState(false)
+  const [working, setWorking] = useState<'browser' | 'token' | 'disconnect'>()
   const [error, setError] = useState('')
   const token = useRef<HTMLInputElement>(null)
 
@@ -20,44 +21,62 @@ export function PluginSettings({ api, plugin, close }: {
     }).catch(() => {
       if (active) setError('Could not load the plugin status.')
     })
+    void api.isMetadataPluginBrowserSignInAvailable(plugin.id).then(value => {
+      if (active) setBrowserAvailable(value)
+    }).catch(() => {})
     return () => { active = false }
   }, [api, plugin.id])
 
-  async function changeConnection(event?: FormEvent) {
-    event?.preventDefault()
+  async function changeConnection(action: NonNullable<typeof working>) {
     if (working || connected === undefined) return
-    const disconnect = !event
     const value = token.current?.value ?? ''
     if (token.current) token.current.value = ''
-    setWorking(true)
+    setWorking(action)
     setError('')
     try {
-      if (disconnect) await api.disconnectMetadataPlugin(plugin.id)
+      if (action === 'disconnect') await api.disconnectMetadataPlugin(plugin.id)
+      else if (action === 'browser') await api.connectMetadataPluginWithBrowser(plugin.id)
       else await api.connectMetadataPlugin(plugin.id, value)
-      setConnected(!disconnect)
+      setConnected(action !== 'disconnect')
     } catch (error) {
-      setError(error instanceof Error
+      setError(error && typeof error === 'object' && 'message' in error && typeof error.message === 'string'
         ? error.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '')
         : 'Could not change the plugin connection.')
     } finally {
-      setWorking(false)
+      setWorking(undefined)
     }
   }
 
+  function submitToken(event: FormEvent) {
+    event.preventDefault()
+    void changeConnection('token')
+  }
+
+  function cancelSignIn() {
+    void api.cancelMetadataPluginSignIn(plugin.id).catch(() => setError('Could not cancel browser sign-in.'))
+  }
+
   return <WorkspaceDialog title={plugin.name} description="Included metadata plugin" close={working ? undefined : close} actions={
-    <button type="button" className="outline" disabled={working} onClick={close}>Close</button>
+    <button type="button" className="outline" disabled={Boolean(working)} onClick={close}>Close</button>
   }>
-    <form className="metadata-editor network-settings" onSubmit={event => void changeConnection(event)}>
-      <p>Use your personal API token from Hardcover’s Settings → API. The token is kept in memory until Passalibre quits.</p>
+    <form className="metadata-editor network-settings" onSubmit={submitToken}>
       <p>Searches you start send the ISBN or title and author to Hardcover. Passalibre does not change your Hardcover account.</p>
-      <p role="status">{connected === undefined ? 'Checking connection…' : connected ? 'Connected for this session' : 'Disconnected'}</p>
-      <fieldset disabled={working || connected === undefined}>
+      <p role="status">{working === 'browser' ? 'Approve catalog access in your browser…' :
+        connected === undefined ? 'Checking connection…' : connected ? 'Connected for this session' : 'Disconnected'}</p>
+      {browserAvailable && <div className="connection-test">
+        <button type="button" className="primary" disabled={Boolean(working) || connected === undefined}
+          onClick={() => void changeConnection('browser')}>{connected ? 'Sign in again with Hardcover' : 'Sign in with Hardcover'}</button>
+        {working === 'browser' && <button type="button" className="outline" onClick={cancelSignIn}>Cancel sign-in</button>}
+      </div>}
+      <fieldset disabled={Boolean(working) || connected === undefined}>
+        <p>Use a personal API token from Hardcover’s Settings → API. The token is kept in memory until Passalibre quits.</p>
         <label>{connected ? 'Replacement API token' : 'API token'}
           <input ref={token} data-dialog-focus type="password" maxLength={4096} required autoComplete="off" spellCheck={false} />
         </label>
         <div className="connection-test">
-          <button type="submit" className="primary">{working ? 'Working…' : connected ? 'Replace token' : 'Connect Hardcover'}</button>
-          {connected && <button type="button" className="outline" onClick={() => void changeConnection()}>Disconnect</button>}
+          <button type="submit" className={browserAvailable ? 'outline' : 'primary'}>{working === 'token' ? 'Working…' : connected ? 'Replace token' : browserAvailable ? 'Connect with API token' : 'Connect Hardcover'}</button>
+          {connected && <button type="button" className="outline"
+            onClick={() => void changeConnection('disconnect')}>Disconnect</button>}
         </div>
       </fieldset>
       {error && <p className="metadata-error" role="alert">{error}</p>}
