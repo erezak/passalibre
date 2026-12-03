@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto'
 import { appendFile } from 'node:fs/promises'
 import { basename, extname, join } from 'node:path'
-import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, session, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, safeStorage, session, shell } from 'electron'
 import { CoverCache } from './cover-cache.js'
 import { fetchCoverRedirect } from './cover-download.js'
 import { LibraryClient } from './library-client.js'
+import { createHardcoverCredentialStore } from './plugins/hardcover-credentials.js'
 import { hardcoverOAuthScheme } from './plugins/hardcover-oauth.js'
 import { createMetadataNetwork } from './network-settings.js'
 import { convertBookToPdf } from './pdf-conversion.js'
@@ -89,18 +90,45 @@ function createWindow() {
   })
 }
 
+function requireSecureCredentialCiphertext(bytes: Buffer) {
+  if (process.platform !== 'linux') return bytes
+  const prefix = bytes.toString('latin1', 0, 3)
+  // Electron's Linux async backend can use Chromium's hardcoded v10 key.
+  if (prefix !== 'v11' && prefix !== 'v12') throw new Error('A Linux keyring is needed to save your Hardcover sign-in.')
+  return bytes
+}
+
 function registerHandlers(client: LibraryClient) {
   const covers = new CoverCache()
   const workspaceSession = session.defaultSession
   const providerSession = session.fromPartition('passalibre-metadata', { cache: false })
   const clientId = process.env.PASSALIBRE_HARDCOVER_CLIENT_ID?.trim() || 'ec2ecdb3-c3b7-4f93-afdd-5420eee08b57'
-  const network = createMetadataNetwork(app.getPath('userData'), providerSession, undefined, {
+  const profile = app.getPath('userData')
+  const encrypt = async (plaintext: string) => requireSecureCredentialCiphertext(await safeStorage.encryptStringAsync(plaintext))
+  const store = createHardcoverCredentialStore(profile, {
+    encrypt,
+    async decrypt(bytes) {
+      const decrypted = await safeStorage.decryptStringAsync(requireSecureCredentialCiphertext(bytes))
+      return decrypted.result
+    },
+  })
+  const network = createMetadataNetwork(profile, providerSession, undefined, {
     sessions: [workspaceSession],
     setRuntimeProxy: config => app.setProxy(config),
     hardcoverOAuth: clientId && /^[a-zA-Z0-9._~-]{1,128}$/.test(clientId) ? {
       clientId,
       openExternal: url => shell.openExternal(url),
       useCustomCallback: useHardcoverCustomCallback,
+      store,
+      async checkStorage() {
+        try {
+          await encrypt('Passalibre credential storage check')
+        } catch {
+          throw new Error(process.platform === 'linux'
+            ? 'Configure and unlock a desktop keyring before signing in to Hardcover.'
+            : 'Unlock your system credential store before signing in to Hardcover.')
+        }
+      },
     } : undefined,
     fetchCoverRedirect: (url, init) => fetchCoverRedirect(providerSession, url, init),
   })
@@ -146,10 +174,8 @@ function registerHandlers(client: LibraryClient) {
   handle('edit-books', (ids, change) => client.call('editBooks', parseTrashIds(ids), parseBulkMetadataChange(change)))
   handle('lookup-book-metadata', request => network.lookupBookMetadata(parseMetadataLookupRequest(request)))
   handle('is-metadata-plugin-connected', id => network.isMetadataPluginConnected(id))
-  handle('is-metadata-plugin-browser-sign-in-available', id => network.isMetadataPluginBrowserSignInAvailable(id))
   handle('connect-metadata-plugin-with-browser', id => network.connectMetadataPluginWithBrowser(id))
   handle('cancel-metadata-plugin-sign-in', id => network.cancelMetadataPluginSignIn(id))
-  handle('connect-metadata-plugin', (id, token) => network.connectMetadataPlugin(id, token))
   handle('disconnect-metadata-plugin', id => network.disconnectMetadataPlugin(id))
   handle('lookup-plugin-metadata', (id, request) => network.lookupPluginMetadata(id, parseMetadataLookupRequest(request)))
   handle('load-metadata-match', id => network.loadMetadataMatch(parseOpenLibraryId(id)))

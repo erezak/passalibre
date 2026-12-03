@@ -14,6 +14,14 @@ const signInTimeout = 180_000
 const tokenTimeout = 15_000
 const responseLimit = 64 * 1024
 
+type CredentialStore = {
+  read(): Promise<string | undefined>
+  write(value: string): Promise<void>
+  clear(): Promise<void>
+}
+const validAccess = /^[a-zA-Z0-9._~+/\-]+=*$/
+const validRefresh = /^[\x21-\x7e]+$/
+
 type AccessToken = () => Promise<string>
 type Tokens = { access: string; refresh?: string; expiresAt?: number; refreshAt?: number }
 type Pending = {
@@ -24,7 +32,7 @@ type Pending = {
   timer: ReturnType<typeof setTimeout>
   listener?: Server
   used: boolean
-  resolve: (getAccessToken: AccessToken) => void
+  resolve: (tokens: Tokens) => void
   reject: (error: Error) => void
 }
 
@@ -67,13 +75,13 @@ async function readTokens(response: Response): Promise<Tokens> {
   }
   const token = JSON.parse(json)
   if (typeof token?.token_type !== 'string' || token.token_type.toLowerCase() !== 'bearer' ||
-      typeof token.access_token !== 'string' || !/^[a-zA-Z0-9._~+/\-]+=*$/.test(token.access_token)) throw new Error()
+      typeof token.access_token !== 'string' || !validAccess.test(token.access_token)) throw new Error()
   if (token.scope !== undefined) {
     if (typeof token.scope !== 'string') throw new Error()
     const scopes = new Set(token.scope.split(' '))
     if (!scopes.has(catalogScope) && (!scopes.has('read:catalog:data') || !scopes.has('read:catalog:search'))) throw new Error()
   }
-  const refresh = typeof token.refresh_token === 'string' && /^[\x21-\x7e]+$/.test(token.refresh_token)
+  const refresh = typeof token.refresh_token === 'string' && validRefresh.test(token.refresh_token)
     ? token.refresh_token
     : undefined
   const lifetime = typeof token.expires_in === 'number' && Number.isSafeInteger(token.expires_in) && token.expires_in >= 0
@@ -89,12 +97,35 @@ async function readTokens(response: Response): Promise<Tokens> {
   }
 }
 
-export function createHardcoverOAuth({ clientId, fetcher, openExternal }: {
+export function createHardcoverOAuth({ clientId, fetcher, openExternal, store }: {
   clientId: string
   fetcher: typeof fetch
   openExternal: (url: string) => Promise<void>
+  store?: CredentialStore
 }) {
   let pending: Pending | undefined
+  let credentials: Promise<AccessToken | undefined> | undefined
+
+  function save(tokens: Tokens) {
+    return store?.write(JSON.stringify({ version: 1, clientId, ...tokens }))
+  }
+
+  async function restore() {
+    const saved = await store?.read()
+    if (!saved) return
+    try {
+      const { version, clientId: savedClientId, access, refresh, expiresAt, refreshAt } = JSON.parse(saved)
+      if (version !== 1 || savedClientId !== clientId || typeof access !== 'string' || !validAccess.test(access) ||
+          (refresh !== undefined && (typeof refresh !== 'string' || !validRefresh.test(refresh))) ||
+          (expiresAt !== undefined && (!Number.isFinite(expiresAt) || expiresAt <= 0 ||
+            !Number.isFinite(refreshAt) || refreshAt <= 0 || refreshAt > expiresAt)) ||
+          (expiresAt === undefined && refreshAt !== undefined)) throw new Error()
+      if (!refresh && expiresAt !== undefined && expiresAt <= Date.now()) return
+      return getAccessToken({ access, refresh, expiresAt, refreshAt })
+    } catch {
+      throw new Error('Could not restore your Hardcover sign-in. Sign in again or disconnect to clear it.')
+    }
+  }
 
   async function exchange(parameters: Record<string, string>, cancellation?: AbortSignal) {
     const timeout = AbortSignal.timeout(tokenTimeout)
@@ -132,13 +163,17 @@ export function createHardcoverOAuth({ clientId, fetcher, openExternal }: {
       if (refreshing) return refreshing
       if (current.refresh && current.refreshAt !== undefined && now >= current.refreshAt) {
         const refreshToken = current.refresh
-        // Hardcover rotates refresh tokens. Replaying a spent token invalidates the chain.
-        current = { ...current, refresh: undefined }
-        refreshing = exchange({ grant_type: 'refresh_token', refresh_token: refreshToken })
-          .then(next => {
-            current = next
-            return current.access
-          })
+        // Remove the old refresh token from disk before the server can spend it.
+        // If the response is lost or the app exits, the old token must never be replayed.
+        const spent = { ...current, refresh: undefined }
+        refreshing = (async () => {
+          await save(spent)
+          current = spent
+          const next = await exchange({ grant_type: 'refresh_token', refresh_token: refreshToken })
+          await save(next)
+          current = next
+          return current.access
+        })()
           .catch(() => {
             if (current.expiresAt !== undefined && Date.now() < current.expiresAt) return current.access
             throw new Error('Your Hardcover session expired. Please sign in again.')
@@ -153,7 +188,7 @@ export function createHardcoverOAuth({ clientId, fetcher, openExternal }: {
     }
   }
 
-  function finish(flow: Pending, result: Error | AccessToken) {
+  function finish(flow: Pending, result: Error | Tokens) {
     if (pending !== flow) return
     pending = undefined
     clearTimeout(flow.timer)
@@ -191,7 +226,7 @@ export function createHardcoverOAuth({ clientId, fetcher, openExternal }: {
         redirect_uri: flow.redirectUri,
         code_verifier: flow.verifier,
       }, flow.controller.signal).then(
-        tokens => finish(flow, getAccessToken(tokens)),
+        tokens => finish(flow, tokens),
         error => finish(flow, error),
       )
     }
@@ -242,9 +277,9 @@ export function createHardcoverOAuth({ clientId, fetcher, openExternal }: {
   }
 
   return {
-    signIn(useCustomCallback: boolean): Promise<AccessToken> {
-      if (pending) return Promise.reject(new Error('A Hardcover sign-in is already in progress.'))
-      return new Promise((resolve, reject) => {
+    async signIn(useCustomCallback: boolean) {
+      if (pending) throw new Error('A Hardcover sign-in is already in progress.')
+      const tokens = await new Promise<Tokens>((resolve, reject) => {
         const flow: Pending = {
           state: randomBytes(24).toString('base64url'),
           verifier: randomBytes(32).toString('base64url'),
@@ -258,6 +293,27 @@ export function createHardcoverOAuth({ clientId, fetcher, openExternal }: {
         if (useCustomCallback) openBrowser(flow, customCallback)
         else listen(flow)
       })
+      if (store && (!tokens.refresh || tokens.expiresAt === undefined)) {
+        throw new Error('Hardcover did not provide a renewable sign-in. Please try again.')
+      }
+      await save(tokens)
+      const accessToken = getAccessToken(tokens)
+      credentials = Promise.resolve(accessToken)
+      return accessToken
+    },
+    getCredential() {
+      if (!credentials) {
+        const restoration = restore().catch(error => {
+          if (credentials === restoration) credentials = undefined
+          throw error
+        })
+        credentials = restoration
+      }
+      return credentials
+    },
+    async disconnect() {
+      await store?.clear()
+      credentials = Promise.resolve(undefined)
     },
     cancel() {
       if (pending) finish(pending, new Error('Hardcover sign-in was cancelled.'))

@@ -39,10 +39,8 @@ test('the compiled preload exposes the IPC bridge without Node module globals', 
   const lookup = { kind: 'title', title: 'New title', author: 'Grove, Ada' }
   await api.lookupBookMetadata(lookup)
   await api.isMetadataPluginConnected('hardcover')
-  await api.isMetadataPluginBrowserSignInAvailable('hardcover')
   await api.connectMetadataPluginWithBrowser('hardcover')
   await api.cancelMetadataPluginSignIn('hardcover')
-  await api.connectMetadataPlugin('hardcover', 'fixture-token')
   await api.lookupPluginMetadata('hardcover', lookup)
   await api.disconnectMetadataPlugin('hardcover')
   const proxy = { mode: 'direct' }
@@ -69,9 +67,8 @@ test('the compiled preload exposes the IPC bridge without Node module globals', 
     ['book-page', '', 0, 'title-asc', { series: 'Field Notes' }], ['trash-page', 100],
     ['move-books-to-trash', ['one', 'two']], ['restore-books', ['two']], ['book-details', 'one'],
     ['edit-book', 'one', metadata], ['lookup-book-metadata', lookup],
-    ['is-metadata-plugin-connected', 'hardcover'], ['is-metadata-plugin-browser-sign-in-available', 'hardcover'],
+    ['is-metadata-plugin-connected', 'hardcover'],
     ['connect-metadata-plugin-with-browser', 'hardcover'], ['cancel-metadata-plugin-sign-in', 'hardcover'],
-    ['connect-metadata-plugin', 'hardcover', 'fixture-token'],
     ['lookup-plugin-metadata', 'hardcover', lookup], ['disconnect-metadata-plugin', 'hardcover'], ['get-network-proxy'],
     ['set-network-proxy', proxy], ['test-metadata-connection'], ['create-book', metadata],
     ['attach-book-file', 'one'], ['replace-book-file', 'one', 'epub'],
@@ -580,9 +577,8 @@ test('the included Hardcover plugin connects explicitly and reuses metadata revi
   const calls = []
   const storage = new Map()
   let connected = false
-  api.isMetadataPluginBrowserSignInAvailable = async () => false
   api.isMetadataPluginConnected = async id => { equal(id, 'hardcover'); return connected }
-  api.connectMetadataPlugin = async (id, token) => { calls.push(['connect', id, token]); connected = true }
+  api.connectMetadataPluginWithBrowser = async id => { calls.push(['connect', id]); connected = true }
   api.disconnectMetadataPlugin = async id => { calls.push(['disconnect', id]); connected = false }
   api.lookupBookMetadata = async request => { calls.push(['open-library', request]); return [] }
   api.lookupPluginMetadata = async (id, request) => {
@@ -611,15 +607,12 @@ test('the included Hardcover plugin connects explicitly and reuses metadata revi
     await until(() => ok(button('Search Hardcover')))
     deepEqual(calls, [])
     button('Hardcover settings…').click()
-    await until(() => equal(query('input[type=password]')?.closest('fieldset').disabled, false))
-    const input = query('input[type=password]')
-    input.value = 'fixture-token'
-    button('Connect Hardcover').click()
+    await until(() => equal(button('Sign in with Hardcover')?.disabled, false))
+    equal(Boolean(query('input[type=password]')), false)
+    button('Sign in with Hardcover').click()
     await until(() => ok(button('Disconnect')))
-    equal(input.value, '')
-    equal(JSON.stringify([...storage]).includes('fixture-token'), false)
     button('Close').click()
-    await until(() => equal(Boolean(query('input[type=password]')), false))
+    await until(() => equal(Boolean(button('Sign in again with Hardcover')), false))
     button('Search Hardcover').click()
     await until(() => equal(query('.download-description .book-comments b')?.textContent, 'A Hardcover description.'))
     equal(query('.download-description img'), null)
@@ -630,7 +623,7 @@ test('the included Hardcover plugin connects explicitly and reuses metadata revi
     equal(calls.length, 2)
     button('Apply selected changes').click()
     await until(() => equal(Boolean(query('.metadata-download')), false))
-    deepEqual(calls, [['connect', 'hardcover', 'fixture-token'],
+    deepEqual(calls, [['connect', 'hardcover'],
       ['lookup', 'hardcover', { kind: 'title', title: book.title, author: book.authors[0] }],
       ['edit', '1', { title: book.title, authors: book.authors, additional: {
         comments, commentsFormat: 'html', identifiers: [{ type: 'hardcover', value: '42' }],
@@ -644,7 +637,6 @@ test('Hardcover settings start, cancel, and finish browser sign-in', async () =>
   const api = workspaceFixture()
   api.getNetworkProxy = async () => ({ mode: 'system' })
   api.isMetadataPluginConnected = async () => false
-  api.isMetadataPluginBrowserSignInAvailable = async () => true
   let pending
   api.connectMetadataPluginWithBrowser = id => {
     equal(id, 'hardcover')
