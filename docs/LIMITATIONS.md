@@ -4,7 +4,7 @@ Passalibre is an early v0.1 desktop MVP. This page describes current, verified b
 
 ## Availability and platforms
 
-- **No official distributions yet.** The repository contains source and local build/package commands. Desktop CI builds packages and smoke-tests source runs and the resulting packages on macOS, Windows, and Linux, but no official release or in-app update service is offered. A locally built package may be unsigned and may require operating-system security prompts; see [Building from source](BUILDING.md) for local packaging.
+- **Preview distributions.** Desktop CI builds and smoke-tests Apple silicon macOS, x64 Windows, and x64 Linux packages. The macOS preview lacks Developer ID signing and notarization, and the Windows installer is unsigned. Operating-system or organization policies may block installation. Updates are manual. See the [preview installation guide](PREVIEW-INSTALL.md).
 - **Platform coverage is not complete acceptance.** Automated checks do not replace accessibility, screen-reader, installation, and user-experience testing on every target device and configuration. These remain areas for follow-up.
 
 ## Books, formats, and reading

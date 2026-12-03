@@ -38,3 +38,10 @@ If any check fails or the candidate changes, stop, update the evidence, and repe
 ## Separate application-binary decision
 
 Source publication does **not** publish or endorse application installers. No official binary release, signing identity, update service, or release automation is authorized by this runbook. Before any official binary release, obtain a separate maintainer decision and complete the manual packaged-app acceptance, accessibility/platform review, signing and provenance decisions, and per-platform release checklist recorded in the [release readiness report](RELEASE-READINESS.md). Local packages may be unsigned; state that clearly if distributing them.
+
+
+### First installable preview
+
+The maintainer separately authorized the `v0.1.0-preview.1` prerelease and website download links. The release workflow runs on the approved release-notes change to `main`. It builds and smoke-tests the three exact platform packages, audits the locked dependencies, and scans for secrets before staging release assets. Only this workflow stages binaries as short-lived Actions artifacts. It checks the uploaded asset digests and resolves the version tag to the build commit before making the prerelease public.
+
+The preview uses unsigned Windows and non-notarized macOS builds. The [installation guide](PREVIEW-INSTALL.md) documents platform coverage and the distinction between checksum verification and publisher authentication. Installer smoke tests provide automated evidence. Manual acceptance on physical devices, screen-reader coverage, and signed distributions remain open for a stable release.
