@@ -73,6 +73,7 @@ figcaption, .shot-grid > a > span { display: flex; justify-content: space-betwee
 .shot-grid > a > span { color: var(--paper); }
 .start { padding-top: 0; }
 .start-panel { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, .88fr); align-items: center; gap: 1.8rem; background: #203629; border: 1px solid var(--line); border-radius: 1rem; padding: clamp(1.2rem, 4vw, 3rem); }
+.plugin-panel { margin-top: 1rem; }
 .preview-panel { margin-bottom: 1rem; padding: clamp(1.2rem, 4vw, 3rem); background: #203629; border: 1px solid var(--line); border-radius: 1rem; }
 .download-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; margin-top: 1.6rem; }
 .download-grid article { display: flex; flex-direction: column; align-items: flex-start; padding: clamp(1rem, 2.2vw, 1.6rem); background: var(--panel); border: 1px solid var(--line); border-radius: .64rem; }

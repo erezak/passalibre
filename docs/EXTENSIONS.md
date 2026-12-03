@@ -1,4 +1,14 @@
-# Extension manifests
+# Extensions
+
+## Included plugins
+
+Passalibre can ship first-party plugins in the application. Bundled plugins keep their own code, settings, and credentials and are versioned and tested with the app. Users can opt into integrations that contact external services.
+
+Hardcover is the first included metadata plugin. It performs read-only catalog lookups when you connect or explicitly search. See [Connect Hardcover](USER-GUIDE.md#connect-hardcover).
+
+Separate downloads make sense for community extensions, specialist integrations, and plugins with their own release cadence. Today, separately installed community extensions use declarative manifests for themes and commands. Executable community plugins would require source verification, limited permissions, and version compatibility checks before distribution.
+
+## Community extension manifests
 
 Copy a JSON file to the library's `extensions/` folder and restart Passalibre. It reads manifests at the top level of that folder. The sidebar lists errors for malformed JSON, duplicate IDs, unsupported contributions, versions other than 1, and manifests larger than 16 KiB. A failed manifest registers none of its contributions.
 

@@ -38,6 +38,10 @@ test('the compiled preload exposes the IPC bridge without Node module globals', 
   await api.editBook('one', metadata)
   const lookup = { kind: 'title', title: 'New title', author: 'Grove, Ada' }
   await api.lookupBookMetadata(lookup)
+  await api.isMetadataPluginConnected('hardcover')
+  await api.connectMetadataPlugin('hardcover', 'fixture-token')
+  await api.lookupPluginMetadata('hardcover', lookup)
+  await api.disconnectMetadataPlugin('hardcover')
   const proxy = { mode: 'direct' }
   await api.getNetworkProxy()
   await api.setNetworkProxy(proxy)
@@ -61,7 +65,9 @@ test('the compiled preload exposes the IPC bridge without Node module globals', 
   deepEqual(calls, [['workspace'], ['book-page', 'Ada Grove', 200, 'title-desc'],
     ['book-page', '', 0, 'title-asc', { series: 'Field Notes' }], ['trash-page', 100],
     ['move-books-to-trash', ['one', 'two']], ['restore-books', ['two']], ['book-details', 'one'],
-    ['edit-book', 'one', metadata], ['lookup-book-metadata', lookup], ['get-network-proxy'],
+    ['edit-book', 'one', metadata], ['lookup-book-metadata', lookup],
+    ['is-metadata-plugin-connected', 'hardcover'], ['connect-metadata-plugin', 'hardcover', 'fixture-token'],
+    ['lookup-plugin-metadata', 'hardcover', lookup], ['disconnect-metadata-plugin', 'hardcover'], ['get-network-proxy'],
     ['set-network-proxy', proxy], ['test-metadata-connection'], ['create-book', metadata],
     ['attach-book-file', 'one'], ['replace-book-file', 'one', 'epub'],
     ['move-book-formats-to-trash', 'one', ['epub', 'pdf']], ['restore-book-formats', 'one', ['pdf']],
@@ -554,6 +560,66 @@ test('download starts with the embedded ISBN and applies selected corrections af
       publisher: 'Open Press', rating: 4.5, comments: 'First paragraph.\n\nSecond paragraph.', commentsFormat: 'text', tags: ['Reading list', 'Literature'],
       identifiers: [{ type: 'identifier', value: '978-0-14-032872-1' }, { type: 'doi', value: '10.1000/example' }],
     } }]])
+  } finally {
+    window.close()
+  }
+})
+
+test('the included Hardcover plugin connects explicitly and reuses metadata review', async () => {
+  const book = { id: '1', title: 'The Folio', authors: ['Ada Grove'], importedAt: '2026-01-01' }
+  const api = workspaceFixture([book])
+  const calls = []
+  const storage = new Map()
+  let connected = false
+  api.isMetadataPluginConnected = async id => { equal(id, 'hardcover'); return connected }
+  api.connectMetadataPlugin = async (id, token) => { calls.push(['connect', id, token]); connected = true }
+  api.disconnectMetadataPlugin = async id => { calls.push(['disconnect', id]); connected = false }
+  api.lookupBookMetadata = async request => { calls.push(['open-library', request]); return [] }
+  api.lookupPluginMetadata = async (id, request) => {
+    calls.push(['lookup', id, structuredClone(request)])
+    if (!connected) throw new Error('Connect the plugin in Settings before searching.')
+    return [{ title: book.title, authors: book.authors, additional: {
+      comments: 'A Hardcover description.', identifiers: [{ type: 'hardcover', value: '42' }],
+    } }]
+  }
+  api.editBook = async (id, metadata) => {
+    calls.push(['edit', id, structuredClone(metadata)])
+    return { ...await api.bookDetails(id), ...metadata }
+  }
+  const window = await bootWorkspace(api, storage)
+  const query = selector => window.document.querySelector(selector)
+  const button = name => [...window.document.querySelectorAll('button')].find(item => item.textContent.trim() === name)
+  try {
+    await until(() => ok(query('.book-tile')))
+    query('.book-tile').click()
+    await until(() => ok(button('Download metadata…')))
+    button('Download metadata…').click()
+    await until(() => ok(button('Search Open Library')))
+    const source = query('.lookup-source select')
+    source.value = 'hardcover'
+    source.dispatchEvent(new window.Event('change', { bubbles: true }))
+    await until(() => ok(button('Search Hardcover')))
+    deepEqual(calls, [])
+    button('Hardcover settings…').click()
+    await until(() => equal(query('input[type=password]')?.closest('fieldset').disabled, false))
+    const input = query('input[type=password]')
+    input.value = 'fixture-token'
+    button('Connect Hardcover').click()
+    await until(() => ok(button('Disconnect')))
+    equal(input.value, '')
+    equal(JSON.stringify([...storage]).includes('fixture-token'), false)
+    button('Close').click()
+    await until(() => equal(Boolean(query('input[type=password]')), false))
+    button('Search Hardcover').click()
+    await until(() => match(query('.download-fields')?.textContent ?? '', /A Hardcover description/))
+    equal(calls.length, 2)
+    button('Apply selected changes').click()
+    await until(() => equal(Boolean(query('.metadata-download')), false))
+    deepEqual(calls, [['connect', 'hardcover', 'fixture-token'],
+      ['lookup', 'hardcover', { kind: 'title', title: book.title, author: book.authors[0] }],
+      ['edit', '1', { title: book.title, authors: book.authors, additional: {
+        comments: 'A Hardcover description.', commentsFormat: 'text', identifiers: [{ type: 'hardcover', value: '42' }],
+      } }]])
   } finally {
     window.close()
   }

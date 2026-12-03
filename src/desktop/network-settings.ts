@@ -8,6 +8,7 @@ import type { MetadataLookupRequest } from '../shared/metadata-lookup.js'
 import { parseNetworkProxy, type NetworkProxy } from '../shared/network-proxy.js'
 import { findBookCovers } from './cover-download.js'
 import { createOpenLibraryLookup } from './open-library.js'
+import { createIncludedPlugins } from './plugins/registry.js'
 
 const settingsFile = 'network-proxy.json'
 const settingsLimit = 4096
@@ -86,6 +87,7 @@ export function createMetadataNetwork(profile: string, metadataSession: Pick<Ses
     bypassCustomProtocolHandlers: true,
   })
   const lookup = createOpenLibraryLookup(request, now)
+  const plugins = createIncludedPlugins(request)
 
   async function apply(proxy: NetworkProxy) {
     const config = proxyConfig(proxy)
@@ -155,6 +157,23 @@ export function createMetadataNetwork(profile: string, metadataSession: Pick<Ses
           }
           throw new Error('Could not save the proxy settings.')
         }
+      })
+    },
+
+    isMetadataPluginConnected: plugins.connected,
+    connectMetadataPlugin(id: unknown, token: unknown) {
+      return run(async () => {
+        if (!configured) throw new Error(unavailable)
+        await plugins.connect(id, token)
+      })
+    },
+    disconnectMetadataPlugin(id: unknown) {
+      return run(async () => plugins.disconnect(id))
+    },
+    lookupPluginMetadata(id: unknown, request: MetadataLookupRequest) {
+      return run(async () => {
+        if (!configured) throw new Error(unavailable)
+        return plugins.lookup(id, request)
       })
     },
 

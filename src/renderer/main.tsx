@@ -12,6 +12,8 @@ import { BulkMetadata } from './bulk-metadata'
 import { BookConversion } from './book-conversion'
 import type { BulkMetadataChange } from '../shared/bulk-metadata'
 import { NetworkSettings } from './network-settings'
+import { PluginSettings } from './plugin-settings'
+import { includedMetadataPlugins, type MetadataPluginId } from '../shared/included-plugins'
 import { WorkspaceDialog } from './workspace-dialog'
 import { VirtualBookGrid } from './virtual-book-grid'
 import { LibraryFilters } from './library-filters'
@@ -350,6 +352,8 @@ function App({ api }: { api: DesktopApi }) {
   const [conversionTarget, setConversionTarget] = useState<BookDetails>()
   const [bulkEdit, setBulkEdit] = useState<string[]>()
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [pluginSettings, setPluginSettings] = useState<MetadataPluginId>()
+  const selectedPlugin = includedMetadataPlugins.find(plugin => plugin.id === pluginSettings)
   const [filtersOpen, setFiltersOpen] = useState(false)
   const [savedViewsOpen, setSavedViewsOpen] = useState(false)
   const [savedViews, setSavedViews] = useState(loadSavedViews)
@@ -419,7 +423,7 @@ function App({ api }: { api: DesktopApi }) {
   }, [activeTab.id, api, selected, refresh, trashOpen])
 
   useEffect(() => {
-    if (!selected || trashOpen || checked || reader || downloadTarget || coverTarget || conversionTarget || settingsOpen) return
+    if (!selected || trashOpen || checked || reader || downloadTarget || coverTarget || conversionTarget || settingsOpen || pluginSettings) return
     function shortcut(event: globalThis.KeyboardEvent) {
       if (event.defaultPrevented || event.repeat || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
       if (event.key !== 'e' && event.key !== 'v') return
@@ -436,7 +440,7 @@ function App({ api }: { api: DesktopApi }) {
     }
     window.addEventListener('keydown', shortcut)
     return () => window.removeEventListener('keydown', shortcut)
-  }, [selected, trashOpen, checked, detailsId, reader, downloadTarget, coverTarget, conversionTarget, settingsOpen, book?.title])
+  }, [selected, trashOpen, checked, detailsId, reader, downloadTarget, coverTarget, conversionTarget, settingsOpen, pluginSettings, book?.title])
 
   useEffect(() => {
     const keep = new Set([...session.tabs, ...session.closed].map(tab => tab.id))
@@ -951,13 +955,14 @@ function App({ api }: { api: DesktopApi }) {
       {coverTarget && <CoverDownload key={coverTarget.id} book={coverTarget} api={api}
         apply={(token, index) => applyCover(coverTarget.id, token, index)} close={() => setCoverTarget(undefined)} />}
       {downloadTarget && <MetadataDownload key={downloadTarget.id} book={downloadTarget} lookup={api.lookupBookMetadata}
-        loadMatch={api.loadMetadataMatch}
+        loadMatch={api.loadMetadataMatch} lookupPlugin={api.lookupPluginMetadata} openPlugin={setPluginSettings}
         save={metadata => saveBook(downloadTarget.id, metadata)} close={() => setDownloadTarget(undefined)}
         openSettings={() => setSettingsOpen(true)} />}
       {filtersOpen && <LibraryFilters filters={filters} apply={applyFilters} close={() => setFiltersOpen(false)} />}
       {savedViewsOpen && <SavedViewsDialog views={savedViews} active={{ query, filters, sort, view }}
         canOpen={hasTabSpace(session)} change={changeSavedViews} open={openSavedView} close={() => setSavedViewsOpen(false)} />}
-      {settingsOpen && <NetworkSettings api={api} close={() => setSettingsOpen(false)} />}
+      {settingsOpen && <NetworkSettings api={api} close={() => setSettingsOpen(false)} openPlugin={setPluginSettings} />}
+      {selectedPlugin && <PluginSettings api={api} plugin={selectedPlugin} close={() => setPluginSettings(undefined)} />}
     </div>
   )
 }
