@@ -54,14 +54,18 @@ test('Hardcover sends title and author as a variable and preserves search result
     const call = JSON.parse(request.body)
     calls.push(call)
     if (calls.length === 1) return graphql({ search: { ids: [51, 72, 51, null], error: null } })
-    return graphql({ books: [{ id: 72, title: 'Other Book', release_date: '2024-02-31', pages: -5 }, { id: 83, title: 'Unrequested' }, book] })
+    return graphql({ books: [{ id: 72, title: 'Other Book', description: '<p><b>A formatted description.</b></p>', release_date: '2024-02-31', pages: -5 }, { id: 83, title: 'Unrequested' }, book] })
   })
   const result = await plugin.lookup({ kind: 'title', title: ' A { Book } ', author: ' A. Writer ' }, token)
   assert.deepEqual(calls.map(call => call.variables), [{ query: 'A { Book } A. Writer' }, { ids: [51, 72] }])
   assert.match(calls[0].query, /query_type: "book"/)
   assert.doesNotMatch(calls[0].query, /A\. Writer/)
   assert.deepEqual(result.map(match => match.title), ['A Book', 'Other Book'])
-  assert.deepEqual(result[1].additional, { identifiers: [{ type: 'hardcover', value: '72' }] })
+  assert.deepEqual(result[1].additional, {
+    identifiers: [{ type: 'hardcover', value: '72' }],
+    comments: '<p><b>A formatted description.</b></p>',
+    commentsFormat: 'html',
+  })
 })
 
 test('Hardcover handles empty results and validates ISBN before any request', async () => {

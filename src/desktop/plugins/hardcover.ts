@@ -1,3 +1,4 @@
+import { hasCommentHtml } from '../../shared/comment-format.js'
 import { maxBookAuthors, maxBookCommentsLength, maxBookMetadataLength, parseAdditionalBookMetadata } from '../../shared/contracts.js'
 import { normalizeIsbn, parseMetadataLookupRequest, type MetadataLookupRequest, type MetadataMatch } from '../../shared/metadata-lookup.js'
 
@@ -121,7 +122,7 @@ function toMatch(book: Record<string, unknown>, edition?: Record<string, unknown
     pages: positiveInteger(pages) ? pages : undefined,
     languages: language ? [language] : undefined,
     comments,
-    commentsFormat: comments ? 'text' : undefined,
+    commentsFormat: comments ? (hasCommentHtml(comments) ? 'html' : 'text') : undefined,
   })
   return { title, ...(authors.length ? { authors } : {}), ...(firstPublished ? { firstPublished } : {}), additional }
 }

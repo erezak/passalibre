@@ -1,6 +1,7 @@
 import { createElement, useMemo, useState, type FormEvent, type ReactNode } from 'react'
 import { bookTextFields, maxBookAuthors, maxBookCommentsLength, maxBookMetadataLength, parseBookMetadata,
   type AdditionalBookMetadata, type BookDetails, type BookMetadata } from '../shared/contracts'
+import { hasCommentHtml } from '../shared/comment-format'
 import { isBookIsbn, isIsbnType, normalizeIsbn } from '../shared/metadata-lookup'
 
 const textFields = Object.keys(bookTextFields) as (keyof typeof bookTextFields)[]
@@ -170,9 +171,17 @@ function formatComment(html: string): ReactNode[] {
   return render(template.content.childNodes, 0)
 }
 
-function BookComments({ comments, format }: { comments: string; format?: 'text' | 'html' }) {
+export function BookComments({ comments, format }: { comments: string; format?: 'text' | 'html' }) {
   const content = useMemo(() => format === 'html' ? formatComment(comments) : comments, [comments, format])
   return <div className={'book-comments' + (format === 'html' ? '' : ' plain-comments')} dir="auto">{content}</div>
+}
+
+export function displayCommentFormat(meta: AdditionalBookMetadata) {
+  // Early Hardcover imports stored all descriptions as plain text.
+  if (meta.commentsFormat === 'text' && meta.comments?.startsWith('<') &&
+      hasCommentHtml(meta.comments) && /<\/[a-z][a-z0-9]*\s*>/i.test(meta.comments) &&
+      meta.identifiers?.some(({ type }) => type === 'hardcover')) return 'html'
+  return meta.commentsFormat
 }
 
 const fileSize = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 })
@@ -205,7 +214,7 @@ export function MetadataDetails({ book }: { book: BookDetails }) {
     <dl>{fields.filter(([, value]) => value !== undefined && value !== '' && (!Array.isArray(value) || value.length)).map(([label, value]) =>
       <div key={label}><dt>{label}</dt><dd dir="auto">{value}</dd></div>)}</dl>
     {meta.comments && <section className="comments-section" aria-label="Comments">
-      <h3>Comments</h3><BookComments comments={meta.comments} format={meta.commentsFormat} />
+      <h3>Comments</h3><BookComments comments={meta.comments} format={displayCommentFormat(meta)} />
     </section>}
   </>
 }
