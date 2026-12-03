@@ -8,6 +8,7 @@ import type { MetadataLookupRequest } from '../shared/metadata-lookup.js'
 import { parseNetworkProxy, type NetworkProxy } from '../shared/network-proxy.js'
 import { findBookCovers } from './cover-download.js'
 import { createOpenLibraryLookup } from './open-library.js'
+import type { createHardcoverCredentialStore } from './plugins/hardcover-credentials.js'
 import { createHardcoverOAuth } from './plugins/hardcover-oauth.js'
 import { createIncludedPlugins } from './plugins/registry.js'
 
@@ -76,6 +77,8 @@ type AppProxyTargets = {
     clientId: string
     openExternal: (url: string) => Promise<void>
     useCustomCallback: () => boolean
+    store?: ReturnType<typeof createHardcoverCredentialStore>
+    checkStorage?: () => Promise<void>
   }
   fetchCoverRedirect?: (url: URL, init?: RequestInit) => Promise<Response>
 }
@@ -86,6 +89,7 @@ export function createMetadataNetwork(profile: string, metadataSession: Pick<Ses
   let current = defaultProxy
   let configured = false
   let active = false
+  let signInAttempt: AbortController | undefined
   const request = (url: URL | RequestInfo, init?: RequestInit) => metadataSession.fetch(String(url), {
     ...init,
     cache: 'no-store',
@@ -168,32 +172,41 @@ export function createMetadataNetwork(profile: string, metadataSession: Pick<Ses
       })
     },
 
-    isMetadataPluginConnected: plugins.connected,
-    isMetadataPluginBrowserSignInAvailable: (id: unknown) => id === 'hardcover' && Boolean(hardcover),
+    async isMetadataPluginConnected(id: unknown) {
+      return id === 'hardcover' && Boolean(await hardcover?.getCredential())
+    },
     connectMetadataPluginWithBrowser(id: unknown) {
       if (id !== 'hardcover' || !oauth || !hardcover) throw new Error('Browser sign-in is unavailable for this plugin.')
       return run(async () => {
         if (!configured) throw new Error(unavailable)
-        await plugins.connectWithBrowser(id, () => hardcover.signIn(oauth.useCustomCallback()))
+        const attempt = new AbortController()
+        signInAttempt = attempt
+        try {
+          await oauth.checkStorage?.()
+          if (attempt.signal.aborted) throw new Error('Hardcover sign-in was cancelled.')
+          await hardcover.signIn(oauth.useCustomCallback())
+        } finally {
+          signInAttempt = undefined
+        }
       })
     },
     cancelMetadataPluginSignIn(id: unknown) {
-      if (id === 'hardcover') hardcover?.cancel()
+      if (id !== 'hardcover') return
+      signInAttempt?.abort()
+      hardcover?.cancel()
     },
     acceptHardcoverCallback: (url: string) => hardcover?.acceptDeepLink(url) ?? false,
-    connectMetadataPlugin(id: unknown, token: unknown) {
-      return run(async () => {
-        if (!configured) throw new Error(unavailable)
-        await plugins.connect(id, token)
-      })
-    },
     disconnectMetadataPlugin(id: unknown) {
-      return run(async () => plugins.disconnect(id))
+      if (id !== 'hardcover' || !hardcover) throw new Error('Browser sign-in is unavailable for this plugin.')
+      return run(() => hardcover.disconnect())
     },
     lookupPluginMetadata(id: unknown, request: MetadataLookupRequest) {
       return run(async () => {
         if (!configured) throw new Error(unavailable)
-        return plugins.lookup(id, request)
+        if (id !== 'hardcover') throw new Error('Unknown included plugin.')
+        const accessToken = await hardcover?.getCredential()
+        if (!accessToken) throw new Error('Sign in to Hardcover in Settings before searching.')
+        return plugins.lookup(id, request, await accessToken())
       })
     },
 

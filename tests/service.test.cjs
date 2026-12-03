@@ -543,59 +543,20 @@ test('metadata networking prevents route changes and connection tests during an 
   deepEqual(await network.setNetworkProxy({ mode: 'direct' }), { mode: 'direct' })
 })
 
-test('included plugin credentials are session-only and Hardcover uses the configured metadata proxy', async t => {
-  const profile = await mkdtemp(join(tmpdir(), 'passalibre-plugin-proxy-'))
-  t.after(() => rm(profile, { recursive: true, force: true }))
-  const file = join(profile, 'network-proxy.json')
-  await writeFile(file, '{malformed')
-  const calls = []
-  let route
-  const session = {
-    async setProxy(config) { route = config.mode },
-    async closeAllConnections() {},
-    async fetch(url, options) {
-      const { query } = JSON.parse(options.body)
-      const authorization = new Headers(options.headers).get('authorization')
-      calls.push({ url, authorization, route })
-      if (authorization === 'Bearer rejected-token') return new Response(null, { status: 403 })
-      return Response.json({ data: query.includes('TestHardcoverConnection') ? { books: [{ id: 1 }] } : { search: { ids: [] } } })
-    },
-  }
-  const network = createMetadataNetwork(profile, session)
-  const request = { kind: 'title', title: 'A Book' }
-  await rejects(network.connectMetadataPlugin('hardcover', 'example-token'), /proxy settings/)
-  deepEqual(calls, [])
-  await network.setNetworkProxy({ mode: 'custom', url: 'http://127.0.0.1:9051' })
-  await rejects(network.lookupPluginMetadata('unknown', request), /Unknown included plugin/)
-  await rejects(network.lookupPluginMetadata('hardcover', request), /Connect the plugin/)
-  await rejects(network.connectMetadataPlugin('hardcover', 'bad\nheader'), /valid API token/)
-  deepEqual(calls, [])
-  await network.connectMetadataPlugin('hardcover', 'Bearer example-token')
-  equal(network.isMetadataPluginConnected('hardcover'), true)
-  await rejects(network.connectMetadataPlugin('hardcover', 'rejected-token'), /authenticate/)
-  deepEqual(await network.lookupPluginMetadata('hardcover', request), [])
-  await network.disconnectMetadataPlugin('hardcover')
-  equal(network.isMetadataPluginConnected('hardcover'), false)
-  equal(createMetadataNetwork(profile, session).isMetadataPluginConnected('hardcover'), false)
-  deepEqual(calls, ['example-token', 'rejected-token', 'example-token'].map(token => ({
-    url: 'https://api.hardcover.app/v1/graphql', authorization: 'Bearer ' + token, route: 'fixed_servers',
-  })))
-  deepEqual(await readdir(profile), ['network-proxy.json'])
-})
-
-test('Hardcover browser sign-in sends its exchange and subsequent lookup through the saved proxy', async t => {
+test('Hardcover restores browser sign-in on restart and uses the saved proxy', async t => {
   const profile = await mkdtemp(join(tmpdir(), 'passalibre-browser-signin-'))
   t.after(() => rm(profile, { recursive: true, force: true }))
   const browser = Promise.withResolvers()
   const calls = []
   let route
-  const network = createMetadataNetwork(profile, {
+  let stored
+  const createNetwork = () => createMetadataNetwork(profile, {
     async setProxy(config) { route = config.mode },
     async closeAllConnections() {},
     async fetch(url, options) {
       const headers = new Headers(options.headers)
       calls.push([url, route, headers.get('authorization'), options.redirect, options.cache])
-      if (url.endsWith('/oauth2/token')) return Response.json({ access_token: 'session-token', token_type: 'Bearer', expires_in: 60 })
+      if (url.endsWith('/oauth2/token')) return Response.json({ access_token: 'session-token', refresh_token: 'renewal-fixture', token_type: 'Bearer', expires_in: 60 })
       return Response.json({ data: { search: { ids: [] } } })
     },
   }, undefined, {
@@ -603,10 +564,21 @@ test('Hardcover browser sign-in sends its exchange and subsequent lookup through
       clientId: 'test-public-client',
       async openExternal(url) { browser.resolve(new URL(url)) },
       useCustomCallback: () => true,
+      store: {
+        async write(value) { stored = value },
+        async read() { return stored },
+        async clear() { stored = undefined },
+      },
     },
   })
+  await writeFile(join(profile, 'network-proxy.json'), '{malformed')
+  const network = createNetwork()
+  const request = { kind: 'title', title: 'A book' }
+  await rejects(network.connectMetadataPluginWithBrowser('hardcover'), /proxy settings/)
   await network.setNetworkProxy({ mode: 'custom', url: 'http://127.0.0.1:9051' })
-  equal(network.isMetadataPluginBrowserSignInAvailable('hardcover'), true)
+  await rejects(network.lookupPluginMetadata('unknown', request), /Unknown included plugin/)
+  await rejects(network.lookupPluginMetadata('hardcover', request), /Sign in to Hardcover/)
+  deepEqual(calls, [])
   const signIn = network.connectMetadataPluginWithBrowser('hardcover')
   const authorize = await browser.promise
   equal(authorize.origin, 'https://hardcover.app')
@@ -615,10 +587,13 @@ test('Hardcover browser sign-in sends its exchange and subsequent lookup through
     iss: 'https://api.hardcover.app' }).toString()
   equal(network.acceptHardcoverCallback(callback.href), true)
   await signIn
-  equal(network.isMetadataPluginConnected('hardcover'), true)
-  deepEqual(await network.lookupPluginMetadata('hardcover', { kind: 'title', title: 'A book' }), [])
-  await network.disconnectMetadataPlugin('hardcover')
-  equal(network.isMetadataPluginConnected('hardcover'), false)
+  equal(await network.isMetadataPluginConnected('hardcover'), true)
+  const restarted = createNetwork()
+  equal(await restarted.isMetadataPluginConnected('hardcover'), true)
+  equal(calls.length, 1)
+  deepEqual(await restarted.lookupPluginMetadata('hardcover', request), [])
+  await restarted.disconnectMetadataPlugin('hardcover')
+  equal(await createNetwork().isMetadataPluginConnected('hardcover'), false)
   deepEqual(calls, [
     ['https://api.hardcover.app/oauth2/token', 'fixed_servers', null, 'error', 'no-store'],
     ['https://api.hardcover.app/v1/graphql', 'fixed_servers', 'Bearer session-token', 'error', 'no-store'],

@@ -8,7 +8,7 @@ const requestTimeout = 8_000
 const responseLimit = 1024 * 1024
 const invalidResponse = 'Hardcover returned an invalid response.'
 const unavailable = 'Could not reach Hardcover. Try again later.'
-const rejectedToken = 'Hardcover could not authenticate. Check your API token.'
+const rejectedToken = 'Hardcover could not authenticate. Sign in again in Passalibre Settings.'
 
 const bookFields = `
   id title description release_year release_date pages
@@ -33,7 +33,6 @@ const searchQuery = `query SearchHardcover($query: String!) {
 const booksQuery = `query LoadHardcoverBooks($ids: [Int!]!) {
   books(where: { id: { _in: $ids } }, limit: ${resultLimit}) { ${bookFields} }
 }`
-const connectionQuery = 'query TestHardcoverConnection { books(limit: 1) { id } }'
 
 function record(value: unknown): Record<string, unknown> | undefined {
   if (value && typeof value === 'object' && !Array.isArray(value)) return value as Record<string, unknown>
@@ -191,10 +190,6 @@ export function createHardcoverPlugin(fetcher = fetch) {
   }
 
   return {
-    async testConnection(token: string): Promise<void> {
-      const data = await request(connectionQuery, {}, token, AbortSignal.timeout(requestTimeout))
-      if (!Array.isArray(data.books) || !bookId(record(data.books[0])?.id)) throw new Error(invalidResponse)
-    },
     async lookup(value: MetadataLookupRequest, token: string): Promise<MetadataMatch[]> {
       const lookup = parseMetadataLookupRequest(value)
       const signal = AbortSignal.timeout(requestTimeout)

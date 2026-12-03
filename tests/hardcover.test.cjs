@@ -79,28 +79,20 @@ test('Hardcover handles empty results and validates ISBN before any request', as
   assert.equal(requests, 1)
 })
 
-test('Hardcover verifies credentials without requesting profile metadata and emits only public failures', async () => {
-  const plugin = createHardcoverPlugin(async (_url, request) => {
-    const { query, variables } = JSON.parse(request.body)
-    assert.equal(query, 'query TestHardcoverConnection { books(limit: 1) { id } }')
-    assert.deepEqual(variables, {})
-    assert.equal(request.headers.Authorization, `Bearer ${token}`)
-    return graphql({ books: [{ id: 321 }] })
-  })
-  await plugin.testConnection(token)
+test('Hardcover returns only public error messages for unsuccessful lookups', async () => {
   const sensitive = `private detail ${token}`
   const cases = [
     [async () => { throw new Error(sensitive) }, /Could not reach Hardcover/],
-    [async () => new Response(sensitive, { status: 401 }), /Check your API token/],
+    [async () => new Response(sensitive, { status: 401 }), /Sign in again/],
     [async () => new Response(sensitive, { status: 429 }), /temporarily busy/],
-    [async () => Response.json({ errors: [{ message: sensitive, extensions: { code: 'invalid-jwt' } }] }), /Check your API token/],
+    [async () => Response.json({ errors: [{ message: sensitive, extensions: { code: 'invalid-jwt' } }] }), /Sign in again/],
     [async () => Response.json({ errors: [{ message: sensitive }] }), /invalid response/],
-    [async () => graphql({ books: [] }), /invalid response/],
+    [async () => graphql({}), /invalid response/],
     [async () => new Response(sensitive), /invalid response/],
     [async () => new Response(`{"data":"${'x'.repeat(1024 * 1024)}"}`, { headers: { 'Content-Type': 'application/json' } }), /invalid response/],
   ]
   for (const [fetcher, expected] of cases) {
-    await assert.rejects(createHardcoverPlugin(fetcher).testConnection(token), error => {
+    await assert.rejects(createHardcoverPlugin(fetcher).lookup({ kind: 'title', title: 'A Book' }, token), error => {
       assert.match(error.message, expected)
       assert.ok(!error.message.includes(token))
       return true

@@ -315,10 +315,8 @@ export interface DesktopApi {
   editBooks(ids: string[], change: BulkMetadataChange): Promise<number>
   lookupBookMetadata(request: MetadataLookupRequest): Promise<MetadataMatch[]>
   isMetadataPluginConnected(id: MetadataPluginId): Promise<boolean>
-  isMetadataPluginBrowserSignInAvailable(id: MetadataPluginId): Promise<boolean>
   connectMetadataPluginWithBrowser(id: MetadataPluginId): Promise<void>
   cancelMetadataPluginSignIn(id: MetadataPluginId): Promise<void>
-  connectMetadataPlugin(id: MetadataPluginId, token: string): Promise<void>
   disconnectMetadataPlugin(id: MetadataPluginId): Promise<void>
   lookupPluginMetadata(id: MetadataPluginId, request: MetadataLookupRequest): Promise<MetadataMatch[]>
   loadMetadataMatch(id: string): Promise<AdditionalBookMetadata>

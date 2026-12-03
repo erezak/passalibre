@@ -230,3 +230,48 @@ test('Hardcover OAuth checks catalog permissions when the provider reports grant
     await assert.rejects(signIn, /could not complete sign-in/)
   }
 })
+
+test('Hardcover refresh rotation is saved across restarts and a lost response cannot replay an old token', async t => {
+  let stored
+  let requests = 0
+  let loseResponse = false
+  const clock = t.mock.method(Date, 'now', () => 100_000)
+  const browser = Promise.withResolvers()
+  const create = () => createHardcoverOAuth({
+    clientId,
+    async openExternal(url) { browser.resolve(new URL(url)) },
+    store: {
+      async read() { return stored },
+      async write(value) { stored = value },
+      async clear() { stored = undefined },
+    },
+    async fetcher(_url, init) {
+      const request = new URLSearchParams(init.body)
+      if (request.get('grant_type') === 'refresh_token') {
+        assert.equal(Object.hasOwn(JSON.parse(stored), 'refresh'), false)
+        assert.equal(request.get('refresh_token'), requests === 1 ? 'first-refresh' : 'rotated-refresh')
+      }
+      requests++
+      if (loseResponse) throw new Error('Response lost')
+      return makeTokens({ access_token: 'access-' + requests, expires_in: 10,
+        refresh_token: requests === 1 ? 'first-refresh' : 'rotated-refresh' })
+    },
+  })
+  const oauth = create()
+  t.after(() => oauth.cancel())
+  const flow = oauth.signIn(true)
+  oauth.acceptDeepLink(callback(await browser.promise))
+  await flow
+  clock.mock.mockImplementation(() => 110_000)
+  const renewed = await create().getCredential()
+  assert.equal(await renewed(), 'access-2')
+  assert.equal(JSON.parse(stored).refresh, 'rotated-refresh')
+  assert.equal(await (await create().getCredential())(), 'access-2')
+  clock.mock.mockImplementation(() => 119_500)
+  loseResponse = true
+  assert.equal(await (await create().getCredential())(), 'access-2')
+  assert.equal(Object.hasOwn(JSON.parse(stored), 'refresh'), false)
+  clock.mock.mockImplementation(() => 120_000)
+  assert.equal(await create().getCredential(), undefined)
+  assert.equal(requests, 3)
+})
