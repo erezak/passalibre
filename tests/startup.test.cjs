@@ -355,32 +355,34 @@ test('the reader resumes a chapter and its scroll position only for the same EPU
   })
 })
 
-test('rich metadata comments keep formatting and discard active markup', async () => {
-  const fixture = workspaceFixture([{
-    id: '1', title: 'The Folio', authors: [], importedAt: '2024-10-01T00:00:00.000Z', hasCover: false,
-    additional: { commentsFormat: 'html', comments: '<p onclick="alert(1)"><strong>First</strong><br>' +
-      '<a href="https://example.invalid/">Second</a><script>Third</script>' +
-      '<img src="https://example.invalid/image"><svg><text>Fourth</text></svg></p>' },
-  }])
-  const window = await bootWorkspace(fixture)
-  try {
-    const book = await until(() => {
-      const button = window.document.querySelector('.book-tile')
-      ok(button)
-      return button
-    })
-    book.click()
-    await until(() => {
-      const comments = window.document.querySelector('.book-comments')
-      equal(comments?.textContent, 'FirstSecond')
-      equal(comments.querySelector('strong')?.textContent, 'First')
-      ok(comments.querySelector('br'))
-      equal(comments.querySelector('script, [onclick], a, img, svg'), null)
-    })
-  } finally {
-    window.close()
-  }
-})
+for (const format of ['html', 'text']) {
+  test(`metadata comments render safely for ${format === 'html' ? 'HTML' : 'legacy Hardcover'} descriptions`, async () => {
+    const fixture = workspaceFixture([{
+      id: '1', title: 'The Folio', authors: [], importedAt: '2024-10-01T00:00:00.000Z', hasCover: false,
+      additional: { commentsFormat: format, identifiers: [{ type: 'hardcover', value: '42' }], comments: '<p onclick="alert(1)"><strong>First</strong><br>' +
+        '<a href="https://example.invalid/">Second</a><script>Third</script>' +
+        '<img src="https://example.invalid/image"><svg><text>Fourth</text></svg></p>' },
+    }])
+    const window = await bootWorkspace(fixture)
+    try {
+      const book = await until(() => {
+        const button = window.document.querySelector('.book-tile')
+        ok(button)
+        return button
+      })
+      book.click()
+      await until(() => {
+        const comments = window.document.querySelector('.book-comments')
+        equal(comments?.textContent, 'FirstSecond')
+        equal(comments.querySelector('strong')?.textContent, 'First')
+        ok(comments.querySelector('br'))
+        equal(comments.querySelector('script, [onclick], a, img, svg'), null)
+      })
+    } finally {
+      window.close()
+    }
+  })
+}
 
 test('the inspector replaces a selected format and recovers from cancelled and failed attempts', async () => {
   const book = {
@@ -566,7 +568,9 @@ test('download starts with the embedded ISBN and applies selected corrections af
 })
 
 test('the included Hardcover plugin connects explicitly and reuses metadata review', async () => {
-  const book = { id: '1', title: 'The Folio', authors: ['Ada Grove'], importedAt: '2026-01-01' }
+  const comments = '<p><b>A Hardcover description.</b><img src="https://example.invalid/cover"></p>'
+  const book = { id: '1', title: 'The Folio', authors: ['Ada Grove'], importedAt: '2026-01-01',
+    additional: { comments, commentsFormat: 'text' } }
   const api = workspaceFixture([book])
   const calls = []
   const storage = new Map()
@@ -579,7 +583,7 @@ test('the included Hardcover plugin connects explicitly and reuses metadata revi
     calls.push(['lookup', id, structuredClone(request)])
     if (!connected) throw new Error('Connect the plugin in Settings before searching.')
     return [{ title: book.title, authors: book.authors, additional: {
-      comments: 'A Hardcover description.', identifiers: [{ type: 'hardcover', value: '42' }],
+      comments, commentsFormat: 'html', identifiers: [{ type: 'hardcover', value: '42' }],
     } }]
   }
   api.editBook = async (id, metadata) => {
@@ -611,14 +615,19 @@ test('the included Hardcover plugin connects explicitly and reuses metadata revi
     button('Close').click()
     await until(() => equal(Boolean(query('input[type=password]')), false))
     button('Search Hardcover').click()
-    await until(() => match(query('.download-fields')?.textContent ?? '', /A Hardcover description/))
+    await until(() => equal(query('.download-description .book-comments b')?.textContent, 'A Hardcover description.'))
+    equal(query('.download-description img'), null)
+    const description = [...window.document.querySelectorAll('.download-fields label')]
+      .find(label => label.querySelector('strong')?.textContent === 'Description').querySelector('input')
+    equal(description.checked, false)
+    description.click()
     equal(calls.length, 2)
     button('Apply selected changes').click()
     await until(() => equal(Boolean(query('.metadata-download')), false))
     deepEqual(calls, [['connect', 'hardcover', 'fixture-token'],
       ['lookup', 'hardcover', { kind: 'title', title: book.title, author: book.authors[0] }],
       ['edit', '1', { title: book.title, authors: book.authors, additional: {
-        comments: 'A Hardcover description.', commentsFormat: 'text', identifiers: [{ type: 'hardcover', value: '42' }],
+        comments, commentsFormat: 'html', identifiers: [{ type: 'hardcover', value: '42' }],
       } }]])
   } finally {
     window.close()

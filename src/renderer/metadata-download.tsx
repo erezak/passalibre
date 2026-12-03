@@ -1,6 +1,7 @@
-import { useState, type FormEvent } from 'react'
+import { Fragment, useState, type FormEvent } from 'react'
 import { maxBookAuthors, maxBookMetadataLength, parseBookMetadata, type AdditionalBookMetadata, type BookDetails, type BookMetadata, type DesktopApi } from '../shared/contracts'
 import { isBookIsbn, normalizeIsbn, parseMetadataLookupRequest, type MetadataMatch } from '../shared/metadata-lookup'
+import { BookComments, displayCommentFormat } from './metadata-editor'
 import { WorkspaceDialog } from './workspace-dialog'
 import { includedMetadataPlugins, type MetadataPluginId } from '../shared/included-plugins'
 
@@ -52,7 +53,8 @@ function previewFields(book: BookDetails, match: MetadataMatch) {
     const current = field.key === 'title' ? book.title : field.key === 'authors' ? book.authors.join(', ') :
       displayValue(book.additional[field.key])
     return { ...field, current }
-  }).filter(({ current, value }) => current !== value)
+  }).filter(({ key, current, value }) => current !== value || (key === 'comments' &&
+    (book.additional.commentsFormat ?? 'text') !== (match.additional.commentsFormat ?? 'text')))
 }
 
 function mergeMetadata(book: BookDetails, match: MetadataMatch, chosen: ReadonlySet<DownloadField>) {
@@ -64,7 +66,7 @@ function mergeMetadata(book: BookDetails, match: MetadataMatch, chosen: Readonly
   }
   if (chosen.has('comments') && match.additional.comments) {
     additional.comments = match.additional.comments
-    additional.commentsFormat = 'text'
+    additional.commentsFormat = match.additional.commentsFormat ?? 'text'
   }
   if (chosen.has('tags') && match.additional.tags?.length) {
     additional.tags = appendValues(additional.tags, match.additional.tags, tagIdentity)
@@ -250,18 +252,32 @@ export function MetadataDownload({ book, lookup, loadMatch, lookupPlugin, save, 
         {!loadingMatch && fields.length === 0 && <p role="status">This match has no new details to apply.</p>}
         {fields.length > 0 && <fieldset className="download-fields" disabled={unavailable}>
           <legend>Suggested changes</legend>
-          {fields.map(({ key, label, value, current }) => <label key={key}>
-            <input type="checkbox" checked={chosen.has(key)} onChange={event => {
-              const updated = new Set(chosen)
-              if (event.target.checked) updated.add(key)
-              else updated.delete(key)
-              setChosen(updated)
-            }} />
-            <span><strong>{label}</strong>
-              {current !== undefined && current !== '' && <span className="download-value download-current" dir="auto">Current · {current}</span>}
-              <span className="download-value" dir="auto">Suggested · {value}</span>
-            </span>
-          </label>)}
+          {fields.map(({ key, label, value, current }) => <Fragment key={key}>
+            <label>
+              <input type="checkbox" checked={chosen.has(key)} onChange={event => {
+                const updated = new Set(chosen)
+                if (event.target.checked) updated.add(key)
+                else updated.delete(key)
+                setChosen(updated)
+              }} />
+              <span><strong>{label}</strong>
+                {key !== 'comments' && <>
+                  {current !== undefined && current !== '' && <span className="download-value download-current" dir="auto">Current · {current}</span>}
+                  <span className="download-value" dir="auto">Suggested · {value}</span>
+                </>}
+              </span>
+            </label>
+            {key === 'comments' && <div className="download-description">
+              {typeof current === 'string' && current && <div className="download-current">
+                <strong>Current</strong>
+                <BookComments comments={current} format={displayCommentFormat(book.additional)} />
+              </div>}
+              <div>
+                <strong>Suggested</strong>
+                <BookComments comments={String(value)} format={match.additional.commentsFormat} />
+              </div>
+            </div>}
+          </Fragment>)}
         </fieldset>}
       </>}
       {problem && <div className="lookup-error">

@@ -8,6 +8,8 @@ Hardcover is the first included metadata plugin. Users connect with a personal A
 
 The production build, type check, and 99 automated tests passed. The Linux unpacked package contains the compiled plugin. An independent review prompted a catalog-only connection probe. The local environment blocked Electron's startup socket, so the native smoke check and a live authenticated lookup remain open.
 
+Hardcover HTML descriptions now retain their format when applied. The download preview and Book Details share the restricted HTML renderer, including for legacy formatted descriptions associated with a Hardcover identifier.
+
 ## Slice 30 · Export an updated EPUB
 
 **Book details → Manage files → Export updated EPUB…** writes catalog metadata and cover art into a new EPUB. The export keeps the original publication identifier, reading order, navigation, and unrelated resources. The existing **Save EPUB copy…** action remains byte-for-byte. Updated exports use the same staged, no-overwrite publication path as other single-file exports.

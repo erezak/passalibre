@@ -53,7 +53,7 @@ Choose **Download cover…** in **Book details** or under **Cover options** in t
 
 Open **Settings → Included plugins → Hardcover settings…**. Get a personal API token from [Hardcover's API settings](https://hardcover.app/account/api), paste it, and choose **Connect Hardcover**. For a scoped token, select catalog read access (`read:catalog`). Passalibre checks the token using the selected proxy. The token is kept in memory until you disconnect or quit Passalibre. The settings dialog also lets you replace it.
 
-In a book's **Download metadata…** dialog, select **Hardcover** under **Metadata source**. Search by ISBN or clear ISBN to search by title and author. Review the suggested changes and apply the fields you want, including the Hardcover identifier if offered. The search sends only the search terms and the authentication header. Cover downloads use their existing providers. This plugin reads Hardcover catalog metadata and leaves your account library and reading activity unchanged.
+In a book's **Download metadata…** dialog, select **Hardcover** under **Metadata source**. Search by ISBN or clear ISBN to search by title and author. Review the suggested changes and apply the fields you want, including the Hardcover identifier if offered. Formatted descriptions display in the review and Book Details. For an older saved description that still shows tags, edit the book and set **Comments format** to **HTML**. The search sends only the search terms and the authentication header. Cover downloads use their existing providers. This plugin reads Hardcover catalog metadata and leaves your account library and reading activity unchanged.
 
 ### Configure a network proxy
 
