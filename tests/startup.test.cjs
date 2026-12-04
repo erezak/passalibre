@@ -64,6 +64,11 @@ test('the compiled preload exposes the IPC bridge without Node module globals', 
   const exportOptions = { format: 'all', layout: 'flat' }
   await api.exportBooks(['one'], exportOptions)
   await api.importFolder(true)
+  await api.chooseAndroidSyncTool()
+  await api.chooseAndroidSyncFolder()
+  await api.androidSyncDevices()
+  await api.previewAndroidSync('USB1', 'Books')
+  await api.applyAndroidSync('preview-token')
   deepEqual(calls, [['workspace'], ['book-page', 'Ada Grove', 200, 'title-desc'],
     ['book-page', '', 0, 'title-asc', { series: 'Field Notes' }], ['book-filter-options', 'author', 'grove'], ['trash-page', 100],
     ['move-books-to-trash', ['one', 'two']], ['restore-books', ['two']], ['book-details', 'one'],
@@ -76,7 +81,9 @@ test('the compiled preload exposes the IPC bridge without Node module globals', 
     ['move-book-formats-to-trash', 'one', ['epub', 'pdf']], ['restore-book-formats', 'one', ['pdf']],
     ['choose-book-cover', 'one'], ['find-book-covers', 'one'], ['apply-book-cover', 'one', 'token', 1],
     ['remove-book-cover', 'one'], ['open-book', 'one', 'pdf'], ['read-epub-chapter', 'one', 2],
-    ['save-book-copy', 'one', 'pdf'], ['export-updated-epub', 'one'], ['export-books', ['one'], exportOptions], ['import-folder', true]])
+    ['save-book-copy', 'one', 'pdf'], ['export-updated-epub', 'one'], ['export-books', ['one'], exportOptions], ['import-folder', true],
+    ['choose-android-sync-tool'], ['choose-android-sync-folder'], ['android-sync-devices'],
+    ['preview-android-sync', 'USB1', 'Books'], ['apply-android-sync', 'preview-token']])
 })
 
 test('the workspace origin serves the built page and its assets with strict MIME types', async () => {
@@ -628,6 +635,55 @@ test('download starts with the embedded ISBN and applies selected corrections af
       publisher: 'Open Press', rating: 4.5, comments: 'First paragraph.\n\nSecond paragraph.', commentsFormat: 'text', tags: ['Reading list', 'Literature'],
       identifiers: [{ type: 'identifier', value: '978-0-14-032872-1' }, { type: 'doi', value: '10.1000/example' }],
     } }]])
+  } finally {
+    window.close()
+  }
+})
+
+test('Android Folder Sync requires an explicit preview and reports copy outcomes', async () => {
+  const api = workspaceFixture()
+  const calls = []
+  api.getNetworkProxy = async () => ({ mode: 'system' })
+  api.chooseAndroidSyncTool = async () => '/platform-tools/adb'
+  api.chooseAndroidSyncFolder = async () => '/books'
+  api.androidSyncDevices = async () => [{ serial: 'USB1', label: 'Test phone' }]
+  api.previewAndroidSync = async (serial, path) => {
+    calls.push(['preview', serial, path])
+    return { token: 'preview-token', toAndroid: ['Shelf/Book.epub'], toDesktop: ['Device.pdf'], conflicts: [], unchanged: 0 }
+  }
+  api.applyAndroidSync = async token => {
+    calls.push(['apply', token])
+    return { copied: 2, failures: [] }
+  }
+  const window = await bootWorkspace(api)
+  const button = name => [...window.document.querySelectorAll('button')].find(item => item.textContent.trim() === name)
+  async function click(name) {
+    const action = await until(() => {
+      const control = button(name)
+      equal(control?.matches(':disabled'), false)
+      return control
+    })
+    action.click()
+  }
+  try {
+    await click('Settings')
+    await click('Android Folder Sync…')
+    await until(() => equal(button('Preview sync')?.disabled, true))
+    deepEqual(calls, [])
+    const dialog = window.document.querySelector('.android-sync')
+    await click('Choose ADB…')
+    await until(() => match(dialog.textContent, /platform-tools\/adb/))
+    await click('Choose desktop folder…')
+    await until(() => match(dialog.textContent, /\/books/))
+    await click('Refresh USB devices')
+    await click('Preview sync')
+    await until(() => match(dialog.textContent, /Shelf\/Book\.epub/))
+    await click('Refresh USB devices')
+    await until(() => equal(button('Copy files'), undefined))
+    await click('Preview sync')
+    await click('Copy files')
+    await until(() => match(dialog.textContent, /Copied 2 files/))
+    deepEqual(calls, [['preview', 'USB1', 'Books'], ['preview', 'USB1', 'Books'], ['apply', 'preview-token']])
   } finally {
     window.close()
   }

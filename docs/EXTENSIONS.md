@@ -8,6 +8,8 @@ Hardcover is the first included metadata plugin. It performs read-only catalog l
 
 Separate downloads make sense for community extensions, specialist integrations, and plugins with their own release cadence. Today, separately installed community extensions use declarative manifests for themes and commands. Executable community plugins would require source verification, limited permissions, and version compatibility checks before distribution.
 
+Android Folder Sync is an included device plugin. It runs on request and only compares or transfers EPUB/PDF files between chosen folders. [Set up Android Folder Sync](USER-GUIDE.md#sync-an-android-folder). A future [Booklane plugin](adr/0004-device-folder-sync.md) would sync the reader's library and reading progress separately.
+
 ## Community extension manifests
 
 Copy a JSON file to the library's `extensions/` folder and restart Passalibre. It reads manifests at the top level of that folder. The sidebar lists errors for malformed JSON, duplicate IDs, unsupported contributions, versions other than 1, and manifests larger than 16 KiB. A failed manifest registers none of its contributions.

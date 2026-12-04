@@ -2,6 +2,12 @@
 
 This is a historical implementation log. Statements about planned or remaining work describe the project at the time each slice was recorded; they are not current status. For present capabilities and limitations, see the [README](../README.md), [roadmap](ROADMAP.md), and [limitations](LIMITATIONS.md).
 
+## Android Folder Sync
+
+The included plugin previews copies and conflicts and transfers missing EPUBs and PDFs in both directions over USB. It uses an Android SDK Platform-Tools executable supplied by the user. Folder sync is separate from Passalibre catalog import and export. See the [user guide](USER-GUIDE.md#sync-an-android-folder) and [device integration decision](adr/0004-device-folder-sync.md).
+
+Verification covers the preload and dialog workflow, two-direction nested copies through a simulated ADB executable, conflict and filename handling, source or destination changes after preview, and a changed device transport. The physical handset and its USB permissions still need a device test.
+
 ## Workspace layouts
 
 Catalog sidebar is the default, with direct Author, Series, and Tag browsing. Cover-first provides larger tiles and puts the selected book’s actions below the library. The toolbar selector saves the layout for the user profile independently from each tab’s Covers or List view. Both layouts use the same theme and library data. See the [user guide](USER-GUIDE.md#workspace-layouts) and the [project site](https://erezak.github.io/passalibre/#layouts).

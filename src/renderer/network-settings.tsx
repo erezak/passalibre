@@ -9,8 +9,8 @@ function message(error: unknown, fallback: string) {
     ? error.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '') || fallback : fallback
 }
 
-export function NetworkSettings({ api, close, openPlugin }: {
-  api: DesktopApi; close: () => void; openPlugin: (id: MetadataPluginId) => void
+export function NetworkSettings({ api, close, openPlugin, openAndroidSync }: {
+  api: DesktopApi; close: () => void; openPlugin: (id: MetadataPluginId) => void; openAndroidSync: () => void
 }) {
   const [stored, setStored] = useState<NetworkProxy>()
   const [mode, setMode] = useState<NetworkProxy['mode']>('system')
@@ -102,6 +102,7 @@ export function NetworkSettings({ api, close, openPlugin }: {
       <h3 id="included-plugins-title">Included plugins</h3>
       {includedMetadataPlugins.map(({ id, name }) => <button key={id} type="button" className="outline"
         disabled={Boolean(working)} onClick={() => openPlugin(id)}>{name} settings…</button>)}
+      <button type="button" className="outline" disabled={Boolean(working)} onClick={openAndroidSync}>Android Folder Sync…</button>
     </section>
   </WorkspaceDialog>
 }
