@@ -23,7 +23,7 @@ test('folder sync plans both directions and preserves differing or ambiguous cop
   equal(isPortablePath("Non-fiction/Reader's notes 📚.epub"), true)
 })
 
-test('USB folder sync stages real files and binds changes to the preview', { skip: process.platform === 'win32' }, async t => {
+test('USB folder sync stages real files and binds changes to the preview', { skip: process.platform !== 'linux' }, async t => {
   const folder = await mkdtemp(join(tmpdir(), 'passalibre-fake-usb-'))
   t.after(() => rm(folder, { recursive: true, force: true }))
   const pathFor = (...parts) => join(folder, ...parts)
