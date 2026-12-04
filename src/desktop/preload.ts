@@ -3,7 +3,6 @@ const { contextBridge, ipcRenderer } = require('electron') as typeof import('ele
 
 const api: import('../shared/contracts.js').DesktopApi = {
   chooseAndroidSyncTool: () => ipcRenderer.invoke('choose-android-sync-tool'),
-  chooseAndroidSyncFolder: () => ipcRenderer.invoke('choose-android-sync-folder'),
   androidSyncDevices: () => ipcRenderer.invoke('android-sync-devices'),
   previewAndroidSync: (serial, folder, ids) => ids === undefined
     ? ipcRenderer.invoke('preview-android-sync', serial, folder)

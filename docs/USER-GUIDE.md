@@ -86,20 +86,22 @@ For several books, choose **Select books**, pick the entries, and open **Export 
 
 ## Sync an Android folder
 
-**Android Folder Sync** is an included plugin available in current source builds. It copies EPUB and PDF files in either direction between two folders over USB.
+**Android Folder Sync** is an included plugin available in current source builds. Your Passalibre library is paired with one Android folder for each sync.
 
-1. Install [Android SDK Platform-Tools](https://developer.android.com/tools/releases/platform-tools). Enable **USB debugging** in Android's developer options. Connect one unlocked phone or tablet by USB and approve debugging for the computer.
-2. Open **Settings → Included plugins → Android Folder Sync…**. Choose `adb` (or `adb.exe` on Windows) inside Platform-Tools. Choose a desktop exchange folder outside the Passalibre library and desktop profile, then select **Refresh USB devices**.
-3. On the device, create or choose an existing folder in internal shared storage. Enter its relative path, such as `Books` or `Books/Reading`. Preview sync scans that folder and all its subfolders, plus all subfolders of the exchange folder.
-4. Review **Copy to Android**, **Copy to desktop**, and **Skip conflicts**, then choose **Copy files**. Both folders keep their relative paths. Files already in both places with matching contents are left alone. Different contents at the same path are shown as conflicts. Rename a file to keep both versions, or resolve the conflict manually, then preview again.
+1. Install [Android SDK Platform-Tools](https://developer.android.com/tools/releases/platform-tools). Enable **USB debugging** in Android's developer options, connect one unlocked phone or tablet by USB, and approve debugging for the computer.
+2. Open **Settings → Included plugins → Android Folder Sync…**. Choose `adb` (or `adb.exe` on Windows) inside Platform-Tools, then select **Refresh USB devices**.
+3. Enter an existing folder in Android internal shared storage, such as `Books` or `Books/Reading`. Choose **Preview sync**. Passalibre checks the chosen Android folder and its subfolders, and compares them with your library.
+4. Review **Copy to Android**, **Import into Passalibre**, and **Skip conflicts**, then choose **Apply sync**. Missing catalog EPUBs and PDFs go into the chosen Android folder. New device EPUBs and PDFs become library entries, with EPUB metadata read from the file and PDF titles taken from the filename.
 
-Passalibre never propagates deletions or overwrites existing files. A file removed from one side can be copied back from the other. The desktop folder must support hard links, and each side can contain up to 1,000 supported files. The plugin skips symbolic links and filenames that cannot be safely copied across platforms. If a transfer fails, inspect the reported path and preview again. An interrupted Android write may leave an incomplete file or a hidden `.passalibre-sync-*` temporary folder. Check and remove an incomplete copy before retrying. You can disconnect the device and turn off USB debugging after finishing.
+Sync preserves the original bytes. Files with matching format and contents are skipped even if their filenames differ, and a different file at the intended Android destination is a conflict. Sync skips incoming copies that match a book or format in Trash. It never propagates deletes. Removing a catalog book's copy from Android can cause it to be sent again. The Android folder can contain up to 1,000 supported files. Symbolic links and nonportable names are skipped.
+
+If a transfer fails, inspect the reported path and preview again. An interrupted Android write may leave an incomplete file or a hidden `.passalibre-sync-*` temporary folder. Check and remove an incomplete copy before retrying. You can disconnect the device and turn off USB debugging after finishing.
 
 ### Send catalog books to Android
 
 Choose **Select books** in the library, select one or more books, then choose **Send to Android…**. Use the same USB setup and enter an existing Android shared-storage folder. Choose **Preview transfer**, review the copies and conflicts, and choose **Copy files**. All active EPUB and PDF files from the selection are eligible. The preview lists entries with no available files.
 
-Files are copied directly into the chosen Android folder using the catalog title and record number in the filename. If the title changes, a later send can create a separate copy with the new name. Identical files are skipped and a differing file at the destination is a conflict. Both transfer modes preserve the original file bytes. To add EPUBs received via folder sync to the catalog, [import the exchange folder](#import-books).
+Files are copied directly into the chosen Android folder using the catalog title and record number in the filename. If the title changes, a later send can create a separate copy with the new name. Identical files are skipped and a differing file at the destination is a conflict. Both transfer modes preserve the original file bytes.
 
 ## Back up or move your library
 

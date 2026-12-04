@@ -6,13 +6,15 @@ export interface AndroidSyncDevice {
 export interface AndroidSyncPreview {
   token: string
   toAndroid: string[]
-  toDesktop: string[]
+  toLibrary: string[]
   conflicts: string[]
   unchanged: number
   unavailable?: string[]
 }
 
 export interface AndroidSyncResult {
-  copied: number
+  sent: number
+  imported: number
+  existing: number
   failures: { path: string; reason: string }[]
 }

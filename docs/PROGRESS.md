@@ -2,13 +2,17 @@
 
 This is a historical implementation log. Statements about planned or remaining work describe the project at the time each slice was recorded; they are not current status. For present capabilities and limitations, see the [README](../README.md), [roadmap](ROADMAP.md), and [limitations](LIMITATIONS.md).
 
+## Sync the Android folder with the library
+
+Android Folder Sync now uses the managed library on the desktop side. New Android EPUBs and PDFs are imported through the library worker. Same-format, byte-identical files match regardless of filename, including retained files in Trash for inbound deduplication. PDF import shares the format-aware rollback journal and derives the title from the filename. The one-way **Send to Android…** action still works for selected books.
+
 ## Send selected books to Android
 
 The library's **Send to Android…** action sends active EPUB and PDF formats directly to the chosen Android folder. It reuses the included USB plugin and its compare-before-copy workflow. The preview reports conflicts and unavailable files. The main process resolves catalog paths again at apply time and checks the uploaded bytes before publishing. See the [user guide](USER-GUIDE.md#send-catalog-books-to-android).
 
 ## Android Folder Sync
 
-The included plugin previews copies and conflicts and transfers missing EPUBs and PDFs in both directions over USB. It uses an Android SDK Platform-Tools executable supplied by the user. Folder sync is separate from Passalibre catalog import and export. See the [user guide](USER-GUIDE.md#sync-an-android-folder) and [device integration decision](adr/0004-device-folder-sync.md).
+The included plugin previews copies and conflicts and transfers missing EPUBs and PDFs in both directions over USB. It uses an Android SDK Platform-Tools executable supplied by the user. This original version used a desktop exchange folder. The library sync above replaced that workflow. See the [user guide](USER-GUIDE.md#sync-an-android-folder) and [device integration decision](adr/0004-device-folder-sync.md).
 
 Verification covers the preload and dialog workflow, two-direction nested copies through a simulated ADB executable, conflict and filename handling, source or destination changes after preview, and a changed device transport. The physical handset and its USB permissions still need a device test.
 

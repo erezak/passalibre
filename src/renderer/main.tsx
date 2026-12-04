@@ -1078,7 +1078,10 @@ function App({ api }: { api: DesktopApi }) {
         canOpen={hasTabSpace(session)} change={changeSavedViews} open={openSavedView} close={() => setSavedViewsOpen(false)} />}
       {settingsOpen && <NetworkSettings api={api} close={() => setSettingsOpen(false)} openPlugin={setPluginSettings}
         openAndroidSync={() => setAndroidSyncOpen(true)} />}
-      <AndroidSync api={api} open={androidSyncOpen} ids={androidSendIds} close={() => {
+      <AndroidSync api={api} open={androidSyncOpen} ids={androidSendIds} onImported={count => {
+        setTotal(total => total + count)
+        setRefresh(value => value + 1)
+      }} close={() => {
         setAndroidSyncOpen(false)
         setAndroidSendIds(undefined)
       }} />
