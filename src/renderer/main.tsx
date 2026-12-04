@@ -12,6 +12,7 @@ import { BulkMetadata } from './bulk-metadata'
 import { BookConversion } from './book-conversion'
 import type { BulkMetadataChange } from '../shared/bulk-metadata'
 import { NetworkSettings } from './network-settings'
+import { AndroidSync } from './android-sync'
 import { PluginSettings } from './plugin-settings'
 import { includedMetadataPlugins, type MetadataPluginId } from '../shared/included-plugins'
 import { WorkspaceDialog } from './workspace-dialog'
@@ -398,6 +399,7 @@ function App({ api }: { api: DesktopApi }) {
   const [conversionTarget, setConversionTarget] = useState<BookDetails>()
   const [bulkEdit, setBulkEdit] = useState<string[]>()
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [androidSyncOpen, setAndroidSyncOpen] = useState(false)
   const [pluginSettings, setPluginSettings] = useState<MetadataPluginId>()
   const selectedPlugin = includedMetadataPlugins.find(plugin => plugin.id === pluginSettings)
   const [filtersOpen, setFiltersOpen] = useState(false)
@@ -1067,7 +1069,9 @@ function App({ api }: { api: DesktopApi }) {
       {filtersOpen && <LibraryFilters filters={filters} initialBrowse={browseFilter} loadOptions={api.bookFilterOptions} apply={applyFilters} close={() => setFiltersOpen(false)} />}
       {savedViewsOpen && <SavedViewsDialog views={savedViews} active={{ query, filters, sort, view }}
         canOpen={hasTabSpace(session)} change={changeSavedViews} open={openSavedView} close={() => setSavedViewsOpen(false)} />}
-      {settingsOpen && <NetworkSettings api={api} close={() => setSettingsOpen(false)} openPlugin={setPluginSettings} />}
+      {settingsOpen && <NetworkSettings api={api} close={() => setSettingsOpen(false)} openPlugin={setPluginSettings}
+        openAndroidSync={() => setAndroidSyncOpen(true)} />}
+      <AndroidSync api={api} open={androidSyncOpen} close={() => setAndroidSyncOpen(false)} />
       {selectedPlugin && <PluginSettings api={api} plugin={selectedPlugin} close={() => setPluginSettings(undefined)} />}
     </div>
   )

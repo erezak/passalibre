@@ -1,3 +1,4 @@
+import type { AndroidSyncDevice, AndroidSyncPreview, AndroidSyncResult } from './android-sync.js'
 import type { MetadataPluginId } from './included-plugins.js'
 import type { NetworkProxy } from './network-proxy.js'
 import type { MetadataLookupRequest, MetadataMatch } from './metadata-lookup.js'
@@ -315,6 +316,11 @@ export interface CoverSearch {
 }
 
 export interface DesktopApi {
+  chooseAndroidSyncTool(): Promise<string | null>
+  chooseAndroidSyncFolder(): Promise<string | null>
+  androidSyncDevices(): Promise<AndroidSyncDevice[]>
+  previewAndroidSync(serial: string, folder: string): Promise<AndroidSyncPreview>
+  applyAndroidSync(token: string): Promise<AndroidSyncResult>
   workspace(): Promise<Workspace>
   bookPage(query: string, offset: number, sort?: BookSort, filters?: BookFilters): Promise<BookPage>
   bookFilterOptions(field: BookFilterField, query: string): Promise<BookFilterOption[]>

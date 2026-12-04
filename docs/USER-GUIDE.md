@@ -84,6 +84,19 @@ To embed catalog changes in an ebook, open **Book details → Manage files → E
 
 For several books, choose **Select books**, pick the entries, and open **Export selected…**. Set **Formats** to **All active formats**, **EPUB only**, **PDF only**, or **Preferred format (EPUB first)**, which falls back to PDF if EPUB is unavailable. Set **Layout** to **One folder per book** or **Single folder**. Select **Include OPF metadata** or **Include catalog cover** to export those as separate files. You can include metadata for books without an EPUB or PDF. Choose **Choose export folder…** to start. If a file is missing or a destination name is taken, export continues with the remaining books. Open **View export failures** for details.
 
+## Sync an Android folder
+
+**Android Folder Sync** is an included plugin available in current source builds. It copies EPUB and PDF files in either direction between two folders over USB.
+
+1. Install [Android SDK Platform-Tools](https://developer.android.com/tools/releases/platform-tools). Enable **USB debugging** in Android's developer options. Connect one unlocked phone or tablet by USB and approve debugging for the computer.
+2. Open **Settings → Included plugins → Android Folder Sync…**. Choose `adb` (or `adb.exe` on Windows) inside Platform-Tools. Choose a desktop exchange folder outside the Passalibre library and desktop profile, then select **Refresh USB devices**.
+3. On the device, create or choose an existing folder in internal shared storage. Enter its relative path, such as `Books` or `Books/Reading`. Preview sync scans that folder and all its subfolders, plus all subfolders of the exchange folder.
+4. Review **Copy to Android**, **Copy to desktop**, and **Skip conflicts**, then choose **Copy files**. Both folders keep their relative paths. Files already in both places with matching contents are left alone. Different contents at the same path are shown as conflicts. Rename a file to keep both versions, or resolve the conflict manually, then preview again.
+
+Passalibre never propagates deletions or overwrites existing files. A file removed from one side can be copied back from the other. The desktop folder must support hard links, and each side can contain up to 1,000 supported files. The plugin skips symbolic links and filenames that cannot be safely copied across platforms. If a transfer fails, inspect the reported path and preview again. An interrupted Android write may leave an incomplete file or a hidden `.passalibre-sync-*` temporary folder. Check and remove an incomplete copy before retrying. You can disconnect the device and turn off USB debugging after finishing.
+
+To send books from the Passalibre catalog, first [export them](#export-files) into the exchange folder. To add received EPUBs to the catalog, [import the exchange folder](#import-books). The plugin transfers files and leaves catalog records, covers stored only in the catalog, and reading progress alone.
+
 ## Back up or move your library
 
 The `library` folder lives inside Electron's per-user application data directory. To find it, choose **Open extensions folder** in the sidebar and go up one folder. The library contains `catalog.sqlite`, `books/`, and `extensions/`. The app records startup and import outcomes in `application.log` alongside the library folder.
