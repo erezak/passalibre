@@ -2,9 +2,9 @@
 
 ## Import books
 
-Choose **+ Import EPUBs** to select one or more DRM-free EPUB files. You can try the [sample EPUB](../examples/books/the-evergreen-door.epub). Passalibre keeps a byte-for-byte managed copy and leaves the source file in place. Supported embedded metadata is added to the catalog during import.
+Choose **Add books → Import EPUBs…** to select one or more DRM-free EPUB files. You can try the [sample EPUB](../examples/books/the-evergreen-door.epub). Passalibre keeps a byte-for-byte managed copy and leaves the source file in place. Supported embedded metadata is added to the catalog during import.
 
-To bring in a directory, choose **Import folder…**, select **This folder only** or **Include subfolders**, and pick the directory. Passalibre skips other file types, symbolic links, and its managed books directory. If an EPUB fails to import, check **View import failures** in the status bar for the path relative to the directory you selected.
+To bring in a directory, choose **Add books → Import folder…**, select **This folder only** or **Include subfolders**, and pick the directory. Passalibre skips other file types, symbolic links, and its managed books directory. If an EPUB fails to import, check **View import failures** in the status bar for the path relative to the directory you selected.
 
 Importing the exact same EPUB again reuses its active library entry, even if the source filename changed. The status bar reports how many files were already in the library. EPUBs with different contents get separate entries. Existing duplicate entries are kept.
 
@@ -14,14 +14,21 @@ Use **Search library** to find books by title, author, or other metadata such as
 
 Choose **Filters…** to narrow the current tab by exact author, series, or tag. Use **Browse authors**, **Browse series**, or **Browse tags** to find and select values already in the library. The list shows up to 20 matching values and counts active books across the whole library. You can also type a value directly. Filters use the same Unicode normalization and lowercase matching as search. A book must match every filled field and any text in **Search library**. Reopen the dialog to change or clear its filters. Filters are saved with the tab.
 
-Single-click a book to see it in the details pane. Open **Book details** by double-clicking the book, pressing `e` with the book selected, or choosing **Book details…** in the pane. Use **Sidebar** and **Details** in the workspace toolbar to show or hide the panes. Drag a divider to resize its pane, or use the arrow keys when the divider has focus.
+Single-click a book to select it. Open **Book details** by double-clicking the book, pressing `e` with the book selected, or choosing **Book details…** from the details pane or the selection bar.
 
 - For the built-in reader, select a book with an active EPUB and press `v`, or choose **Read EPUB** in **Book details**. The reader works offline and displays text in the EPUB's reading order. Use **Previous**, **Next**, or the **Section** menu to navigate. Reopening the same EPUB resumes the saved section and scroll position. When the EPUB contents change, reading starts at the beginning.
 - To use your system's default app for a format, set its file association in your operating system. In **Book details**, choose **Open EPUB in default app** for an EPUB. Use **Open in reader** in the details pane when the book has one active format, or **Open EPUB** or **Open PDF** when it has both. The system app opens the managed file and can display the original EPUB layout and images or read a PDF.
 
+## Workspace layouts
+
+Use **Workspace layout** in the top toolbar to switch between two layouts. Passalibre remembers the choice across restarts. Each tab still keeps its own **Covers** or **List** setting.
+
+- **Catalog sidebar** is the default. The sidebar gives you direct access to **Authors**, **Series**, and **Tags**. Use **Sidebar** and **Details** to show or hide the panes. Drag a divider to resize a pane, or use the arrow keys when the divider has focus. In the details pane, expand **More book actions** for metadata and cover downloads, file management, and cover options.
+- **Cover-first** gives the library more space. Select a book to get reading and editing controls below the grid, plus a **More** menu for book details, metadata downloads, and cover downloads. Open **Library** in the toolbar to reach navigation, Trash, and **Appearance**.
+
 ## Use workspace tabs and themes
 
-**All Books** stays open as the first tab. Choose **New tab** to open a separate view of the library. The tab strip appears when there is a second tab. **Tab actions** lets you duplicate a tab or rename, move, and close a secondary tab. **Reopen closed tab** restores the most recently closed tab. Each tab keeps its search, selection, layout, sort order, and scroll position. Passalibre saves the workspace session in the desktop profile and restores it on relaunch.
+**All Books** stays open as the first tab. Choose **New tab** to open a separate view of the library. The tab strip appears when there is a second tab. **Tab actions** lets you duplicate a tab or rename, move, and close a secondary tab. **Reopen closed tab** restores the most recently closed tab. Each tab keeps its search, selection, Covers or List view, sort order, and scroll position. Passalibre saves the workspace session in the desktop profile and restores it on relaunch.
 
 Choose **Saved views…**, enter a name, and select **Save current view** to keep the current search, filters, sort, and layout. Open a saved view in a new tab from the same dialog. It runs against the current catalog. Changing or closing the tab does not edit the view. **Remove** deletes the saved view and leaves any tabs opened from it intact. The profile holds up to 20 saved views.
 
@@ -29,7 +36,7 @@ Use the arrow keys, Home, and End to move among tabs. Delete closes a focused se
 
 ## Create entries and manage files
 
-Choose **New book**, fill in the catalog details, and choose **Create book** to save an entry without a file. Select the entry and choose **Attach file…** to add an EPUB or PDF. Each entry has one slot per format.
+Choose **Add books → New book**, fill in the catalog details, and choose **Create book** to save an entry without a file. Open **Book details** for the entry and choose **Attach file…** to add an EPUB or PDF. Each entry has one slot per format.
 
 To replace a file, open **Manage files** in the book's details and choose **Replace EPUB…** or **Replace PDF…**. Pick the new file and confirm with **Replace EPUB** or **Replace PDF**. The catalog keeps the book's cover and metadata, and the reader opens the new file. Previous copies remain in the managed book folder and still take up disk space. Attachment and replacement require a filesystem that supports hard links.
 
@@ -47,7 +54,7 @@ To make the same edit across books, choose **Select books**, pick the entries, a
 
 Choose **Download metadata…** to look up a book in [Open Library](https://openlibrary.org/). **ISBN** is always visible and starts with a valid stored ISBN when available. Leave **ISBN** blank to search by title and author. If it is filled, choose **Clear ISBN**. Passalibre loads the description for the selected match when Open Library provides one. ISBN matches can also supply edition details such as publisher, publication date, page count, language, and ISBNs. Review the fields and choose **Apply selected changes**. Selecting a downloaded description can replace existing **Comments**. Search sends the entered ISBN or title and author. The detail lookup sends only Open Library record IDs.
 
-Choose **Download cover…** in **Book details** or under **Cover options** in the details pane. Passalibre checks [Open Library](https://openlibrary.org/dev/docs/api/covers) and [Google Books](https://developers.google.com/books/docs/v1/reference/volumes/list) using a stored ISBN when available, or the title and author. Google Books may reject requests without a key. Preview the matches and choose **Use selected cover** to update the catalog.
+Choose **Download cover…** in **Book details** or under **More book actions → Cover options** in the details pane. Passalibre checks [Open Library](https://openlibrary.org/dev/docs/api/covers) and [Google Books](https://developers.google.com/books/docs/v1/reference/volumes/list) using a stored ISBN when available, or the title and author. Google Books may reject requests without a key. Preview the matches and choose **Use selected cover** to update the catalog.
 
 ### Connect Hardcover
 

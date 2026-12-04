@@ -163,14 +163,52 @@ function workspaceFixture(books = []) {
   }
 }
 
+test('workspace layout switches independently of the tab view and persists', async () => {
+  const storage = new Map()
+  const api = workspaceFixture([{ id: '1', title: 'Harbor Atlas', authors: ['Ada Grove'], importedAt: '2026-12-04T00:00:00.000Z' }])
+  let window = await bootWorkspace(api, storage)
+  const query = selector => window.document.querySelector(selector)
+  const button = label => [...window.document.querySelectorAll('button')].find(node => node.textContent.trim() === label)
+  const layout = () => query('select[aria-label="Workspace layout"]')
+  try {
+    await until(() => equal(layout()?.value, 'catalog'))
+    ok(query('.catalog-navigation'))
+    await until(() => ok(button('List') && !button('List').disabled))
+    button('List').click()
+    await until(() => equal(button('List').getAttribute('aria-pressed'), 'true'))
+    layout().value = 'cover-first'
+    layout().dispatchEvent(new window.Event('change', { bubbles: true }))
+    await until(() => equal(query('.app').dataset.layout, 'cover-first'))
+    equal(query('.sidebar'), null)
+    equal(query('.inspector'), null)
+    equal(button('List').getAttribute('aria-pressed'), 'true')
+    button('Covers').click()
+    const tile = await until(() => {
+      const element = query('.book-tile')
+      ok(element)
+      return element
+    })
+    tile.click()
+    await until(() => match(query('.cover-selection')?.textContent ?? '', /Harbor Atlas.*Read EPUB.*Edit details/))
+    button('Library').click()
+    await until(() => ok(query('.catalog-navigation')))
+    window.close()
+    window = await bootWorkspace(api, storage)
+    await until(() => equal(layout()?.value, 'cover-first'))
+    equal(query('.sidebar'), null)
+  } finally {
+    window.close()
+  }
+})
+
 test('the production renderer mounts All Books without a global React', async () => {
   const window = await bootWorkspace(workspaceFixture())
   try {
     await until(() => equal(window.document.querySelector('.workspace .empty h2')?.textContent, 'Your library is empty'))
     equal(window.document.querySelector('.workspace h1')?.textContent, 'All Books')
     const importButton = [...window.document.querySelectorAll('button')].find(button =>
-      button.textContent.includes('Import EPUBs'))
-    ok(importButton && !importButton.disabled)
+      button.textContent === 'Add books')
+    equal(importButton?.getAttribute('aria-disabled'), 'false')
   } finally {
     window.close()
   }
@@ -701,7 +739,10 @@ test('an old library shows backup instructions and disables import', async () =>
   })
   try {
     await until(() => match(window.document.querySelector('.status').textContent, /rename the library folder to keep a backup/))
-    equal(window.document.querySelector('.import-actions .primary').disabled, true)
+    const addBooks = window.document.querySelector('.import-actions .action-dropdown > button')
+    equal(addBooks.getAttribute('aria-disabled'), 'true')
+    addBooks.click()
+    equal(window.document.querySelector('.action-dropdown-items'), null)
   } finally {
     window.close()
   }
@@ -919,7 +960,9 @@ test('workspace tabs preserve separate search and selection through duplication,
       books.push(imported)
       return { imported: [imported], existing: [], failures: [] }
     }
-    click('+ Import EPUBs')
+    click('Add books')
+    await until(() => ok([...window.document.querySelectorAll('button')].find(button => button.textContent === 'Import EPUBs…')))
+    click('Import EPUBs…')
     await cards('First Shelf', 'Second Shelf', 'First Import')
     search('First')
     await cards('First Shelf', 'First Import')

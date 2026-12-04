@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { bookPageSize, defaultBookSort, isBookSort, legacyLibraryMessage, maxTrashBatch, themeColorNames,
-  type Book, type BookDetails, type BookExportOptions, type BookFilters, type BookFormat, type BookMetadata, type BookPage, type BookSort, type DesktopApi, type ExtensionCommand, type ImportResult, type Theme, type Workspace } from '../shared/contracts'
+  type Book, type BookDetails, type BookExportOptions, type BookFilterField, type BookFilters, type BookFormat, type BookMetadata, type BookPage, type BookSort, type DesktopApi, type ExtensionCommand, type ImportResult, type Theme, type Workspace } from '../shared/contracts'
 import icon from '../../resources/branding/icon.png'
 import './style.css'
 import { MetadataDetails, MetadataEditor } from './metadata-editor'
@@ -28,6 +28,38 @@ declare global {
 
 const defaultTheme: Theme = { id: 'passalibre.light', name: 'Parchment', appearance: 'light', accent: '#1b624c' }
 const cachedSearches = 8
+const layoutPreference = 'passalibre.workspace-layout'
+type WorkspaceLayout = 'catalog' | 'cover-first'
+
+function loadWorkspaceLayout(): WorkspaceLayout {
+  try {
+    if (window.localStorage.getItem(layoutPreference) === 'cover-first') return 'cover-first'
+  } catch { /* The default is available when profile storage is unavailable. */ }
+  return 'catalog'
+}
+
+function ActionDropdown({ label, name, disabled, children, above }: {
+  label: string; name?: string; disabled?: boolean; children: (close: () => void) => ReactNode; above?: boolean
+}) {
+  const [open, setOpen] = useState(false)
+  const trigger = useRef<HTMLButtonElement>(null)
+  function close() {
+    trigger.current?.focus()
+    setOpen(false)
+  }
+  return <div className={`action-dropdown${above ? ' opens-above' : ''}`} onBlur={event => {
+    if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false)
+  }} onKeyDown={event => {
+    if (open && event.key === 'Escape') {
+      event.preventDefault()
+      close()
+    }
+  }}>
+    <button type="button" className="quiet-control" ref={trigger} aria-expanded={open} aria-disabled={disabled}
+      onClick={() => { if (!disabled) setOpen(value => !value) }}>{label}</button>
+    {open && !disabled && <div className="action-dropdown-items" role="group" aria-label={name ?? label}>{children(close)}</div>}
+  </div>
+}
 
 function Cover({ book, compact = false }: { book: Book; compact?: boolean }) {
   const [failedUrl, setFailedUrl] = useState('')
@@ -75,7 +107,10 @@ function FolderImport({ disabled, pick }: { disabled: boolean; pick: (recursive:
   return <div className="folder-import" onBlur={event => {
     if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false)
   }} onKeyDown={event => {
-    if (open && event.key === 'Escape') close()
+    if (open && event.key === 'Escape') {
+      event.stopPropagation()
+      close()
+    }
   }}>
     <button className="outline" ref={trigger} aria-disabled={disabled} aria-expanded={open}
       onClick={() => { if (!disabled) setOpen(value => !value) }}>Import folder…</button>
@@ -184,29 +219,13 @@ function InspectorBook({ book, open, read, save, download, downloadCover, showDe
     }
   }
 
-  return <>
-    <div className="book-summary">
-      <Cover book={book} compact />
-      <div>
-        <h2 dir="auto">{book.title}</h2>
-        <p dir="auto">{book.authors.join(', ') || 'Unknown author'}</p>
-      </div>
-    </div>
-    <div className="inspector-actions">
-      {read && book.formats.includes('epub') && <button type="button" className="primary" aria-keyshortcuts="V"
-        disabled={unavailable} onClick={read}>Read EPUB</button>}
-      {book.formats.map(format => <button key={format} className={read && format === 'epub' ? 'outline' : 'primary'}
-        disabled={replacing !== undefined || changingFormats} onClick={() => open(format)}>
-        {read && format === 'epub' ? 'Open EPUB in default app' :
-          book.formats.length === 1 ? 'Open in reader' : `Open ${format.toUpperCase()}`}
-      </button>)}
+  const primaryFormat = book.formats.includes('epub') ? 'epub' : 'pdf'
+  const secondaryActions = <>
       {book.formats.length + trashedFormats.length < 2 && <button className="outline" disabled={unavailable} onClick={async () => {
         if (attaching) return
         setAttaching(true)
         try { await attach() } finally { setAttaching(false) }
       }}>{attaching ? 'Attaching…' : 'Attach file…'}</button>}
-      {showDetails && <button className="outline" disabled={unavailable} aria-keyshortcuts="E" onClick={showDetails}>Book details…</button>}
-      <button className="outline" ref={editButton} disabled={unavailable} onClick={() => setEditing(true)}>Edit details</button>
       <button className="outline" disabled={unavailable} onClick={event => {
         event.currentTarget.focus({ preventScroll: true })
         download()
@@ -241,6 +260,33 @@ function InspectorBook({ book, open, read, save, download, downloadCover, showDe
         <button className="outline" disabled={unavailable} onClick={() => void updateCover(false)}>Choose cover…</button>
         {book.hasCover && <button className="outline" disabled={unavailable} onClick={() => void updateCover(true)}>Remove cover</button>}
       </details>
+  </>
+
+  return <>
+    <div className="book-summary">
+      <Cover book={book} compact />
+      <div>
+        <h2 dir="auto">{book.title}</h2>
+        <p dir="auto">{book.authors.join(', ') || 'Unknown author'}</p>
+      </div>
+    </div>
+    <div className={showDetails ? 'inspector-actions compact-book-actions' : 'inspector-actions'}>
+      {read && book.formats.includes('epub') && <button type="button" className="primary" aria-keyshortcuts="V"
+        disabled={unavailable} onClick={read}>Read EPUB</button>}
+      {book.formats.map(format => <button key={format} className={format === primaryFormat && !(read && format === 'epub') ? 'primary' : 'outline'}
+        disabled={replacing !== undefined || changingFormats} onClick={() => open(format)}>
+        {read && format === 'epub' ? 'Open EPUB in default app' :
+          book.formats.length === 1 ? 'Open in reader' : `Open ${format.toUpperCase()}`}
+      </button>)}
+      {showDetails && <div className="book-action-row">
+        <button className="quiet-control" ref={editButton} disabled={unavailable} onClick={() => setEditing(true)}>Edit details</button>
+        <button className="quiet-control" disabled={unavailable} aria-keyshortcuts="E" onClick={showDetails}>Book details…</button>
+      </div>}
+      {!showDetails && <button className="outline" ref={editButton} disabled={unavailable} onClick={() => setEditing(true)}>Edit details</button>}
+      {showDetails ? <details className="inspector-options compact-more">
+        <summary>More book actions</summary>
+        <div>{secondaryActions}</div>
+      </details> : secondaryActions}
       {convert && <div className="convert-action">
         <button type="button" className="outline" disabled={unavailable || Boolean(conversionBlocked)}
           aria-describedby={conversionBlocked ? 'convert-status' : undefined} onClick={convert}>Convert…</button>
@@ -355,6 +401,11 @@ function App({ api }: { api: DesktopApi }) {
   const [pluginSettings, setPluginSettings] = useState<MetadataPluginId>()
   const selectedPlugin = includedMetadataPlugins.find(plugin => plugin.id === pluginSettings)
   const [filtersOpen, setFiltersOpen] = useState(false)
+  const [browseFilter, setBrowseFilter] = useState<BookFilterField>()
+  const [layout, setLayout] = useState(loadWorkspaceLayout)
+  const [coverNavigation, setCoverNavigation] = useState(false)
+  const [editingBook, setEditingBook] = useState<BookDetails>()
+  const coverFirst = layout === 'cover-first'
   const [savedViewsOpen, setSavedViewsOpen] = useState(false)
   const [savedViews, setSavedViews] = useState(loadSavedViews)
   const [sidebar, setSidebar] = useState(true)
@@ -467,6 +518,21 @@ function App({ api }: { api: DesktopApi }) {
       ...current,
       tabs: current.tabs.map(tab => tab.id === id ? { ...tab, ...patch } : tab),
     }))
+  }
+
+  function changeLayout(next: WorkspaceLayout) {
+    setLayout(next)
+    try { window.localStorage.setItem(layoutPreference, next) } catch { /* Keep the current layout. */ }
+  }
+
+  function openFilters(field?: BookFilterField) {
+    setBrowseFilter(field)
+    setFiltersOpen(true)
+  }
+
+  function newBook() {
+    setCreatingTab(activeTab.id)
+    setInspector(true)
   }
 
   function resetActiveScroll() {
@@ -779,7 +845,7 @@ function App({ api }: { api: DesktopApi }) {
     ...themeStyle, '--sidebar-width': `${leftWidth}px`, '--inspector-width': `${rightWidth}px`, '--accent': theme.accent,
   } as CSSProperties
   return (
-    <div className="app" data-theme={theme.appearance} data-theme-id={theme.id} style={workspaceStyle}>
+    <div className="app" data-layout={layout} data-theme={theme.appearance} data-theme-id={theme.id} style={workspaceStyle}>
       {theme.hasStylesheet && <link rel="stylesheet" href={`passalibre-theme://theme/${theme.id}/style.css`} />}
       <header className="toolbar">
         <div className="brand"><img src={icon} alt="" /><span>Passalibre</span></div>
@@ -790,18 +856,28 @@ function App({ api }: { api: DesktopApi }) {
             disabled={!workspace || trashOpen || trashBusy} />
         </div>
         <div className="import-actions">
-          <button className="primary" disabled={busy || exporting || !workspace || trashOpen || trashBusy} onClick={() => void importBooks()}>
-            {busy ? 'Importing…' : '+ Import EPUBs'}
-          </button>
-          <FolderImport disabled={busy || exporting || !workspace || trashOpen || trashBusy} pick={recursive => void importBooks(recursive)} />
-          <button type="button" className="outline" onClick={event => {
+          <ActionDropdown label={busy ? 'Importing…' : 'Add books'} disabled={busy || exporting || !workspace || trashOpen || trashBusy}>
+            {close => <>
+              <button className="text-button" onClick={() => { close(); void importBooks() }}>Import EPUBs…</button>
+              <FolderImport disabled={false} pick={recursive => { close(); void importBooks(recursive) }} />
+              <button className="text-button" disabled={!!checked} onClick={() => { close(); newBook() }}>New book</button>
+            </>}
+          </ActionDropdown>
+          <select className="quiet-control layout-switch" aria-label="Workspace layout" value={layout}
+            onChange={event => changeLayout(event.target.value === 'cover-first' ? 'cover-first' : 'catalog')}>
+            <option value="catalog">Catalog sidebar</option>
+            <option value="cover-first">Cover-first</option>
+          </select>
+          {coverFirst && <button type="button" className="quiet-control" aria-pressed={coverNavigation}
+            onClick={() => setCoverNavigation(value => !value)}>Library</button>}
+          <button type="button" className="quiet-control" onClick={event => {
             event.currentTarget.focus({ preventScroll: true })
             setSettingsOpen(true)
           }}>Settings</button>
         </div>
       </header>
       <div className="workarea">
-        {sidebar && (
+        {(coverFirst ? coverNavigation : sidebar) && (
           <>
             <aside className="sidebar" aria-label="Library navigation">
               <div className="section-name">Library</div>
@@ -811,6 +887,15 @@ function App({ api }: { api: DesktopApi }) {
               </button>
               <button className="home-nav" aria-current={trashOpen ? 'page' : undefined}
                 disabled={!workspace || busy || trashBusy} onClick={openTrash}>Trash</button>
+              <nav className="catalog-navigation" aria-label="Catalog">
+                <div className="section-name">Catalog</div>
+                <button type="button" className="home-nav" disabled={!workspace || trashOpen || trashBusy}
+                  onClick={() => openFilters('author')}>Authors</button>
+                <button type="button" className="home-nav" disabled={!workspace || trashOpen || trashBusy}
+                  onClick={() => openFilters('series')}>Series</button>
+                <button type="button" className="home-nav" disabled={!workspace || trashOpen || trashBusy}
+                  onClick={() => openFilters('tag')}>Tags</button>
+              </nav>
               <div className="sidebar-bottom">
                 <label className="section-name" htmlFor="theme">Appearance</label>
                 <select id="theme" value={theme.id} onChange={event => void selectTheme(event.target.value)} disabled={!workspace}>
@@ -847,17 +932,13 @@ function App({ api }: { api: DesktopApi }) {
                 <p>{narrowed ? `${page?.total ?? 0} of ${total} ${words}` : `${total} ${words}`}</p>
               </div>
               <div className="view-buttons">
-                <button className="outline" disabled={!workspace || !!checked} onClick={() => {
-                  setCreatingTab(activeTab.id)
-                  setInspector(true)
-                }}>New book</button>
                 <button className="outline" aria-pressed={!!checked} disabled={!workspace || busy || trashBusy || (!checked && !page?.total)}
                   onClick={() => setChecked(checked ? undefined : new Set())}>{checked ? 'Done selecting' : 'Select books'}</button>
                 <div className="view-mode" role="group" aria-label="Library view">
                   <button className="outline" aria-pressed={view === 'covers'} onClick={() => setView('covers')}>Covers</button>
                   <button className="outline" aria-pressed={view === 'list'} onClick={() => setView('list')}>List</button>
                 </div>
-                <button type="button" className="outline" disabled={!workspace || trashBusy} onClick={() => setFiltersOpen(true)}>
+                <button type="button" className="outline" disabled={!workspace || trashBusy} onClick={() => openFilters()}>
                   {filterCount ? `Filters (${filterCount})…` : 'Filters…'}
                 </button>
                 <button type="button" className="outline" disabled={!workspace || trashBusy}
@@ -873,9 +954,9 @@ function App({ api }: { api: DesktopApi }) {
                 <button ref={newTabButton} className="outline" disabled={!hasTabSpace(session)} onClick={() => applyTabAction(addTab)}>New tab</button>
                 {session.closed.length > 0 && <button className="outline" disabled={!hasTabSpace(session)}
                   onClick={() => applyTabAction(restoreTab)}>Reopen closed tab</button>}
-                <button className="outline" aria-pressed={sidebar} onClick={() => setSidebar(value => !value)}>Sidebar</button>
+                {!coverFirst && <><button className="outline" aria-pressed={sidebar} onClick={() => setSidebar(value => !value)}>Sidebar</button>
                 <button className="outline" aria-pressed={inspector} disabled={!!checked}
-                  onClick={() => setInspector(value => !value)}>Details</button>
+                  onClick={() => setInspector(value => !value)}>Details</button></>}
               </div>
             </div>
             {checked && <div className="selection-bar">
@@ -889,7 +970,7 @@ function App({ api }: { api: DesktopApi }) {
                 start={options => void exportBooks([...checked], options)} />
             </div>}
             {workspace && page && page.total > 0 ? (
-              <VirtualBookGrid key={`${activeTab.id}:${view}:${refresh}:${pageKey}`} view={view} firstPage={page} container={panel.current}
+              <VirtualBookGrid key={`${activeTab.id}:${view}:${refresh}:${pageKey}`} view={view} minTileWidth={coverFirst ? 174 : undefined} firstPage={page} container={panel.current}
                 restoreScroll={scroll.current[activeTab.id] ?? 0} onRestored={() => { restoredTab.current = activeTab.id }}
                 loadPage={loadPage} renderBook={item => {
                   const pressed = checked ? checked.has(item.id) : selected === item.id
@@ -922,7 +1003,7 @@ function App({ api }: { api: DesktopApi }) {
             )}
           </div>
         </main>}
-        {inspector && !trashOpen && !checked && (
+        {!coverFirst && inspector && !trashOpen && !checked && (
           <div className="inspector-wrap">
             <Divider label="Resize book details" size={rightWidth} min={200} max={340} change={setRightWidth} direction={-1} />
             <aside className="inspector" aria-label="Book details">
@@ -934,12 +1015,37 @@ function App({ api }: { api: DesktopApi }) {
           </div>
         )}
       </div>
-      <footer className="status" data-tone={!busy && !exporting ? notice?.tone : undefined}>
-        <span aria-live="polite">{busy ? 'Importing EPUBs…' : exporting ? 'Exporting books…' :
-          notice?.text ?? (workspace ? 'Local library' : 'Opening library…')}</span>
-        {!busy && !exporting && operationFailures.length > 0 &&
-          <OperationFailures failures={operationFailures} operation={notice?.operation ?? 'import'} />}
-      </footer>
+      <div className="workspace-footer">
+        {coverFirst && !trashOpen && !checked && book && <div className="cover-selection" aria-label="Selected book actions" role="group">
+          <strong dir="auto">{book.title}</strong>
+          {book.formats.includes('epub') ? <button type="button" className="primary" aria-keyshortcuts="V"
+            onClick={() => setReader({ id: book.id, title: book.title })}>Read EPUB</button>
+            : book.formats.includes('pdf') && <button type="button" className="primary" onClick={() => void openBook(book, 'pdf')}>Open PDF</button>}
+          <button type="button" className="quiet-control" onClick={event => {
+            event.currentTarget.focus()
+            setEditingBook(book)
+          }}>Edit details</button>
+          <ActionDropdown key={book.id} label="More" name="More book actions" above>{close => <>
+            <button type="button" className="text-button" onClick={() => { close(); showBookDetails(book.id) }}>Book details…</button>
+            <button type="button" className="text-button" onClick={() => { close(); setDownloadTarget(book) }}>Download metadata…</button>
+            <button type="button" className="text-button" onClick={() => { close(); setCoverTarget(book) }}>Download cover…</button>
+          </>}</ActionDropdown>
+        </div>}
+        <footer className="status" data-tone={!busy && !exporting ? notice?.tone : undefined}>
+          <span aria-live="polite">{busy ? 'Importing EPUBs…' : exporting ? 'Exporting books…' :
+            notice?.text ?? (workspace ? 'Local library' : 'Opening library…')}</span>
+          {!busy && !exporting && operationFailures.length > 0 &&
+            <OperationFailures failures={operationFailures} operation={notice?.operation ?? 'import'} />}
+        </footer>
+      </div>
+      {coverFirst && !trashOpen && creatingTab === activeTab.id && <WorkspaceDialog title="New book" actions={null}
+        close={() => setCreatingTab(undefined)}>
+        <MetadataEditor save={createBook} close={() => setCreatingTab(undefined)} />
+      </WorkspaceDialog>}
+      {editingBook && <WorkspaceDialog title="Edit book details" description={editingBook.title} actions={null}
+        close={() => setEditingBook(undefined)}>
+        <MetadataEditor book={editingBook} save={metadata => saveBook(editingBook.id, metadata)} close={() => setEditingBook(undefined)} />
+      </WorkspaceDialog>}
       {detailsId && <WorkspaceDialog className="book-details-dialog" title="Book details"
         close={() => setDetailsId(undefined)} actions={<>
           {notice && <span role={notice.tone === 'error' ? 'alert' : 'status'} className="book-detail-notice">{notice.text}</span>}
@@ -958,7 +1064,7 @@ function App({ api }: { api: DesktopApi }) {
         loadMatch={api.loadMetadataMatch} lookupPlugin={api.lookupPluginMetadata} openPlugin={setPluginSettings}
         save={metadata => saveBook(downloadTarget.id, metadata)} close={() => setDownloadTarget(undefined)}
         openSettings={() => setSettingsOpen(true)} />}
-      {filtersOpen && <LibraryFilters filters={filters} loadOptions={api.bookFilterOptions} apply={applyFilters} close={() => setFiltersOpen(false)} />}
+      {filtersOpen && <LibraryFilters filters={filters} initialBrowse={browseFilter} loadOptions={api.bookFilterOptions} apply={applyFilters} close={() => setFiltersOpen(false)} />}
       {savedViewsOpen && <SavedViewsDialog views={savedViews} active={{ query, filters, sort, view }}
         canOpen={hasTabSpace(session)} change={changeSavedViews} open={openSavedView} close={() => setSavedViewsOpen(false)} />}
       {settingsOpen && <NetworkSettings api={api} close={() => setSettingsOpen(false)} openPlugin={setPluginSettings} />}

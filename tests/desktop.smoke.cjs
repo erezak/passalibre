@@ -29,6 +29,13 @@ async function launchDesktop(profile) {
   return app
 }
 
+async function openCompactBookActions(view) {
+  const options = view.locator('.compact-more')
+  if (await options.count() && await options.getAttribute('open') === null) {
+    await options.locator(':scope > summary').click()
+  }
+}
+
 test('metadata lookup fits a zoomed window and its saved proxy handles the connection test', { timeout: 60_000 }, async t => {
   const folder = await mkdtemp(join(tmpdir(), 'passalibre-proxy-'))
   t.after(() => rm(folder, { recursive: true, force: true }))
@@ -61,6 +68,7 @@ test('metadata lookup fits a zoomed window and its saved proxy handles the conne
       win.webContents.setZoomFactor(1.4)
     })
     await page.getByRole('button', { name: /The Dragon Reborn Robert Jordan/ }).click()
+    await openCompactBookActions(page)
     const opener = page.getByRole('button', { name: 'Download metadata…', exact: true })
     await opener.click()
     const lookup = page.getByRole('dialog', { name: 'Download metadata' })
@@ -269,6 +277,7 @@ test('exports an EPUB with catalog edits and keeps the original copy intact', { 
     const page = await app.firstWindow()
     await page.getByRole('button', { name: /The revised door Ada Grove/ }).dblclick()
     const details = page.getByRole('dialog', { name: 'Book details' })
+    await openCompactBookActions(details)
     await details.getByText('Manage files', { exact: true }).click()
     await details.getByRole('button', { name: 'Export updated EPUB…' }).click()
     await details.getByText('Updated EPUB exported.', { exact: true }).waitFor()
@@ -325,6 +334,7 @@ test('desktop imports, edits, reopens and replaces an EPUB', { timeout: 90_000 }
     await page.getByRole('heading', { name: 'Your library is empty' }).waitFor()
     equal(page.url(), 'passalibre-app://app/index.html')
     await page.getByText('1 extension errors').waitFor()
+    await page.getByRole('button', { name: 'Add books', exact: true }).click()
     await page.getByRole('button', { name: 'Import EPUBs', exact: false }).click()
     await page.getByRole('button', { name: /The Evergreen Door Ada Grove/ }).waitFor()
     await page.getByRole('button', { name: /A Different Shelf Lea Ash/ }).waitFor()
@@ -427,6 +437,7 @@ test('desktop imports, edits, reopens and replaces an EPUB', { timeout: 90_000 }
     await app.evaluate(({ dialog }, file) => {
       dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [file] })
     }, cover)
+    await openCompactBookActions(details)
     await details.getByText('Cover options', { exact: true }).click()
     await details.getByRole('button', { name: 'Choose cover…' }).click()
     await details.locator('.cover img[src$="?v=1"]').waitFor()
@@ -451,6 +462,7 @@ test('desktop imports, edits, reopens and replaces an EPUB', { timeout: 90_000 }
         return { response: responses.shift() }
       }
     }, replacementEpub)
+    await openCompactBookActions(details)
     await details.getByText('Manage files', { exact: true }).click()
     const replaceEpub = details.getByRole('button', { name: 'Replace EPUB…' })
     await replaceEpub.click()
@@ -479,6 +491,7 @@ test('desktop imports, edits, reopens and replaces an EPUB', { timeout: 90_000 }
 
     const secondFormat = join(folder, 'attachment.pdf')
     await writeFile(secondFormat, '%PDF-1.4\n%%EOF\n')
+    await reopened.getByRole('button', { name: 'Add books', exact: true }).click()
     await reopened.getByRole('button', { name: 'New book', exact: true }).click()
     await details.getByLabel('Title', { exact: true }).fill('Book record only')
     await details.getByRole('button', { name: 'Create book' }).click()
@@ -488,10 +501,13 @@ test('desktop imports, edits, reopens and replaces an EPUB', { timeout: 90_000 }
     await app.evaluate(({ dialog }, files) => {
       dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [files.shift()] })
     }, [first, secondFormat])
+    await openCompactBookActions(details)
     await details.getByRole('button', { name: 'Attach file…' }).click()
     await details.getByRole('button', { name: 'Open in reader' }).waitFor()
+    await openCompactBookActions(details)
     await details.getByRole('button', { name: 'Attach file…' }).click()
     await details.getByRole('button', { name: 'Open EPUB' }).waitFor()
+    await openCompactBookActions(details)
     await details.getByText('Manage files', { exact: true }).click()
     await details.getByRole('button', { name: 'Replace EPUB…' }).waitFor()
     await details.getByRole('button', { name: 'Replace PDF…' }).waitFor()
@@ -521,6 +537,7 @@ test('desktop imports, edits, reopens and replaces an EPUB', { timeout: 90_000 }
     await details.getByRole('button', { name: 'Open PDF' }).click()
     equal(await app.evaluate(() => globalThis.passalibreOpened), managedPdf)
 
+    await openCompactBookActions(details)
     await details.getByText('Manage files', { exact: true }).click()
     await details.getByRole('button', { name: 'Move EPUB to Trash', exact: true }).click()
     await reopened.getByText('EPUB moved to Trash.', { exact: true }).waitFor()
@@ -609,10 +626,12 @@ test('native folder import distinguishes cancel, folder-only, and recursive impo
     }, { source, top })
     const page = await app.firstWindow()
     const folderButton = page.getByRole('button', { name: 'Import folder…' })
+    const addBooks = page.getByRole('button', { name: 'Add books', exact: true })
     const importFrom = async label => {
+      await addBooks.click()
       await folderButton.click()
       await page.getByRole('button', { name: label }).click()
-      await page.waitForFunction(() => document.querySelector('.folder-import button').getAttribute('aria-disabled') === 'false')
+      await addBooks.waitFor()
     }
     const bottom = page.locator('.status')
     await importFrom('This folder only')

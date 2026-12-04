@@ -53,15 +53,16 @@ function FilterOptions({ field, loadOptions, choose, id }: {
   </section>
 }
 
-export function LibraryFilters({ filters, loadOptions, apply, close }: {
+export function LibraryFilters({ filters, initialBrowse, loadOptions, apply, close }: {
   filters?: BookFilters
+  initialBrowse?: BookFilterField
   loadOptions: DesktopApi['bookFilterOptions']
   apply: (filters: BookFilters) => void
   close: () => void
 }) {
   const form = useId()
   const [values, setValues] = useState<BookFilters>(filters ?? {})
-  const [browsing, setBrowsing] = useState<BookFilterField>()
+  const [browsing, setBrowsing] = useState(initialBrowse)
   const inputs = useRef<Partial<Record<BookFilterField, HTMLInputElement>>>({})
   return <WorkspaceDialog title="Filter library" description="Choose a value from your library or enter it exactly. Counts cover the whole library."
     close={close} actions={<>
@@ -80,7 +81,7 @@ export function LibraryFilters({ filters, loadOptions, apply, close }: {
             <label>{fields[field]}
               <input ref={input => { if (input) inputs.current[field] = input }} name={field} maxLength={maxBookMetadataLength}
                 value={values[field] ?? ''} onChange={event => setValues({ ...values, [field]: event.target.value })}
-                data-dialog-focus={field === 'author' ? true : undefined} />
+                data-dialog-focus={!initialBrowse && field === 'author' ? true : undefined} />
             </label>
             <button type="button" className="outline" aria-expanded={browsing === field}
               aria-controls={browsing === field ? optionsId : undefined}

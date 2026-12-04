@@ -12,7 +12,7 @@ The current MVP provides a working local collection and desktop workspace:
 - **Browse a collection:** Use a cover grid or compact list, search catalog text, discover and filter by author, series, or tag, and sort by title or date added. Open named saved views or independent workspace tabs with saved searches, selections, layouts, and scroll positions.
 - **Curate catalog details:** Edit book information and covers, look up metadata and cover candidates online, and choose which metadata suggestions to apply. Bulk editing currently supports publisher, series, and tags.
 - **Read and manage files:** Read EPUB text offline with section navigation and saved reading position, or open managed EPUB/PDF files in the system's chosen application. Attach or replace EPUB and PDF files, create a text-only PDF from an EPUB, export files and catalog sidecars, and restore books or formats from Trash.
-- **Customize the workspace:** Use bundled themes or install declarative community theme and command manifests. The host supports constrained palettes, stylesheets, local raster images, and a small set of predefined library commands; it does not execute community code.
+- **Customize the workspace:** Switch between Catalog sidebar and Cover-first, with a separate Covers or List view per tab. Use bundled themes or install declarative community theme and command manifests. The host supports constrained palettes, stylesheets, local raster images, and a small set of predefined library commands; it does not execute community code.
 - **Build and verify:** The project provides source and local packaging workflows for macOS, Windows, and Linux, plus CI smoke and package checks. The first [installable preview](PREVIEW-INSTALL.md) covers macOS on Apple silicon and x64 Windows and Linux. Updates are manual.
 
 These are complete workflows within stated boundaries, not claims of broad format support or a finished commercial product. See [Limitations](LIMITATIONS.md) for what those boundaries mean in practice.
@@ -48,6 +48,7 @@ If user needs, maintenance capacity, and architecture support them, future explo
 - Device connectivity and additional external-service integrations.
 - Library automation and richer first-party capabilities.
 - Server or remote-access workflows.
+- Declarative community layout themes that could arrange app-provided panels and actions. A future contract would preserve keyboard access, readable controls, and a built-in fallback. Existing themes would continue to work with either workspace layout.
 - More capable extension APIs and, only after a separate enforceable trust and maintenance design, an ecosystem for community plugins.
 - Possible Booklane integration as a separate product decision.
 
