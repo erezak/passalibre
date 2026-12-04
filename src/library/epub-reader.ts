@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { XMLParser, XMLValidator } from 'fast-xml-parser'
 import { maxEpubChapters, parseEpubChapterIndex, type EpubChapter } from '../shared/epub-reader.js'
 import { withEpubPackage } from './epub.js'
@@ -131,6 +132,31 @@ export async function readEpubChapter(file: string, chapterIndex: number): Promi
   return withChapters(file, async (chapters, read) => {
     if (index >= chapters.length) throw new Error('The requested EPUB chapter is unavailable.')
     return { index, total: chapters.length, ...readText(await read(chapters[index], chapterBytes)) }
+  })
+}
+
+export function booklaneSection(file: string, location: { index: number } | { digest: string }) {
+  return withChapters(file, async (chapters, read) => {
+    const digest = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex')
+    if ('index' in location) {
+      if (location.index >= chapters.length) return undefined
+      const bytes = await read(chapters[location.index], chapterBytes)
+      readText(bytes)
+      return { index: location.index, digest: digest(bytes) }
+    }
+    if (chapters.length > 500) return undefined
+    let match: number | undefined
+    let scanned = 0
+    for (const [index, path] of chapters.entries()) {
+      const bytes = await read(path, chapterBytes)
+      scanned += bytes.length
+      if (scanned > 32 * 1024 * 1024) return undefined
+      if (digest(bytes) !== location.digest) continue
+      if (match !== undefined) return undefined
+      readText(bytes)
+      match = index
+    }
+    return match === undefined ? undefined : { index: match, digest: location.digest }
   })
 }
 

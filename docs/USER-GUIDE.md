@@ -105,12 +105,12 @@ Files are copied directly into the chosen Android folder using the catalog title
 
 ## Exchange Booklane reading progress
 
-The included **Booklane** plugin prepares the desktop side of a file-based reading progress exchange. Open **Settings → Included plugins → Booklane…** in a source build. Both apps need matching EPUB bytes and a Booklane Android build that supports the [progress file format](BOOKLANE-PROGRESS.md).
+The included **Booklane** plugin prepares the desktop side of a file-based reading progress exchange. Open **Settings → Included plugins → Booklane…** in a source build. Booklane for Android needs a build that supports the [progress file format](BOOKLANE-PROGRESS.md). The plugin matches by ISBN first, then title, authors and edition, then exact EPUB bytes.
 
 - Choose **Export reading progress…** to save the current sections for the active EPUBs you have read in Passalibre.
 - Choose **Open progress file…** to review incoming sections. New positions are selected by default. Select a different existing section explicitly before choosing **Apply selected positions**. Matching sections keep their existing scroll positions.
 
-An applied position opens at the start of its section. The progress file travels separately from the books and can be shared by your preferred file-transfer method.
+An applied position opens at the start of its section. If EPUB files differ, the plugin applies the position only when exactly one readable section has matching content bytes. The progress file travels separately from the books and can be shared by your preferred file-transfer method.
 
 ## Back up or move your library
 

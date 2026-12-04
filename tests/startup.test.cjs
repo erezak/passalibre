@@ -662,7 +662,7 @@ test('Booklane progress previews conflicts and preserves same-section scroll', a
     { id: first, title: 'Existing Position', sha256: key, section: 4 },
     { id: second, title: 'Same Position', sha256: sameKey, section: 2 },
     { id: third, title: 'New Position', sha256: newKey, section: 1 },
-  ]
+  ].map(match => ({ ...match, method: 'hash', source: { sha256: match.sha256, section: match.section } }))
   api.openBooklaneProgress = async () => ({ matches, unmatched: 1 })
   api.recheckBooklaneProgress = async positions => {
     const selected = matches.filter(match => positions.some(position => position.sha256 === match.sha256))

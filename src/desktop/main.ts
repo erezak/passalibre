@@ -6,7 +6,7 @@ import { CoverCache } from './cover-cache.js'
 import { fetchCoverRedirect } from './cover-download.js'
 import { LibraryClient } from './library-client.js'
 import { matchBooklaneProgress, previewBooklaneProgress, writeBooklaneProgress } from './plugins/booklane-progress.js'
-import { booklaneProgressExtension, booklaneProgressFormat, parseBooklaneProgress } from '../shared/booklane-progress.js'
+import { booklaneProgressExtension, booklaneProgressFormat, booklaneProgressVersion, parseBooklaneProgress } from '../shared/booklane-progress.js'
 import { createAndroidFolderSync } from './plugins/android-folder-sync.js'
 import { createHardcoverCredentialStore } from './plugins/hardcover-credentials.js'
 import { hardcoverOAuthScheme } from './plugins/hardcover-oauth.js'
@@ -216,12 +216,12 @@ function registerHandlers(client: LibraryClient) {
     })
     return canceled || !file ? null : previewBooklaneProgress(client, file)
   }))
-  const parseProgressPositions = (positions: unknown) =>
-    parseBooklaneProgress({ format: booklaneProgressFormat, version: 1, positions })
+  const parseProgressPositions = (positions: unknown, version = booklaneProgressVersion) =>
+    parseBooklaneProgress({ format: booklaneProgressFormat, version, positions })
   handle('recheck-booklane-progress', positions => matchBooklaneProgress(client, parseProgressPositions(positions)))
   handle('export-booklane-progress', positions => withFilePicker(async owner => {
-    const parsed = parseProgressPositions(positions)
-    const { matches, unmatched } = await matchBooklaneProgress(client, parsed)
+    const parsed = parseProgressPositions(positions, 1)
+    const { matches, unmatched } = await matchBooklaneProgress(client, parsed, true)
     if (!matches.length) return { saved: 0, skipped: unmatched }
     const { canceled, filePath } = await dialog.showSaveDialog(owner, {
       title: 'Export Booklane reading progress', filters: booklaneProgressFilters,
@@ -231,7 +231,7 @@ function registerHandlers(client: LibraryClient) {
     if (extname(filePath).toLowerCase() !== `.${booklaneProgressExtension}`) {
       throw new Error(`Use the .${booklaneProgressExtension} extension.`)
     }
-    await writeBooklaneProgress(matches.map(({ sha256, section }) => ({ sha256, section })), filePath, libraryFolder)
+    await writeBooklaneProgress(matches.map(({ source }) => source), filePath, libraryFolder)
     return { saved: matches.length, skipped: unmatched }
   }))
   handle('choose-android-sync-tool', () => withFilePicker(async owner => {

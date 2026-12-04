@@ -50,11 +50,11 @@ export function BooklaneSettings({ api, close }: { api: DesktopApi; close: () =>
 
   async function apply() {
     const rows = review?.rows.filter(row => selected.has(row.match.id)) ?? []
-    const fresh = await api.recheckBooklaneProgress(rows.map(({ match: { sha256, section } }) => ({ sha256, section })))
+    const fresh = await api.recheckBooklaneProgress(rows.map(({ match }) => match.source))
     const verified = new Map(fresh.matches.map(match => [match.id, match]))
     const safe = rows.flatMap(({ match, localSection }) => {
       const checked = verified.get(match.id)
-      return checked?.sha256 === match.sha256 && currentLocation(match)?.index === localSection ? [match] : []
+      return checked?.sha256 === match.sha256 && checked.section === match.section && currentLocation(match)?.index === localSection ? [match] : []
     })
     const count = applyBooklanePositions(safe)
     setReview(undefined)
@@ -78,7 +78,7 @@ export function BooklaneSettings({ api, close }: { api: DesktopApi; close: () =>
     </button>}
     <button type="button" className="outline" disabled={working} onClick={close}>Close</button>
   </>}>
-    <p>Exchange reading sections with Booklane. Both apps need the same EPUB edition.</p>
+    <p>Exchange reading sections with Booklane. Matches use ISBN first, then title, authors and edition, then EPUB fingerprint.</p>
     <div className="connection-test">
       <button type="button" className="outline" data-dialog-focus disabled={working} onClick={() => void run(openProgress)}>Open progress file…</button>
       <button type="button" className="outline" disabled={working} onClick={() => void run(exportProgress)}>Export reading progress…</button>
@@ -86,7 +86,7 @@ export function BooklaneSettings({ api, close }: { api: DesktopApi; close: () =>
     {working && <p role="status">Checking reading progress…</p>}
     {notice && <p className={notice.error ? 'metadata-error' : ''} role={notice.error ? 'alert' : 'status'}>{notice.text}</p>}
     {review && <section aria-label="Reading progress preview">
-      <p role="status">{review.unchanged} at the same section. {review.unmatched} without a unique, readable EPUB match.</p>
+      <p role="status">{review.unchanged} at the same section. {review.unmatched} without a unique EPUB match or verified section.</p>
       {review.rows.length > 0 && <fieldset disabled={working} className="booklane-review">
         <legend>Choose positions to apply</legend>
         {review.rows.map(({ match, localSection }) =>
@@ -97,7 +97,7 @@ export function BooklaneSettings({ api, close }: { api: DesktopApi; close: () =>
               else next.delete(match.id)
               setSelected(next)
             }} />
-            <span dir="auto">{match.title} · Booklane section {match.section + 1}
+            <span dir="auto">{match.title} · Section {match.section + 1} · {match.method === 'isbn' ? 'ISBN match' : match.method === 'edition' ? 'Edition match' : 'Exact file match'}
               {localSection === undefined ? '' : ` · Current section ${localSection + 1}`}</span>
           </label>
         )}
