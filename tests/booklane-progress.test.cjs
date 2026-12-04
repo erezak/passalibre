@@ -26,10 +26,15 @@ test('Booklane v1 validates bounds, section ordinals and duplicate editions', ()
 
 test('Booklane file round-trip matches active EPUB bytes and rejects stale, missing or ambiguous editions', async t => {
   const root = await mkdtemp(join(tmpdir(), 'passalibre-booklane-'))
-  t.after(() => rm(root, { recursive: true, force: true }))
   const library = join(root, 'library')
-  const catalog = await Catalog.open(library)
-  t.after(() => catalog.close())
+  const catalog = await Catalog.open(library).catch(async error => {
+    await rm(root, { recursive: true, force: true })
+    throw error
+  })
+  t.after(async () => {
+    catalog.close()
+    await rm(root, { recursive: true, force: true })
+  })
   const client = { call(method, ...args) { return catalog[method](...args) } }
   const first = join(root, 'original.epub')
   const changed = join(root, 'another-edition.epub')
