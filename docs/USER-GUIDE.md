@@ -103,6 +103,15 @@ Choose **Select books** in the library, select one or more books, then choose **
 
 Files are copied directly into the chosen Android folder using the catalog title and record number in the filename. If the title changes, a later send can create a separate copy with the new name. Identical files are skipped and a differing file at the destination is a conflict. Both transfer modes preserve the original file bytes.
 
+## Exchange Booklane reading progress
+
+The included **Booklane** plugin prepares the desktop side of a file-based reading progress exchange. Open **Settings → Included plugins → Booklane…** in a source build. Both apps need matching EPUB bytes and a Booklane Android build that supports the [progress file format](BOOKLANE-PROGRESS.md).
+
+- Choose **Export reading progress…** to save the current sections for the active EPUBs you have read in Passalibre.
+- Choose **Open progress file…** to review incoming sections. New positions are selected by default. Select a different existing section explicitly before choosing **Apply selected positions**. Matching sections keep their existing scroll positions.
+
+An applied position opens at the start of its section. The progress file travels separately from the books and can be shared by your preferred file-transfer method.
+
 ## Back up or move your library
 
 The `library` folder lives inside Electron's per-user application data directory. To find it, choose **Open extensions folder** in the sidebar and go up one folder. The library contains `catalog.sqlite`, `books/`, and `extensions/`. The app records startup and import outcomes in `application.log` alongside the library folder.

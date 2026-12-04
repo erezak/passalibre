@@ -5,6 +5,8 @@ import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, safeStorage, sessi
 import { CoverCache } from './cover-cache.js'
 import { fetchCoverRedirect } from './cover-download.js'
 import { LibraryClient } from './library-client.js'
+import { matchBooklaneProgress, previewBooklaneProgress, writeBooklaneProgress } from './plugins/booklane-progress.js'
+import { booklaneProgressExtension, booklaneProgressFormat, parseBooklaneProgress } from '../shared/booklane-progress.js'
 import { createAndroidFolderSync } from './plugins/android-folder-sync.js'
 import { createHardcoverCredentialStore } from './plugins/hardcover-credentials.js'
 import { hardcoverOAuthScheme } from './plugins/hardcover-oauth.js'
@@ -207,6 +209,31 @@ function registerHandlers(client: LibraryClient) {
     log(`Import completed. Imported ${result.imported.length}, already in library ${result.existing.length}, rejected ${result.failures.length}.`)
     return result
   }
+  const booklaneProgressFilters = [{ name: 'Booklane reading progress', extensions: [booklaneProgressExtension] }]
+  handle('open-booklane-progress', () => withFilePicker(async owner => {
+    const { canceled, filePaths: [file] } = await dialog.showOpenDialog(owner, {
+      title: 'Open Booklane reading progress', filters: booklaneProgressFilters, properties: ['openFile'],
+    })
+    return canceled || !file ? null : previewBooklaneProgress(client, file)
+  }))
+  const parseProgressPositions = (positions: unknown) =>
+    parseBooklaneProgress({ format: booklaneProgressFormat, version: 1, positions })
+  handle('recheck-booklane-progress', positions => matchBooklaneProgress(client, parseProgressPositions(positions)))
+  handle('export-booklane-progress', positions => withFilePicker(async owner => {
+    const parsed = parseProgressPositions(positions)
+    const { matches, unmatched } = await matchBooklaneProgress(client, parsed)
+    if (!matches.length) return { saved: 0, skipped: unmatched }
+    const { canceled, filePath } = await dialog.showSaveDialog(owner, {
+      title: 'Export Booklane reading progress', filters: booklaneProgressFilters,
+      defaultPath: `reading-progress.${booklaneProgressExtension}`,
+    })
+    if (canceled || !filePath) return null
+    if (extname(filePath).toLowerCase() !== `.${booklaneProgressExtension}`) {
+      throw new Error(`Use the .${booklaneProgressExtension} extension.`)
+    }
+    await writeBooklaneProgress(matches.map(({ sha256, section }) => ({ sha256, section })), filePath, libraryFolder)
+    return { saved: matches.length, skipped: unmatched }
+  }))
   handle('choose-android-sync-tool', () => withFilePicker(async owner => {
     const { canceled, filePaths: [file] } = await dialog.showOpenDialog(owner, {
       title: 'Choose adb from Android SDK Platform-Tools',

@@ -1,3 +1,4 @@
+import type { BooklaneMatch, BooklanePosition } from '../shared/booklane-progress.js'
 import { createHash, randomUUID } from 'node:crypto'
 import { constants, linkSync, renameSync } from 'node:fs'
 import { chmod, copyFile, lstat, mkdir, open, opendir, realpath, rm, type FileHandle } from 'node:fs/promises'
@@ -533,6 +534,30 @@ export class Catalog {
     const chapter = await readEpubChapter(await this.original(id, 'epub'), index)
     this.requireEpubKey(id, sourceKey)
     return { ...chapter, sourceKey }
+  }
+
+  async matchBooklaneProgress(positions: BooklanePosition[]): Promise<BooklaneMatch[]> {
+    const lookup = this.database.prepare(`
+      SELECT books.id, books.title, byte_length FROM book_formats JOIN books ON books.id = book_id
+      WHERE format = 'epub' AND sha256 = ? AND book_formats.trashed_at IS NULL AND books.trashed_at IS NULL
+      LIMIT 2
+    `)
+    const matches: BooklaneMatch[] = []
+    for (const position of positions) {
+      const rows = lookup.all(position.sha256)
+      if (rows.length !== 1) continue
+      const { id, title, byte_length: length } = rows[0]
+      const bookId = String(id)
+      try {
+        await this.readEpubChapter(bookId, position.section)
+        if (await this.fingerprintManaged(bookId, Number(length), 'epub') !== position.sha256) continue
+        this.requireEpubKey(bookId, position.sha256)
+        matches.push({ ...position, id: bookId, title: String(title) })
+      } catch {
+        // Missing or unreadable editions cannot receive a portable bookmark.
+      }
+    }
+    return matches
   }
 
   private activeEpubKey(id: string) {

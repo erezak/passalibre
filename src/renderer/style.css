@@ -218,6 +218,8 @@ button:focus-visible, input:focus-visible, select:focus-visible, .divider:focus-
 .included-plugins { margin-top: 20px; border-top: 1px solid var(--border); padding-top: 14px; }
 .included-plugins h3 { margin: 0 0 8px; font-size: 1rem; }
 .android-sync p { margin: 0; }
+.booklane-review { display: grid; gap: 6px; min-width: 0; }
+.booklane-check { display: flex; align-items: baseline; gap: 8px; overflow-wrap: anywhere; }
 .android-sync fieldset, .android-sync-review { margin-top: 8px; }
 .android-sync-picker { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .android-sync-picker span, .android-sync-review li { overflow-wrap: anywhere; }

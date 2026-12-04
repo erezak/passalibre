@@ -1,3 +1,4 @@
+import type { BooklaneMatch, BooklanePosition } from '../shared/booklane-progress'
 import { bookIdPattern } from '../shared/contracts'
 import { maxEpubChapters } from '../shared/epub-reader'
 
@@ -38,6 +39,31 @@ function loadPositions(): SavedPosition[] {
 
 export function loadReaderPosition(id: string): ReaderPosition | undefined {
   return loadPositions().find(position => position.id === id)
+}
+
+export function exportReaderPositions(): BooklanePosition[] {
+  const positions = new Map<string, BooklanePosition>()
+  for (const { sourceKey, index } of loadPositions()) {
+    if (!positions.has(sourceKey)) positions.set(sourceKey, { sha256: sourceKey, section: index })
+  }
+  return [...positions.values()]
+}
+
+export function applyBooklanePositions(matches: BooklaneMatch[]) {
+  const existing = loadPositions()
+  const updates: SavedPosition[] = matches.flatMap(({ id, sha256, section }) => {
+    if (existing.some(position => position.id === id && position.sourceKey === sha256 && position.index === section)) return []
+    return [{ id, sourceKey: sha256, index: section, scrollTop: 0 }]
+  })
+  if (!updates.length) return 0
+  const ids = new Set(updates.map(position => position.id))
+  const combined = [...updates, ...existing.filter(position => !ids.has(position.id))]
+  const serialized = JSON.stringify(combined)
+  if (combined.length > maxPositions || serialized.length > maxStorageLength) {
+    throw new Error('Saved reading positions are full. Try applying fewer new positions at a time.')
+  }
+  window.localStorage.setItem(storageKey, serialized)
+  return updates.length
 }
 
 export function saveReaderPosition(id: string, index: number, sourceKey: string, top: number) {

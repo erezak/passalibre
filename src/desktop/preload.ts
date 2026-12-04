@@ -2,6 +2,9 @@
 const { contextBridge, ipcRenderer } = require('electron') as typeof import('electron')
 
 const api: import('../shared/contracts.js').DesktopApi = {
+  openBooklaneProgress: () => ipcRenderer.invoke('open-booklane-progress'),
+  recheckBooklaneProgress: positions => ipcRenderer.invoke('recheck-booklane-progress', positions),
+  exportBooklaneProgress: positions => ipcRenderer.invoke('export-booklane-progress', positions),
   chooseAndroidSyncTool: () => ipcRenderer.invoke('choose-android-sync-tool'),
   androidSyncDevices: () => ipcRenderer.invoke('android-sync-devices'),
   previewAndroidSync: (serial, folder, ids) => ids === undefined

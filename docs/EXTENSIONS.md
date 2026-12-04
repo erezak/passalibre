@@ -8,7 +8,9 @@ Hardcover is the first included metadata plugin. It performs read-only catalog l
 
 Separate downloads make sense for community extensions, specialist integrations, and plugins with their own release cadence. Today, separately installed community extensions use declarative manifests for themes and commands. Executable community plugins would require source verification, limited permissions, and version compatibility checks before distribution.
 
-Android Folder Sync is an included device plugin. It runs on request and compares and transfers EPUB/PDF files between the library and a chosen Android folder. It can also send selected catalog books directly to Android. [Set up Android Folder Sync](USER-GUIDE.md#sync-an-android-folder). A future [Booklane plugin](adr/0004-device-folder-sync.md) would sync the reader's library and reading progress separately.
+Android Folder Sync is an included device plugin. It runs on request and compares and transfers EPUB/PDF files between the library and a chosen Android folder. It can also send selected catalog books directly to Android. [Set up Android Folder Sync](USER-GUIDE.md#sync-an-android-folder).
+
+The included Booklane plugin supports previewing and exporting [versioned EPUB reading progress](BOOKLANE-PROGRESS.md) on the desktop. A compatible Booklane Android build is required for exchange.
 
 ## Community extension manifests
 

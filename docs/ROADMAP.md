@@ -51,9 +51,9 @@ If user needs, maintenance capacity, and architecture support them, future explo
 - Server or remote-access workflows.
 - Declarative community layout themes that could arrange app-provided panels and actions. A future contract would preserve keyboard access, readable controls, and a built-in fallback. Existing themes would continue to work with either workspace layout.
 - More capable extension APIs and, only after a separate enforceable trust and maintenance design, an ecosystem for community plugins.
-- A separate Booklane plugin for library and reading-progress sync, subject to a shared protocol and conflict policy.
+- Booklane library transfer and pairing, building on the [desktop reading progress plugin](BOOKLANE-PROGRESS.md). Progress exchange needs a compatible Booklane Android build.
 
-These are opportunities, not approved implementation commitments. Executable community plugins, a marketplace, and Booklane integration are not current features or promised outcomes.
+These are opportunities, not approved implementation commitments. Executable community plugins, a marketplace, and automatic Booklane library sync are future possibilities.
 
 ## Historical implementation record
 
