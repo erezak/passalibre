@@ -5,7 +5,9 @@ const api: import('../shared/contracts.js').DesktopApi = {
   chooseAndroidSyncTool: () => ipcRenderer.invoke('choose-android-sync-tool'),
   chooseAndroidSyncFolder: () => ipcRenderer.invoke('choose-android-sync-folder'),
   androidSyncDevices: () => ipcRenderer.invoke('android-sync-devices'),
-  previewAndroidSync: (serial, folder) => ipcRenderer.invoke('preview-android-sync', serial, folder),
+  previewAndroidSync: (serial, folder, ids) => ids === undefined
+    ? ipcRenderer.invoke('preview-android-sync', serial, folder)
+    : ipcRenderer.invoke('preview-android-sync', serial, folder, ids),
   applyAndroidSync: token => ipcRenderer.invoke('apply-android-sync', token),
   workspace: () => ipcRenderer.invoke('workspace'),
   bookPage: (query, offset, sort, filters) => filters === undefined

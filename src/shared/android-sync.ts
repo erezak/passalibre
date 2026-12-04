@@ -9,6 +9,7 @@ export interface AndroidSyncPreview {
   toDesktop: string[]
   conflicts: string[]
   unchanged: number
+  unavailable?: string[]
 }
 
 export interface AndroidSyncResult {

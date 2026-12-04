@@ -95,7 +95,11 @@ For several books, choose **Select books**, pick the entries, and open **Export 
 
 Passalibre never propagates deletions or overwrites existing files. A file removed from one side can be copied back from the other. The desktop folder must support hard links, and each side can contain up to 1,000 supported files. The plugin skips symbolic links and filenames that cannot be safely copied across platforms. If a transfer fails, inspect the reported path and preview again. An interrupted Android write may leave an incomplete file or a hidden `.passalibre-sync-*` temporary folder. Check and remove an incomplete copy before retrying. You can disconnect the device and turn off USB debugging after finishing.
 
-To send books from the Passalibre catalog, first [export them](#export-files) into the exchange folder. To add received EPUBs to the catalog, [import the exchange folder](#import-books). The plugin transfers files and leaves catalog records, covers stored only in the catalog, and reading progress alone.
+### Send catalog books to Android
+
+Choose **Select books** in the library, select one or more books, then choose **Send to Android…**. Use the same USB setup and enter an existing Android shared-storage folder. Choose **Preview transfer**, review the copies and conflicts, and choose **Copy files**. All active EPUB and PDF files from the selection are eligible. The preview lists entries with no available files.
+
+Files are copied directly into the chosen Android folder using the catalog title and record number in the filename. If the title changes, a later send can create a separate copy with the new name. Identical files are skipped and a differing file at the destination is a conflict. Both transfer modes preserve the original file bytes. To add EPUBs received via folder sync to the catalog, [import the exchange folder](#import-books).
 
 ## Back up or move your library
 

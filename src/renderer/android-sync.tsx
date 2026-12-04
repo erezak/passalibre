@@ -9,12 +9,12 @@ function PreviewPaths({ label, paths }: { label: string; paths: string[] }) {
   if (!paths.length) return <p>{label} (0)</p>
   return <details>
     <summary>{label} ({paths.length})</summary>
-    <ul>{paths.slice(0, visiblePaths).map(path => <li key={path} dir="auto">{path}</li>)}</ul>
+    <ul>{paths.slice(0, visiblePaths).map((path, index) => <li key={index} dir="auto">{path}</li>)}</ul>
     {paths.length > visiblePaths && <p>{paths.length - visiblePaths} more paths</p>}
   </details>
 }
 
-export function AndroidSync({ api, open, close }: { api: DesktopApi; open: boolean; close: () => void }) {
+export function AndroidSync({ api, open, ids, close }: { api: DesktopApi; open: boolean; ids?: string[]; close: () => void }) {
   const [tool, setTool] = useState('')
   const [desktopFolder, setDesktopFolder] = useState('')
   const [devices, setDevices] = useState<AndroidSyncDevice[]>([])
@@ -77,7 +77,7 @@ export function AndroidSync({ api, open, close }: { api: DesktopApi; open: boole
     })
   }
 
-  const canPreview = Boolean(tool && desktopFolder && serial && androidFolder.trim())
+  const canPreview = Boolean(tool && (ids || desktopFolder) && serial && androidFolder.trim())
   const canApply = preview && (preview.toAndroid.length > 0 || preview.toDesktop.length > 0)
 
   function dismiss() {
@@ -86,29 +86,30 @@ export function AndroidSync({ api, open, close }: { api: DesktopApi; open: boole
   }
 
   if (!open) return null
-  return <WorkspaceDialog title="Android Folder Sync" className="android-sync" close={working ? undefined : dismiss} actions={<>
+  return <WorkspaceDialog title={ids ? 'Send books to Android' : 'Android Folder Sync'} className="android-sync" close={working ? undefined : dismiss} actions={<>
     <button className="outline" type="button" disabled={Boolean(working)} onClick={dismiss}>Close</button>
     <button className={canApply ? 'outline' : 'primary'} type="button" disabled={Boolean(working) || !canPreview}
-      onClick={() => void run('Comparing folders…', 'Could not preview the sync. Check the selected folders and USB connection.', async () => {
-        setPreview(await api.previewAndroidSync(serial, androidFolder))
-      })}>Preview sync</button>
+      onClick={() => void run('Checking files…', 'Could not preview the transfer. Check the Android folder and USB connection.', async () => {
+        setPreview(await api.previewAndroidSync(serial, androidFolder, ids))
+      })}>{ids ? 'Preview transfer' : 'Preview sync'}</button>
     {canApply && <button className="primary" type="button" disabled={Boolean(working)}
       onClick={() => void run('Copying files…', 'Could not complete the copy. Check the USB connection and preview again.', async () => {
         setResult(await api.applyAndroidSync(preview.token))
       })}>Copy files</button>}
   </>}>
     <div className="metadata-editor">
-      <p>Copy EPUB and PDF files between a desktop exchange folder and an Android device over USB. Both folders include their subfolders. Sync skips conflicts, never deletes or overwrites files, and leaves your managed library unchanged.</p>
+      {ids ? <p>Send active EPUB and PDF files from {ids.length} selected {ids.length === 1 ? 'book' : 'books'} to an Android folder. Existing files are preserved.</p>
+        : <p>Copy EPUB and PDF files between a desktop exchange folder and an Android device over USB. Both folders include their subfolders. Sync skips conflicts, never deletes or overwrites files, and leaves your managed library unchanged.</p>}
       <p>Connect Android with a USB data cable, enable USB debugging, and allow debugging for this computer on the device.</p>
       <fieldset disabled={Boolean(working)}>
         <div className="android-sync-picker">
           <button className="outline" type="button" data-dialog-focus onClick={() => void chooseTool()}>Choose ADB…</button>
           <span dir="auto">{tool || 'Choose the adb executable from Android SDK Platform-Tools.'}</span>
         </div>
-        <div className="android-sync-picker">
+        {!ids && <div className="android-sync-picker">
           <button className="outline" type="button" onClick={() => void chooseFolder()}>Choose desktop folder…</button>
           <span dir="auto">{desktopFolder || 'Choose an exchange folder for your books.'}</span>
-        </div>
+        </div>}
         <div className="android-sync-picker">
           <button className="outline" type="button" disabled={!tool} onClick={() => void refreshDevices()}>Refresh USB devices</button>
           {deviceScanComplete && !devices.length && <span role="status">No authorized USB devices. Unlock Android, allow USB debugging, and refresh.</span>}
@@ -130,10 +131,11 @@ export function AndroidSync({ api, open, close }: { api: DesktopApi; open: boole
       {working && <p role="status">{working}</p>}
       {error && <p className="metadata-error" role="alert">{error}</p>}
       {preview && <section className="android-sync-review" aria-label="Sync preview">
-        <p role="status">{preview.toAndroid.length} to copy to Android, {preview.toDesktop.length} to copy to desktop, {preview.conflicts.length} {preview.conflicts.length === 1 ? 'conflict' : 'conflicts'}, {preview.unchanged} unchanged.</p>
+        <p role="status">{preview.toAndroid.length} to copy to Android, {!ids && `${preview.toDesktop.length} to copy to desktop, `} {preview.conflicts.length} {preview.conflicts.length === 1 ? 'conflict' : 'conflicts'}, {preview.unchanged} unchanged.</p>
         <PreviewPaths label="Copy to Android" paths={preview.toAndroid} />
-        <PreviewPaths label="Copy to desktop" paths={preview.toDesktop} />
+        {!ids && <PreviewPaths label="Copy to desktop" paths={preview.toDesktop} />}
         <PreviewPaths label="Skip conflicts" paths={preview.conflicts} />
+        {ids && <PreviewPaths label="No available file" paths={preview.unavailable ?? []} />}
       </section>}
       {result && <section className="android-sync-review" aria-label="Copy results">
         <p role="status">Copied {result.copied} {result.copied === 1 ? 'file' : 'files'}. {result.failures.length} failed.</p>

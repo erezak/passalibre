@@ -105,7 +105,7 @@ function registerHandlers(client: LibraryClient) {
   const providerSession = session.fromPartition('passalibre-metadata', { cache: false })
   const clientId = process.env.PASSALIBRE_HARDCOVER_CLIENT_ID?.trim() || 'ec2ecdb3-c3b7-4f93-afdd-5420eee08b57'
   const profile = app.getPath('userData')
-  const folderSync = createAndroidFolderSync([profile])
+  const folderSync = createAndroidFolderSync([profile], client)
   const encrypt = async (plaintext: string) => requireSecureCredentialCiphertext(await safeStorage.encryptStringAsync(plaintext))
   const store = createHardcoverCredentialStore(profile, {
     encrypt,
@@ -223,7 +223,8 @@ function registerHandlers(client: LibraryClient) {
     return canceled || !folder ? null : folderSync.selectFolder(folder)
   }))
   handle('android-sync-devices', () => folderSync.devices())
-  handle('preview-android-sync', (serial, folder) => folderSync.preview(serial, folder))
+  handle('preview-android-sync', (serial, folder, ids) =>
+    folderSync.preview(serial, folder, ids === undefined ? undefined : parseTrashIds(ids)))
   handle('apply-android-sync', token => folderSync.apply(token))
   handle('import-books', async () => (await withFilePicker(async owner => {
     const { canceled, filePaths } = await dialog.showOpenDialog(owner, {

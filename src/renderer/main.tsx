@@ -400,6 +400,7 @@ function App({ api }: { api: DesktopApi }) {
   const [bulkEdit, setBulkEdit] = useState<string[]>()
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [androidSyncOpen, setAndroidSyncOpen] = useState(false)
+  const [androidSendIds, setAndroidSendIds] = useState<string[]>()
   const [pluginSettings, setPluginSettings] = useState<MetadataPluginId>()
   const selectedPlugin = includedMetadataPlugins.find(plugin => plugin.id === pluginSettings)
   const [filtersOpen, setFiltersOpen] = useState(false)
@@ -968,6 +969,12 @@ function App({ api }: { api: DesktopApi }) {
                 onClick={() => void changeTrash([...checked], false)}>Move to Trash</button>
               <button className="outline" disabled={!checked.size || busy || exporting || trashBusy}
                 onClick={() => setBulkEdit([...checked])}>Edit selected metadata…</button>
+              <button className="outline" disabled={!checked.size || busy || exporting || trashBusy}
+                onClick={event => {
+                  event.currentTarget.focus({ preventScroll: true })
+                  setAndroidSendIds([...checked])
+                  setAndroidSyncOpen(true)
+                }}>Send to Android…</button>
               <ExportSelection disabled={!checked.size || busy || exporting || trashBusy}
                 start={options => void exportBooks([...checked], options)} />
             </div>}
@@ -1071,7 +1078,10 @@ function App({ api }: { api: DesktopApi }) {
         canOpen={hasTabSpace(session)} change={changeSavedViews} open={openSavedView} close={() => setSavedViewsOpen(false)} />}
       {settingsOpen && <NetworkSettings api={api} close={() => setSettingsOpen(false)} openPlugin={setPluginSettings}
         openAndroidSync={() => setAndroidSyncOpen(true)} />}
-      <AndroidSync api={api} open={androidSyncOpen} close={() => setAndroidSyncOpen(false)} />
+      <AndroidSync api={api} open={androidSyncOpen} ids={androidSendIds} close={() => {
+        setAndroidSyncOpen(false)
+        setAndroidSendIds(undefined)
+      }} />
       {selectedPlugin && <PluginSettings api={api} plugin={selectedPlugin} close={() => setPluginSettings(undefined)} />}
     </div>
   )

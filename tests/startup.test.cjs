@@ -641,14 +641,17 @@ test('download starts with the embedded ISBN and applies selected corrections af
 })
 
 test('Android Folder Sync requires an explicit preview and reports copy outcomes', async () => {
-  const api = workspaceFixture()
+  const api = workspaceFixture([
+    { id: '1', title: 'Harbor Atlas', authors: ['Ada Grove'], importedAt: '2026-12-04T00:00:00.000Z' },
+  ])
   const calls = []
   api.getNetworkProxy = async () => ({ mode: 'system' })
   api.chooseAndroidSyncTool = async () => '/platform-tools/adb'
   api.chooseAndroidSyncFolder = async () => '/books'
   api.androidSyncDevices = async () => [{ serial: 'USB1', label: 'Test phone' }]
-  api.previewAndroidSync = async (serial, path) => {
-    calls.push(['preview', serial, path])
+  api.previewAndroidSync = async (serial, path, ids) => {
+    if (ids) calls.push(['send', serial, path, ...ids])
+    else calls.push(['preview', serial, path])
     return { token: 'preview-token', toAndroid: ['Shelf/Book.epub'], toDesktop: ['Device.pdf'], conflicts: [], unchanged: 0 }
   }
   api.applyAndroidSync = async token => {
@@ -683,7 +686,23 @@ test('Android Folder Sync requires an explicit preview and reports copy outcomes
     await click('Preview sync')
     await click('Copy files')
     await until(() => match(dialog.textContent, /Copied 2 files/))
-    deepEqual(calls, [['preview', 'USB1', 'Books'], ['preview', 'USB1', 'Books'], ['apply', 'preview-token']])
+    dialog.querySelector('footer button').click()
+    await until(() => equal(Boolean(window.document.querySelector('.android-sync')), false))
+    window.document.querySelector('dialog footer button').click()
+    await until(() => equal(Boolean(window.document.querySelector('.workspace-dialog')), false))
+    await click('Select books')
+    const tile = await until(() => {
+      const element = window.document.querySelector('.book-tile.bulk-choice')
+      ok(element)
+      return element
+    })
+    tile.click()
+    await click('Send to Android…')
+    await until(() => equal(button('Choose desktop folder…'), undefined))
+    await click('Preview transfer')
+    await until(() => deepEqual(calls, [
+      ['preview', 'USB1', 'Books'], ['preview', 'USB1', 'Books'], ['apply', 'preview-token'], ['send', 'USB1', 'Books', '1'],
+    ]))
   } finally {
     window.close()
   }
