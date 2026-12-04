@@ -2,6 +2,10 @@
 
 This is a historical implementation log. Statements about planned or remaining work describe the project at the time each slice was recorded; they are not current status. For present capabilities and limitations, see the [README](../README.md), [roadmap](ROADMAP.md), and [limitations](LIMITATIONS.md).
 
+## Booklane reading progress
+
+The included desktop plugin imports and exports a bounded versioned JSON file, matches exact EPUB editions, and previews changes before updating the local reader. Sections with existing different positions are opt-in. Positions on the same section keep their local scroll offsets. The [wire contract](BOOKLANE-PROGRESS.md) documents the Android implementation and book fixture. Android integration and library transfer remain separate work.
+
 ## Sync the Android folder with the library
 
 Android Folder Sync now uses the managed library on the desktop side. New Android EPUBs and PDFs are imported through the library worker. Same-format, byte-identical files match regardless of filename, including retained files in Trash for inbound deduplication. PDF import shares the format-aware rollback journal and derives the title from the filename. The one-way **Send to Android…** action still works for selected books.

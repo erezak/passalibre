@@ -1,3 +1,4 @@
+import type { BooklanePosition, BooklanePreview } from './booklane-progress.js'
 import type { AndroidSyncDevice, AndroidSyncPreview, AndroidSyncResult } from './android-sync.js'
 import type { MetadataPluginId } from './included-plugins.js'
 import type { NetworkProxy } from './network-proxy.js'
@@ -316,6 +317,9 @@ export interface CoverSearch {
 }
 
 export interface DesktopApi {
+  openBooklaneProgress(): Promise<BooklanePreview | null>
+  recheckBooklaneProgress(positions: BooklanePosition[]): Promise<BooklanePreview>
+  exportBooklaneProgress(positions: BooklanePosition[]): Promise<{ saved: number; skipped: number } | null>
   chooseAndroidSyncTool(): Promise<string | null>
   androidSyncDevices(): Promise<AndroidSyncDevice[]>
   previewAndroidSync(serial: string, folder: string, ids?: string[]): Promise<AndroidSyncPreview>

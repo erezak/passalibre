@@ -12,6 +12,7 @@ import { BulkMetadata } from './bulk-metadata'
 import { BookConversion } from './book-conversion'
 import type { BulkMetadataChange } from '../shared/bulk-metadata'
 import { NetworkSettings } from './network-settings'
+import { BooklaneSettings } from './booklane-settings'
 import { AndroidSync } from './android-sync'
 import { PluginSettings } from './plugin-settings'
 import { includedMetadataPlugins, type MetadataPluginId } from '../shared/included-plugins'
@@ -399,6 +400,7 @@ function App({ api }: { api: DesktopApi }) {
   const [conversionTarget, setConversionTarget] = useState<BookDetails>()
   const [bulkEdit, setBulkEdit] = useState<string[]>()
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [booklaneOpen, setBooklaneOpen] = useState(false)
   const [androidSyncOpen, setAndroidSyncOpen] = useState(false)
   const [androidSendIds, setAndroidSendIds] = useState<string[]>()
   const [pluginSettings, setPluginSettings] = useState<MetadataPluginId>()
@@ -1077,7 +1079,8 @@ function App({ api }: { api: DesktopApi }) {
       {savedViewsOpen && <SavedViewsDialog views={savedViews} active={{ query, filters, sort, view }}
         canOpen={hasTabSpace(session)} change={changeSavedViews} open={openSavedView} close={() => setSavedViewsOpen(false)} />}
       {settingsOpen && <NetworkSettings api={api} close={() => setSettingsOpen(false)} openPlugin={setPluginSettings}
-        openAndroidSync={() => setAndroidSyncOpen(true)} />}
+        openAndroidSync={() => setAndroidSyncOpen(true)} openBooklane={() => setBooklaneOpen(true)} />}
+      {booklaneOpen && <BooklaneSettings api={api} close={() => setBooklaneOpen(false)} />}
       <AndroidSync api={api} open={androidSyncOpen} ids={androidSendIds} onImported={count => {
         setTotal(total => total + count)
         setRefresh(value => value + 1)

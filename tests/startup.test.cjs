@@ -68,6 +68,9 @@ test('the compiled preload exposes the IPC bridge without Node module globals', 
   await api.androidSyncDevices()
   await api.previewAndroidSync('USB1', 'Books')
   await api.applyAndroidSync('preview-token')
+  await api.openBooklaneProgress()
+  await api.recheckBooklaneProgress([])
+  await api.exportBooklaneProgress([])
   deepEqual(calls, [['workspace'], ['book-page', 'Ada Grove', 200, 'title-desc'],
     ['book-page', '', 0, 'title-asc', { series: 'Field Notes' }], ['book-filter-options', 'author', 'grove'], ['trash-page', 100],
     ['move-books-to-trash', ['one', 'two']], ['restore-books', ['two']], ['book-details', 'one'],
@@ -82,7 +85,8 @@ test('the compiled preload exposes the IPC bridge without Node module globals', 
     ['remove-book-cover', 'one'], ['open-book', 'one', 'pdf'], ['read-epub-chapter', 'one', 2],
     ['save-book-copy', 'one', 'pdf'], ['export-updated-epub', 'one'], ['export-books', ['one'], exportOptions], ['import-folder', true],
     ['choose-android-sync-tool'], ['android-sync-devices'],
-    ['preview-android-sync', 'USB1', 'Books'], ['apply-android-sync', 'preview-token']])
+    ['preview-android-sync', 'USB1', 'Books'], ['apply-android-sync', 'preview-token'],
+    ['open-booklane-progress'], ['recheck-booklane-progress', []], ['export-booklane-progress', []]])
 })
 
 test('the workspace origin serves the built page and its assets with strict MIME types', async () => {
@@ -634,6 +638,67 @@ test('download starts with the embedded ISBN and applies selected corrections af
       publisher: 'Open Press', rating: 4.5, comments: 'First paragraph.\n\nSecond paragraph.', commentsFormat: 'text', tags: ['Reading list', 'Literature'],
       identifiers: [{ type: 'identifier', value: '978-0-14-032872-1' }, { type: 'doi', value: '10.1000/example' }],
     } }]])
+  } finally {
+    window.close()
+  }
+})
+
+test('Booklane progress previews conflicts and preserves same-section scroll', async () => {
+  const first = '00000000-0000-4000-8000-000000000001'
+  const second = '00000000-0000-4000-8000-000000000002'
+  const third = '00000000-0000-4000-8000-000000000003'
+  const savedKey = 'passalibre.reader-positions.v1'
+  const key = 'a'.repeat(64)
+  const sameKey = 'b'.repeat(64)
+  const newKey = 'c'.repeat(64)
+  const saved = [
+    { id: first, index: 0, sourceKey: key, scrollTop: 240 },
+    { id: second, index: 2, sourceKey: sameKey, scrollTop: 480 },
+  ]
+  const storage = new Map([[savedKey, JSON.stringify(saved)]])
+  const api = workspaceFixture()
+  api.getNetworkProxy = async () => ({ mode: 'system' })
+  const matches = [
+    { id: first, title: 'Existing Position', sha256: key, section: 4 },
+    { id: second, title: 'Same Position', sha256: sameKey, section: 2 },
+    { id: third, title: 'New Position', sha256: newKey, section: 1 },
+  ]
+  api.openBooklaneProgress = async () => ({ matches, unmatched: 1 })
+  api.recheckBooklaneProgress = async positions => {
+    const selected = matches.filter(match => positions.some(position => position.sha256 === match.sha256))
+    return { matches: selected, unmatched: 0 }
+  }
+  api.exportBooklaneProgress = async positions => {
+    deepEqual(structuredClone(positions), [
+      { sha256: newKey, section: 1 }, { sha256: key, section: 0 }, { sha256: sameKey, section: 2 },
+    ])
+    return { saved: 3, skipped: 0 }
+  }
+  const window = await bootWorkspace(api, storage)
+  const button = name => [...window.document.querySelectorAll('button')].find(item => item.textContent.trim() === name)
+  async function click(name) {
+    const control = await until(() => {
+      const match = button(name)
+      equal(match?.disabled, false)
+      return match
+    })
+    control.click()
+  }
+  try {
+    await click('Settings')
+    await click('Booklane…')
+    await click('Open progress file…')
+    await until(() => {
+      const inputs = [...window.document.querySelectorAll('.booklane-review input')]
+      deepEqual(inputs.map(input => input.checked), [false, true])
+    })
+    deepEqual(JSON.parse(storage.get(savedKey)), saved)
+    await click('Apply selected positions')
+    await until(() => deepEqual(JSON.parse(storage.get(savedKey)), [
+      { id: third, index: 1, sourceKey: newKey, scrollTop: 0 }, ...saved,
+    ]))
+    await click('Export reading progress…')
+    await until(() => match(window.document.body.textContent, /Exported 3 reading positions/))
   } finally {
     window.close()
   }
