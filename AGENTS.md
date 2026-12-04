@@ -38,4 +38,6 @@ Delegate when a bounded task materially improves delivery. The lead provides the
 
 ## Before handing off a slice
 
+Update both the relevant documentation and the GitHub Pages site under `docs/` when shipping a user-facing change. Label features by their availability in source builds and published downloads. Use real application screenshots for new product visuals.
+
 Run the affected type, test, and build checks, inspect the resulting behavior, and report any platform or GUI verification that remains open. Resolve material findings or record them in [implementation progress](docs/PROGRESS.md). Preserve user changes and create a coherent Git checkpoint. Follow [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md) for review and issue handling. Record lasting trade-offs in [architecture decisions](docs/adr).

@@ -2,6 +2,10 @@
 
 This is a historical implementation log. Statements about planned or remaining work describe the project at the time each slice was recorded; they are not current status. For present capabilities and limitations, see the [README](../README.md), [roadmap](ROADMAP.md), and [limitations](LIMITATIONS.md).
 
+## Workspace layouts
+
+Catalog sidebar is the default, with direct Author, Series, and Tag browsing. Cover-first provides larger tiles and puts the selected book’s actions below the library. The toolbar selector saves the layout for the user profile independently from each tab’s Covers or List view. Both layouts use the same theme and library data. See the [user guide](USER-GUIDE.md#workspace-layouts) and the [project site](https://erezak.github.io/passalibre/#layouts).
+
 ## Slice 31 · Hardcover metadata plugin
 
 Hardcover is the first included metadata plugin. Users connect with a personal API token under **Settings → Included plugins → Hardcover settings…**, then select Hardcover under **Download metadata…**. The existing comparison and apply flow handles the results. Open Library remains the default. The shared proxy governs both providers. The plugin keeps the token only for the current app session and supports catalog lookup without account library synchronization.

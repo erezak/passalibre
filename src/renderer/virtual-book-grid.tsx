@@ -3,7 +3,6 @@ import { bookPageSize, type Book, type BookPage } from '../shared/contracts'
 import type { LibraryView } from './workspace-tabs'
 
 const gap = 14
-const minWidth = 122
 const overscan = 2
 
 interface Viewport {
@@ -12,8 +11,9 @@ interface Viewport {
   top: number
 }
 
-export function VirtualBookGrid({ view, firstPage, container, restoreScroll, onRestored, loadPage, renderBook }: {
+export function VirtualBookGrid({ view, minTileWidth = 122, firstPage, container, restoreScroll, onRestored, loadPage, renderBook }: {
   view: LibraryView
+  minTileWidth?: number
   firstPage: BookPage
   container: HTMLElement | null
   restoreScroll: number
@@ -64,7 +64,7 @@ export function VirtualBookGrid({ view, firstPage, container, restoreScroll, onR
   }, [container, viewport])
 
   const width = viewport?.width ?? 600
-  const columns = view === 'list' ? 1 : Math.max(1, Math.floor((width + gap) / (minWidth + gap)))
+  const columns = view === 'list' ? 1 : Math.max(1, Math.floor((width + gap) / (minTileWidth + gap)))
   const cardWidth = (width - gap * (columns - 1)) / columns
   const rowHeight = view === 'list' ? 44 : Math.ceil(Math.max(cardWidth - 16, 0) * 1.5 + 68)
   const rows = Math.ceil(firstPage.total / columns)
