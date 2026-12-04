@@ -4,6 +4,8 @@ import { copyFile, link, lstat, mkdir, mkdtemp, realpath, rm, stat } from 'node:
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { promisify, TextDecoder } from 'node:util'
+import { bookExportStem } from '../../library/book-storage.js'
+import type { LibraryClient } from '../library-client.js'
 import type { AndroidSyncDevice } from '../../shared/android-sync.js'
 import { applyFolderCopies, fileDigest, isInside, isPortablePath, isSyncBook, localInventory, maxSyncBooks,
   planFolderSync, syncKey, type SyncBook } from './folder-sync.js'
@@ -63,9 +65,9 @@ function androidFiles(tool: string, transport: string, root: string) {
     command(['shell', '-T', ['/system/bin/sh', '-c', script, 'passalibre', ...args].map(quote).join(' ')], message, timeout)
 
   return {
-    async inventory(): Promise<SyncBook[]> {
+    async inventory(depth: 1 | 20 = 20): Promise<SyncBook[]> {
       const hashFiles = 'for p do d=$(sha256sum < "$p") || exit 1; printf "%s\\0%s\\0" "$p" "${d%% *}"; done'
-      const scan = verifyDirectory + ' || exit 1; find "$1" -maxdepth 20 -type f \\( -iname "*.epub" -o -iname "*.pdf" \\) -exec sh -c ' + quote(hashFiles) + ' passalibre {} +'
+      const scan = verifyDirectory + ' || exit 1; find "$1" -maxdepth ' + depth + ' -type f \\( -iname "*.epub" -o -iname "*.pdf" \\) -exec sh -c ' + quote(hashFiles) + ' passalibre {} +'
       const bytes = await remote(scan, [root], 'Could not scan the Android folder. Check that it exists in shared storage.', 120_000)
       const fields = utf8.decode(bytes).split('\0')
       if (fields.pop() !== '' || fields.length % 2) throw new Error('Android returned an incomplete folder listing.')
@@ -140,11 +142,39 @@ async function localParent(root: string, path: string) {
   return parent
 }
 
-export function createAndroidFolderSync(protectedRoots: string[]) {
+async function catalogInventory(client: Pick<LibraryClient, 'call'>, ids: string[]) {
+  const files: (SyncBook & { source: string })[] = []
+  const unavailable: string[] = []
+  for (const id of ids) {
+    const book = await client.call('bookDetails', id)
+    if (!book?.formats.length) {
+      unavailable.push(book?.title ?? 'Book no longer in the library')
+      continue
+    }
+    for (const format of book.formats) {
+      const path = bookExportStem(book.title, book.recordId) + '.' + format
+      try {
+        if (!isPortablePath(path)) throw new Error('Unsupported path')
+        const source = await client.call('original', id, format)
+        files.push({ path, source, digest: await fileDigest(source) })
+      } catch {
+        unavailable.push(path)
+      }
+    }
+  }
+  return { files, unavailable }
+}
+
+function catalogPlan(files: SyncBook[], android: SyncBook[]) {
+  const keys = new Set(files.map(file => syncKey(file.path)))
+  return planFolderSync(files, android.filter(file => keys.has(syncKey(file.path))))
+}
+
+export function createAndroidFolderSync(protectedRoots: string[], catalog?: Pick<LibraryClient, 'call'>) {
   let executable: string | undefined
   let desktop: string | undefined
   let inProgress = false
-  let pending: { token: string; expires: number; root: string; device: string; transport: string;
+  let pending: { token: string; expires: number; source: { root: string } | { ids: string[] }; device: string; transport: string;
     android: string; copies: ReturnType<typeof planFolderSync>['copies'] } | undefined
 
   async function exclusive<T>(action: () => Promise<T>) {
@@ -179,18 +209,26 @@ export function createAndroidFolderSync(protectedRoots: string[]) {
       const device = await usbDevice(requireTool())
       return device ? [{ serial: device.serial, label: device.label }] : []
     }),
-    preview: (serial: unknown, folder: unknown) => exclusive(async () => {
+    preview: (serial: unknown, folder: unknown, ids?: string[]) => exclusive(async () => {
       pending = undefined
       const tool = requireTool()
-      if (!desktop) throw new Error('Choose a desktop exchange folder first.')
       const android = parseDeviceFolder(folder)
       const device = await usbDevice(tool)
       if (!device || device.serial !== serial) throw new Error('The selected USB device is unavailable. Refresh devices.')
-      const root = await desktopRoot(desktop, protectedRoots)
-      const [left, right] = await Promise.all([localInventory(root), androidFiles(tool, device.transport, android).inventory()])
-      const { copies, preview } = planFolderSync(left, right)
+      const remote = androidFiles(tool, device.transport, android)
       const token = randomUUID()
-      pending = { token, expires: Date.now() + previewLifetime, root, device: device.serial, transport: device.transport, android, copies }
+      const binding = { token, expires: Date.now() + previewLifetime, device: device.serial, transport: device.transport, android }
+      if (ids && catalog) {
+        const [{ files, unavailable }, right] = await Promise.all([catalogInventory(catalog, ids), remote.inventory(1)])
+        const { copies, preview } = catalogPlan(files, right)
+        pending = { ...binding, source: { ids }, copies }
+        return { token, ...preview, unavailable }
+      }
+      if (!desktop) throw new Error('Choose a desktop exchange folder first.')
+      const root = await desktopRoot(desktop, protectedRoots)
+      const [left, right] = await Promise.all([localInventory(root), remote.inventory()])
+      const { copies, preview } = planFolderSync(left, right)
+      pending = { ...binding, source: { root }, copies }
       return { token, ...preview }
     }),
     apply: (token: unknown) => exclusive(async () => {
@@ -202,9 +240,22 @@ export function createAndroidFolderSync(protectedRoots: string[]) {
       if (!device || device.serial !== preview.device || device.transport !== preview.transport) {
         throw new Error('The USB connection changed. Preview again.')
       }
-      const root = await desktopRoot(preview.root, protectedRoots)
-      if (root !== preview.root) throw new Error('The desktop folder changed. Preview again.')
       const android = androidFiles(tool, device.transport, preview.android)
+      if ('ids' in preview.source) {
+        if (!catalog) throw new Error('The library is unavailable.')
+        const [{ files }, right] = await Promise.all([catalogInventory(catalog, preview.source.ids), android.inventory(1)])
+        const ready = new Set(catalogPlan(files, right).copies.map(copy => copy.path))
+        const sources = new Map(files.map(file => [file.path, file]))
+        return applyFolderCopies(preview.copies, async copy => {
+          const file = sources.get(copy.path)
+          if (!ready.has(copy.path) || file?.digest !== copy.digest) {
+            throw new Error('A catalog file or Android destination changed. Preview again.')
+          }
+          await android.write(copy.path, file.source, file.digest)
+        })
+      }
+      const root = await desktopRoot(preview.source.root, protectedRoots)
+      if (root !== preview.source.root) throw new Error('The desktop folder changed. Preview again.')
       const [left, right] = await Promise.all([localInventory(root), android.inventory()])
       const current = planFolderSync(left, right).copies
       const available = new Map(current.map(copy => [syncKey(copy.path), copy]))

@@ -98,4 +98,35 @@ if (args[0] === 'devices') {
   const disconnected = await makePreview()
   await put(join(device, 'reconnected'), '')
   await rejects(sync.apply(disconnected.token), /USB connection changed/)
+
+  const managedEpub = join(profile, 'Managed.epub')
+  const managedPdf = join(profile, 'Managed.pdf')
+  await put(managedEpub, 'catalog ebook')
+  await put(managedPdf, 'catalog pdf')
+  const formats = ['epub', 'pdf']
+  const catalog = { async call(method, id, format) {
+    if (method === 'bookDetails') return id === 'one'
+      ? { recordId: 1, title: 'Managed', formats }
+      : { recordId: 2, title: 'Record only', formats: [] }
+    if (method === 'original') return format === 'epub' ? managedEpub : managedPdf
+    throw new Error('Unexpected library method: ' + method)
+  } }
+  const send = createAndroidFolderSync([profile], catalog)
+  await send.selectTool(executable)
+  const targetPdf = join(remote, 'Managed [1].pdf')
+  await put(targetPdf, 'different PDF')
+  const firstSend = await send.preview('USB1', "Books/Reader's shelf", ['one', 'two'])
+  deepEqual(firstSend.toAndroid, ['Managed [1].epub'])
+  deepEqual(firstSend.toDesktop, [])
+  deepEqual(firstSend.conflicts, ['Managed [1].pdf'])
+  deepEqual(firstSend.unavailable, ['Record only'])
+  formats.splice(0, 1)
+  equal((await send.apply(firstSend.token)).failures[0].path, 'Managed [1].epub')
+  formats.unshift('epub')
+  const revised = await send.preview('USB1', "Books/Reader's shelf", ['one'])
+  deepEqual(await send.apply(revised.token), { copied: 1, failures: [] })
+  equal(await readFile(join(remote, 'Managed [1].epub'), 'utf8'), 'catalog ebook')
+  equal(await readFile(targetPdf, 'utf8'), 'different PDF')
+  equal((await send.preview('USB1', "Books/Reader's shelf", ['one'])).unchanged, 1)
+
 })

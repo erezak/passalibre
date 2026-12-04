@@ -319,7 +319,7 @@ export interface DesktopApi {
   chooseAndroidSyncTool(): Promise<string | null>
   chooseAndroidSyncFolder(): Promise<string | null>
   androidSyncDevices(): Promise<AndroidSyncDevice[]>
-  previewAndroidSync(serial: string, folder: string): Promise<AndroidSyncPreview>
+  previewAndroidSync(serial: string, folder: string, ids?: string[]): Promise<AndroidSyncPreview>
   applyAndroidSync(token: string): Promise<AndroidSyncResult>
   workspace(): Promise<Workspace>
   bookPage(query: string, offset: number, sort?: BookSort, filters?: BookFilters): Promise<BookPage>

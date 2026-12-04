@@ -2,6 +2,10 @@
 
 This is a historical implementation log. Statements about planned or remaining work describe the project at the time each slice was recorded; they are not current status. For present capabilities and limitations, see the [README](../README.md), [roadmap](ROADMAP.md), and [limitations](LIMITATIONS.md).
 
+## Send selected books to Android
+
+The library's **Send to Android…** action sends active EPUB and PDF formats directly to the chosen Android folder. It reuses the included USB plugin and its compare-before-copy workflow. The preview reports conflicts and unavailable files. The main process resolves catalog paths again at apply time and checks the uploaded bytes before publishing. See the [user guide](USER-GUIDE.md#send-catalog-books-to-android).
+
 ## Android Folder Sync
 
 The included plugin previews copies and conflicts and transfers missing EPUBs and PDFs in both directions over USB. It uses an Android SDK Platform-Tools executable supplied by the user. Folder sync is separate from Passalibre catalog import and export. See the [user guide](USER-GUIDE.md#sync-an-android-folder) and [device integration decision](adr/0004-device-folder-sync.md).
