@@ -31,8 +31,10 @@ async function launchDesktop(profile) {
 
 async function openCompactBookActions(view) {
   const options = view.locator('.compact-more')
-  if (await options.count() && await options.getAttribute('open') === null) {
-    await options.locator(':scope > summary').click()
+  const summary = options.locator(':scope > summary')
+  await summary.waitFor()
+  if (await options.getAttribute('open') === null) {
+    await summary.click()
   }
 }
 
@@ -277,7 +279,6 @@ test('exports an EPUB with catalog edits and keeps the original copy intact', { 
     const page = await app.firstWindow()
     await page.getByRole('button', { name: /The revised door Ada Grove/ }).dblclick()
     const details = page.getByRole('dialog', { name: 'Book details' })
-    await openCompactBookActions(details)
     await details.getByText('Manage files', { exact: true }).click()
     await details.getByRole('button', { name: 'Export updated EPUB…' }).click()
     await details.getByText('Updated EPUB exported.', { exact: true }).waitFor()
