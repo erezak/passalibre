@@ -105,7 +105,7 @@ function registerHandlers(client: LibraryClient) {
   const providerSession = session.fromPartition('passalibre-metadata', { cache: false })
   const clientId = process.env.PASSALIBRE_HARDCOVER_CLIENT_ID?.trim() || 'ec2ecdb3-c3b7-4f93-afdd-5420eee08b57'
   const profile = app.getPath('userData')
-  const folderSync = createAndroidFolderSync([profile], client)
+  const folderSync = createAndroidFolderSync(client)
   const encrypt = async (plaintext: string) => requireSecureCredentialCiphertext(await safeStorage.encryptStringAsync(plaintext))
   const store = createHardcoverCredentialStore(profile, {
     encrypt,
@@ -214,13 +214,6 @@ function registerHandlers(client: LibraryClient) {
       ...(process.platform === 'win32' ? { filters: [{ name: 'Executables', extensions: ['exe'] }] } : {}),
     })
     return canceled || !file ? null : folderSync.selectTool(file)
-  }))
-  handle('choose-android-sync-folder', () => withFilePicker(async owner => {
-    const { canceled, filePaths: [folder] } = await dialog.showOpenDialog(owner, {
-      title: 'Choose a desktop book exchange folder',
-      properties: ['openDirectory', 'createDirectory'],
-    })
-    return canceled || !folder ? null : folderSync.selectFolder(folder)
   }))
   handle('android-sync-devices', () => folderSync.devices())
   handle('preview-android-sync', (serial, folder, ids) =>

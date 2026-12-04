@@ -142,7 +142,7 @@ export class Catalog {
       database.exec('BEGIN IMMEDIATE')
       const version = Number(database.prepare('PRAGMA user_version').get()?.user_version)
       if (version === 1 || version === 2) throw new Error(legacyLibraryMessage)
-      if (![0, 3, 4, 5, 6, 7, 8].includes(version)) throw new Error('This library requires a newer version of Passalibre.')
+      if (![0, 3, 4, 5, 6, 7, 8, 9].includes(version)) throw new Error('This library requires a newer version of Passalibre.')
       requireDirectory(booksFolder, true)
       if (version === 0) database.exec(`
         CREATE TABLE books (
@@ -206,6 +206,10 @@ export class Catalog {
         CREATE INDEX book_formats_content ON book_formats(format, byte_length, sha256) WHERE trashed_at IS NULL;
         PRAGMA user_version = 8;
       `)
+      if (version < 9) database.exec(`
+        ALTER TABLE pending_books ADD COLUMN format TEXT NOT NULL DEFAULT 'epub' CHECK (format IN ('epub', 'pdf'));
+        PRAGMA user_version = 9;
+      `)
       database.exec('CREATE INDEX IF NOT EXISTS books_imported_at ON books(imported_at, id) WHERE trashed_at IS NULL')
       const pendingFiles = database.prepare('SELECT * FROM pending_book_files').all() as unknown as PendingBookFile[]
       const clearFile = database.prepare('DELETE FROM pending_book_files WHERE stage_id = ?')
@@ -223,12 +227,12 @@ export class Catalog {
       }
       reconcilePendingCopies(booksFolder)
       const abandoned = database.prepare(`
-        SELECT id, process_id, storage_path FROM pending_books
+        SELECT id, process_id, storage_path, format FROM pending_books
         WHERE NOT EXISTS (SELECT 1 FROM books WHERE books.id = pending_books.id)
-      `).all() as { id: string; process_id: number; storage_path: string }[]
+      `).all() as { id: string; process_id: number; storage_path: string; format: BookFormat }[]
       const clearPending = database.prepare('DELETE FROM pending_books WHERE id = ?')
-      for (const { id, storage_path, process_id } of abandoned) {
-        if (removeInterruptedBook(booksFolder, id, storage_path, process_id)) clearPending.run(id)
+      for (const { id, storage_path, process_id, format } of abandoned) {
+        if (removeInterruptedBook(booksFolder, id, storage_path, process_id, format)) clearPending.run(id)
       }
       database.exec('COMMIT')
       await mkdir(extensionsFolder, { recursive: true })
@@ -734,6 +738,20 @@ export class Catalog {
     return result
   }
 
+  deviceTrashFingerprints() {
+    return this.database.prepare(`
+      SELECT DISTINCT format, sha256
+      FROM book_formats JOIN books ON books.id = book_id
+      WHERE books.trashed_at IS NOT NULL OR book_formats.trashed_at IS NOT NULL
+    `).all().map(row => `.${row.format}:${row.sha256}`)
+  }
+
+  async importDeviceBook(file: string) {
+    const format = extname(file).slice(1).toLowerCase()
+    if (!isBookFormat(format)) throw new Error('Select an EPUB or PDF file.')
+    return (await this.importBook(file, format)).status
+  }
+
   async importFolder(folder: string, recursive: boolean): Promise<ImportResult> {
     const result: ImportResult = { imported: [], existing: [], failures: [] }
     const root = resolve(folder)
@@ -777,16 +795,16 @@ export class Catalog {
     }
   }
 
-  private async fingerprintManaged(id: string, byteLength: number) {
+  private async fingerprintManaged(id: string, byteLength: number, format: BookFormat) {
     try {
-      const path = await this.original(id, 'epub')
+      const path = await this.original(id, format)
       const entry = await lstat(path)
       if (!entry.isFile() || entry.size !== byteLength) return
       const file = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
       try {
         const current = await file.stat()
         if (!current.isFile() || current.dev !== entry.dev || current.ino !== entry.ino || current.size !== byteLength) return
-        const value = await fingerprint(file)
+        const value = await fingerprint(file, format)
         return value.byteLength === byteLength ? value.sha256 : undefined
       } finally {
         await file.close()
@@ -808,49 +826,49 @@ export class Catalog {
     }
   }
 
-  private findFingerprint(byteLength: number, sha256: string, invalid: Set<string>) {
+  private findFingerprint(byteLength: number, sha256: string, format: BookFormat, invalid: Set<string>) {
     const rows = this.database.prepare(`
       SELECT ${bookProjection}, active.file_revision
       FROM books JOIN book_formats AS active ON active.book_id = books.id
-      WHERE books.trashed_at IS NULL AND active.trashed_at IS NULL AND active.format = 'epub' AND active.byte_length = ? AND active.sha256 = ?
+      WHERE books.trashed_at IS NULL AND active.trashed_at IS NULL AND active.format = ? AND active.byte_length = ? AND active.sha256 = ?
       ORDER BY imported_at, id
-    `).iterate(byteLength, sha256)
+    `).iterate(format, byteLength, sha256)
     for (const row of rows) {
       const key = `${row.id}:${row.file_revision ?? ''}`
       if (!invalid.has(key)) return { book: bookFromRow(row as unknown as BookRow), revision: row.file_revision, key }
     }
   }
 
-  private async importBook(file: string): Promise<{ status: 'imported' | 'existing'; book: Book }> {
-    const extension = extname(file).slice(1).toLowerCase()
-    const inspect = this.extensions.formats.get(extension)
-    if (!inspect) throw new Error('Select an EPUB file.')
+  private async importBook(file: string, format: BookFormat = 'epub'): Promise<{ status: 'imported' | 'existing'; book: Book }> {
+    const inspect = this.extensions.formats.get(extname(file).slice(1).toLowerCase())
+    if (format === 'epub' && !inspect) throw new Error('Select an EPUB file.')
     const id = randomUUID()
     const pending = stagedBookPath(this.booksFolder, id, process.pid)
-    const { byteLength, sha256 } = await this.stageBookFile(file, pending, 'epub')
+    const { byteLength, sha256 } = await this.stageBookFile(file, pending, format)
     let placement: ReturnType<typeof managedBookPath> | undefined
     let committed = false
     let moved = false
     try {
       const invalid = new Set<string>()
-      let parsed: Awaited<ReturnType<typeof inspect>> | undefined
+      let parsed: Awaited<ReturnType<typeof inspectEpub>> | undefined
       while (true) {
-        let existing = this.findFingerprint(byteLength, sha256, invalid)
+        let existing = this.findFingerprint(byteLength, sha256, format, invalid)
         if (!existing) {
-          parsed ??= await inspect(pending, basename(file, extname(file)).slice(0, 500))
+          const titleFallback = basename(file, extname(file)).trim().slice(0, 500) || 'Untitled PDF'
+          parsed ??= format === 'pdf' ? { title: titleFallback, authors: [], cover: undefined, metadata: undefined } : await inspect!(pending, titleFallback)
           const { title, authors, cover, metadata: additional = {} } = parsed
           if (!placement) {
-            placement = managedBookPath(this.booksFolder, id, bookStoragePath(id, title, authors[0]), 'new')
-            // Record ownership of this new directory before moving the EPUB into it.
-            this.database.prepare('INSERT INTO pending_books VALUES (?, ?, ?)').run(id, process.pid, placement.storagePath)
+            placement = managedBookPath(this.booksFolder, id, bookStoragePath(id, title, authors[0]), 'new', format)
+            // Record ownership of this new directory before moving the book into it.
+            this.database.prepare('INSERT INTO pending_books (id, process_id, storage_path, format) VALUES (?, ?, ?, ?)').run(id, process.pid, placement.storagePath, format)
           }
           const { file: managed, storagePath } = placement
           const inserted = this.transaction(() => {
-            // An import may have committed while this EPUB was being inspected.
-            existing = this.findFingerprint(byteLength, sha256, invalid)
+            // An import may have committed while this file was being inspected.
+            existing = this.findFingerprint(byteLength, sha256, format, invalid)
             if (existing) return
             const importedAt = new Date().toISOString()
-            managedBookPath(this.booksFolder, id, storagePath)
+            managedBookPath(this.booksFolder, id, storagePath, 'existing', format)
             renameSync(pending, managed)
             moved = true
             this.database.prepare(`
@@ -861,8 +879,8 @@ export class Catalog {
               cover?.bytes ?? null, cover?.mime ?? null, storagePath, JSON.stringify(additional),
             )
             this.database.prepare(`
-              INSERT INTO book_formats (book_id, format, byte_length, sha256) VALUES (?, 'epub', ?, ?)
-            `).run(id, byteLength, sha256)
+              INSERT INTO book_formats (book_id, format, byte_length, sha256) VALUES (?, ?, ?, ?)
+            `).run(id, format, byteLength, sha256)
             this.database.prepare('DELETE FROM pending_books WHERE id = ?').run(id)
             return bookFromRow(this.database.prepare(`SELECT ${bookProjection} FROM books WHERE id = ?`).get(id) as unknown as BookRow)
           })
@@ -874,12 +892,12 @@ export class Catalog {
           }
         }
         if (!existing) continue
-        const stored = await this.fingerprintManaged(existing.book.id, byteLength)
+        const stored = await this.fingerprintManaged(existing.book.id, byteLength, format)
         const active = this.database.prepare(`
           SELECT 1 FROM book_formats JOIN books ON book_id = books.id
-          WHERE book_id = ? AND books.trashed_at IS NULL AND book_formats.trashed_at IS NULL AND format = 'epub'
+          WHERE book_id = ? AND books.trashed_at IS NULL AND book_formats.trashed_at IS NULL AND format = ?
           AND file_revision IS ? AND byte_length = ? AND sha256 = ?
-        `).get(existing.book.id, existing.revision, byteLength, sha256)
+        `).get(existing.book.id, format, existing.revision, byteLength, sha256)
         if (!active) continue
         if (stored === sha256) return { status: 'existing', book: existing.book }
         invalid.add(existing.key)
@@ -890,7 +908,7 @@ export class Catalog {
           requireDirectory(this.booksFolder)
           if (!moved) await rm(pending, { force: true })
           if (placement) {
-            const { file: managed } = managedBookPath(this.booksFolder, id, placement.storagePath)
+            const { file: managed } = managedBookPath(this.booksFolder, id, placement.storagePath, 'existing', format)
             if (moved) await rm(managed, { force: true })
             removeEmptyBookFolder(dirname(managed))
             this.database.prepare('DELETE FROM pending_books WHERE id = ?').run(id)

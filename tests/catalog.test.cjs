@@ -628,7 +628,7 @@ test('migrates v3 EPUB records and their fingerprints in place', async t => {
   }
   const migrated = new DatabaseSync(join(library, 'catalog.sqlite'), { readOnly: true })
   try {
-    equal(migrated.prepare('PRAGMA user_version').get().user_version, 8)
+    equal(migrated.prepare('PRAGMA user_version').get().user_version, 9)
   } finally {
     migrated.close()
   }
@@ -658,6 +658,7 @@ test('upgrades v4 records with a PDF and keeps numeric IDs across database maint
       CREATE INDEX book_formats_content ON book_formats(format, byte_length, sha256);
       ALTER TABLE book_formats DROP COLUMN file_revision;
       ALTER TABLE pending_book_files DROP COLUMN replacement;
+      ALTER TABLE pending_books DROP COLUMN format;
       DROP TRIGGER books_assign_record_id;
       DROP TABLE book_record_ids;
       ALTER TABLE books DROP COLUMN metadata_json;
@@ -819,6 +820,7 @@ test('upgrades a v5 attachment journal and removes only unindexed attachment lin
       CREATE INDEX book_formats_content ON book_formats(format, byte_length, sha256);
       ALTER TABLE book_formats DROP COLUMN file_revision;
       ALTER TABLE pending_book_files DROP COLUMN replacement;
+      ALTER TABLE pending_books DROP COLUMN format;
       PRAGMA user_version = 5;
     `)
     const insert = database.prepare('INSERT INTO pending_book_files (stage_id, process_id, book_id, format, storage_path) VALUES (?, ?, ?, ?, ?)')
@@ -1438,7 +1440,7 @@ test('reconciles interrupted copies and loads external themes and commands besid
   const livePending = `02345678-1234-4abc-a123-123456789abc.${process.pid}.pending`
   const abandonedId = randomUUID()
   const abandonedPath = bookStoragePath(abandonedId, 'Left Behind', 'Author')
-  const orphan = join(books, ...abandonedPath.split('/'))
+  const orphan = join(books, ...abandonedPath.split('/')).replace(/\.epub$/, '.pdf')
   const interruptedId = randomUUID()
   const interruptedPath = bookStoragePath(interruptedId, 'Interrupted', 'Author')
   const interrupted = join(books, ...interruptedPath.split('/'))
@@ -1452,8 +1454,9 @@ test('reconciles interrupted copies and loads external themes and commands besid
   const newPending = `${abandonedId}.${stopped.pid}.pending`
   const database = new DatabaseSync(join(library, 'catalog.sqlite'))
   try {
-    const insert = database.prepare('INSERT INTO pending_books VALUES (?, ?, ?)')
-    insert.run(abandonedId, stopped.pid, abandonedPath)
+    const insert = database.prepare('INSERT INTO pending_books (id, process_id, storage_path) VALUES (?, ?, ?)')
+    database.prepare("INSERT INTO pending_books (id, process_id, storage_path, format) VALUES (?, ?, ?, 'pdf')")
+      .run(abandonedId, stopped.pid, abandonedPath)
     insert.run(interruptedId, stopped.pid, interruptedPath)
     insert.run(emptyId, stopped.pid, emptyPath)
   } finally {

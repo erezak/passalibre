@@ -14,9 +14,8 @@ function PreviewPaths({ label, paths }: { label: string; paths: string[] }) {
   </details>
 }
 
-export function AndroidSync({ api, open, ids, close }: { api: DesktopApi; open: boolean; ids?: string[]; close: () => void }) {
+export function AndroidSync({ api, open, ids, onImported, close }: { api: DesktopApi; open: boolean; ids?: string[]; onImported: (count: number) => void; close: () => void }) {
   const [tool, setTool] = useState('')
-  const [desktopFolder, setDesktopFolder] = useState('')
   const [devices, setDevices] = useState<AndroidSyncDevice[]>([])
   const [serial, setSerial] = useState('')
   const [androidFolder, setAndroidFolder] = useState('Books')
@@ -58,13 +57,6 @@ export function AndroidSync({ api, open, ids, close }: { api: DesktopApi; open: 
     })
   }
 
-  function chooseFolder() {
-    return run('Choosing a folder…', 'Could not select a desktop exchange folder. Choose a folder you can write to.', async () => {
-      const selected = await api.chooseAndroidSyncFolder()
-      if (selected) setDesktopFolder(selected)
-    })
-  }
-
   function refreshDevices() {
     return run('Checking USB devices…', 'Could not check USB devices. Reconnect the device and check USB debugging.', async () => {
       setDeviceScanComplete(false)
@@ -77,8 +69,8 @@ export function AndroidSync({ api, open, ids, close }: { api: DesktopApi; open: 
     })
   }
 
-  const canPreview = Boolean(tool && (ids || desktopFolder) && serial && androidFolder.trim())
-  const canApply = preview && (preview.toAndroid.length > 0 || preview.toDesktop.length > 0)
+  const canPreview = Boolean(tool && serial && androidFolder.trim())
+  const canApply = preview && (preview.toAndroid.length > 0 || preview.toLibrary.length > 0)
 
   function dismiss() {
     clearReview()
@@ -94,22 +86,20 @@ export function AndroidSync({ api, open, ids, close }: { api: DesktopApi; open: 
       })}>{ids ? 'Preview transfer' : 'Preview sync'}</button>
     {canApply && <button className="primary" type="button" disabled={Boolean(working)}
       onClick={() => void run('Copying files…', 'Could not complete the copy. Check the USB connection and preview again.', async () => {
-        setResult(await api.applyAndroidSync(preview.token))
-      })}>Copy files</button>}
+        const applied = await api.applyAndroidSync(preview.token)
+        setResult(applied)
+        if (applied.imported) onImported(applied.imported)
+      })}>{ids ? 'Copy files' : 'Apply sync'}</button>}
   </>}>
     <div className="metadata-editor">
       {ids ? <p>Send active EPUB and PDF files from {ids.length} selected {ids.length === 1 ? 'book' : 'books'} to an Android folder. Existing files are preserved.</p>
-        : <p>Copy EPUB and PDF files between a desktop exchange folder and an Android device over USB. Both folders include their subfolders. Sync skips conflicts, never deletes or overwrites files, and leaves your managed library unchanged.</p>}
+        : <p>Sync EPUB and PDF files between your Passalibre library and an Android folder over USB. Android subfolders are included. The preview shows new imports and files to send. Sync preserves existing files and skips conflicts.</p>}
       <p>Connect Android with a USB data cable, enable USB debugging, and allow debugging for this computer on the device.</p>
       <fieldset disabled={Boolean(working)}>
         <div className="android-sync-picker">
           <button className="outline" type="button" data-dialog-focus onClick={() => void chooseTool()}>Choose ADB…</button>
           <span dir="auto">{tool || 'Choose the adb executable from Android SDK Platform-Tools.'}</span>
         </div>
-        {!ids && <div className="android-sync-picker">
-          <button className="outline" type="button" onClick={() => void chooseFolder()}>Choose desktop folder…</button>
-          <span dir="auto">{desktopFolder || 'Choose an exchange folder for your books.'}</span>
-        </div>}
         <div className="android-sync-picker">
           <button className="outline" type="button" disabled={!tool} onClick={() => void refreshDevices()}>Refresh USB devices</button>
           {deviceScanComplete && !devices.length && <span role="status">No authorized USB devices. Unlock Android, allow USB debugging, and refresh.</span>}
@@ -131,14 +121,15 @@ export function AndroidSync({ api, open, ids, close }: { api: DesktopApi; open: 
       {working && <p role="status">{working}</p>}
       {error && <p className="metadata-error" role="alert">{error}</p>}
       {preview && <section className="android-sync-review" aria-label="Sync preview">
-        <p role="status">{preview.toAndroid.length} to copy to Android, {!ids && `${preview.toDesktop.length} to copy to desktop, `} {preview.conflicts.length} {preview.conflicts.length === 1 ? 'conflict' : 'conflicts'}, {preview.unchanged} unchanged.</p>
+        <p role="status">{preview.toAndroid.length} to copy to Android, {!ids && `${preview.toLibrary.length} to import into Passalibre, `} {preview.conflicts.length} {preview.conflicts.length === 1 ? 'conflict' : 'conflicts'}, {preview.unchanged} unchanged.</p>
         <PreviewPaths label="Copy to Android" paths={preview.toAndroid} />
-        {!ids && <PreviewPaths label="Copy to desktop" paths={preview.toDesktop} />}
+        {!ids && <PreviewPaths label="Import into Passalibre" paths={preview.toLibrary} />}
         <PreviewPaths label="Skip conflicts" paths={preview.conflicts} />
-        {ids && <PreviewPaths label="No available file" paths={preview.unavailable ?? []} />}
+        <PreviewPaths label="No available file" paths={preview.unavailable ?? []} />
       </section>}
       {result && <section className="android-sync-review" aria-label="Copy results">
-        <p role="status">Copied {result.copied} {result.copied === 1 ? 'file' : 'files'}. {result.failures.length} failed.</p>
+        <p role="status">Sent {result.sent} to Android.{!ids && ` Imported ${result.imported} into Passalibre.`}
+          {result.existing > 0 && ` ${result.existing} already in the library.`} {result.failures.length} failed.</p>
         {result.failures.length > 0 && <ul>{result.failures.map(({ path, reason }, index) =>
           <li key={index} dir="auto"><strong>{path}</strong> — {reason}</li>)}</ul>}
       </section>}

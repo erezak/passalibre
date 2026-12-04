@@ -138,11 +138,11 @@ export function reconcilePendingCopies(booksFolder: string) {
   }
 }
 
-export function removeInterruptedBook(booksFolder: string, id: string, storagePath: string, pid: number) {
+export function removeInterruptedBook(booksFolder: string, id: string, storagePath: string, pid: number, format: BookFormat) {
   if (!isStoppedProcess(pid)) return false
   try {
-    const { file } = managedBookPath(booksFolder, id, storagePath)
-    // Delete only the original EPUB. The book folder may contain unrelated files.
+    const { file } = managedBookPath(booksFolder, id, storagePath, 'existing', format)
+    // Delete only the journaled format. The book folder may contain unrelated files.
     try {
       if (lstatSync(file).isFile()) unlinkSync(file)
     } catch (error) {

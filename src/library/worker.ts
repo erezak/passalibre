@@ -1,7 +1,7 @@
 import { parentPort, workerData } from 'node:worker_threads'
 import { Catalog } from './catalog.js'
 
-export type Calls = Pick<Catalog, 'workspace' | 'bookPage' | 'bookFilterOptions' | 'bookDetails' | 'editBook' | 'editBooks' | 'createBook' | 'attachBookFile' | 'replaceBookFile' | 'importBooks' | 'importFolder' | 'original' | 'cover' | 'setBookCover' | 'applyDownloadedCover' | 'readEpubChapter' | 'epubExportSource' | 'preparePdfConversion' | 'attachConvertedPdf' | 'setTheme' | 'themeResource' | 'trashPage' | 'moveBooksToTrash' | 'restoreBooks' | 'moveBookFormatsToTrash' | 'restoreBookFormats'>
+export type Calls = Pick<Catalog, 'workspace' | 'bookPage' | 'bookFilterOptions' | 'bookDetails' | 'editBook' | 'editBooks' | 'createBook' | 'attachBookFile' | 'replaceBookFile' | 'importBooks' | 'importDeviceBook' | 'deviceTrashFingerprints' | 'importFolder' | 'original' | 'cover' | 'setBookCover' | 'applyDownloadedCover' | 'readEpubChapter' | 'epubExportSource' | 'preparePdfConversion' | 'attachConvertedPdf' | 'setTheme' | 'themeResource' | 'trashPage' | 'moveBooksToTrash' | 'restoreBooks' | 'moveBookFormatsToTrash' | 'restoreBookFormats'>
 type Request = { [Key in keyof Calls]: { id: number; method: Key; args: Parameters<Calls[Key]> } }[keyof Calls]
 
 const port = parentPort
@@ -14,6 +14,7 @@ port.on('message', async (request: Request) => {
     const service = await catalog
     let result: unknown
     switch (request.method) {
+      case 'deviceTrashFingerprints': result = service.deviceTrashFingerprints(); break
       case 'workspace': result = service.workspace(); break
       case 'bookPage': result = service.bookPage(...request.args); break
       case 'bookFilterOptions': result = service.bookFilterOptions(...request.args); break
@@ -37,12 +38,14 @@ port.on('message', async (request: Request) => {
       case 'cover': result = service.cover(...request.args); break
       case 'original': result = await service.original(...request.args); break
       case 'importBooks':
+      case 'importDeviceBook':
       case 'attachBookFile':
       case 'replaceBookFile':
       case 'importFolder': {
         const batch = imports.then(async () => {
           switch (request.method) {
             case 'importBooks': return service.importBooks(...request.args)
+            case 'importDeviceBook': return service.importDeviceBook(...request.args)
             case 'importFolder': return service.importFolder(...request.args)
             case 'attachBookFile': return service.attachBookFile(...request.args)
             case 'replaceBookFile': return service.replaceBookFile(...request.args)
