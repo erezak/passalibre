@@ -1,6 +1,6 @@
 import { constants } from 'node:fs'
 import { lstat, open } from 'node:fs/promises'
-import { booklaneProgressFormat, maxBooklaneProgressBytes, parseBooklaneProgress,
+import { booklaneProgressFormat, booklaneProgressVersion, maxBooklaneProgressBytes, parseBooklaneProgress,
   type BooklanePosition, type BooklanePreview } from '../../shared/booklane-progress.js'
 import type { LibraryClient } from '../library-client.js'
 import { saveBookSidecar } from '../save-book-copy.js'
@@ -8,7 +8,7 @@ import { saveBookSidecar } from '../save-book-copy.js'
 async function readProgress(file: string) {
   const initial = await lstat(file)
   if (!initial.isFile() || initial.size > maxBooklaneProgressBytes) {
-    throw new Error('Choose a regular Booklane progress file of up to 128 KiB.')
+    throw new Error('Choose a regular Booklane progress file of up to 1 MiB.')
   }
   const input = await open(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0))
   try {
@@ -23,7 +23,7 @@ async function readProgress(file: string) {
       if (!bytesRead) break
       length += bytesRead
     }
-    if (length > maxBooklaneProgressBytes) throw new Error('The Booklane progress file exceeds 128 KiB.')
+    if (length > maxBooklaneProgressBytes) throw new Error('The Booklane progress file exceeds 1 MiB.')
     let parsed: unknown
     try {
       parsed = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(0, length)))
@@ -36,8 +36,8 @@ async function readProgress(file: string) {
   }
 }
 
-export async function matchBooklaneProgress(client: Pick<LibraryClient, 'call'>, positions: BooklanePosition[]): Promise<BooklanePreview> {
-  const matches = await client.call('matchBooklaneProgress', positions)
+export async function matchBooklaneProgress(client: Pick<LibraryClient, 'call'>, positions: BooklanePosition[], exporting = false): Promise<BooklanePreview> {
+  const matches = await client.call('matchBooklaneProgress', positions, exporting)
   return { matches, unmatched: positions.length - matches.length }
 }
 
@@ -46,6 +46,8 @@ export async function previewBooklaneProgress(client: Pick<LibraryClient, 'call'
 }
 
 export async function writeBooklaneProgress(positions: BooklanePosition[], file: string, libraryFolder: string) {
-  const document = { format: booklaneProgressFormat, version: 1, positions }
-  await saveBookSidecar(Buffer.from(JSON.stringify(document, null, 2) + '\n'), file, libraryFolder)
+  const document = { format: booklaneProgressFormat, version: booklaneProgressVersion, positions }
+  const bytes = Buffer.from(JSON.stringify(document, null, 2) + '\n')
+  if (bytes.length > maxBooklaneProgressBytes) throw new Error('The Booklane progress file exceeds 1 MiB.')
+  await saveBookSidecar(bytes, file, libraryFolder)
 }

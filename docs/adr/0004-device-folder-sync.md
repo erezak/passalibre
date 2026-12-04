@@ -6,7 +6,7 @@ Ship Android Folder Sync as an included first-party plugin. Users run it explici
 
 Keep the comparison independent of the Android transport. Use the official Android SDK Platform-Tools executable selected in a native picker for the first transport. ADB makes direct USB transfer possible without an Android companion app or native desktop dependencies, but USB debugging is a significant setup cost. MTP or a narrower Android companion connection is a candidate for a future everyday workflow. See [Android Debug Bridge](https://developer.android.com/tools/adb#Enabling) and [SDK Platform-Tools](https://developer.android.com/tools/releases/platform-tools).
 
-Booklane integration is a separate included plugin. The desktop starts with a manually exchanged, versioned reading progress file keyed to exact EPUB bytes. See the [wire contract](../BOOKLANE-PROGRESS.md). Verify the Android round trip before choosing a pairing transport for library transfer. Ordinary Android folder transfers remain usable with any reader.
+Booklane integration is a separate included plugin. The desktop starts with a manually exchanged, versioned reading progress file that matches by ISBN, title/author/edition, then exact EPUB bytes. A unique chapter fingerprint verifies placement between different files. See the [wire contract](../BOOKLANE-PROGRESS.md). Verify the Android round trip before choosing a pairing transport for library transfer. Ordinary Android folder transfers remain usable with any reader.
 
 ## Workflow reference
 

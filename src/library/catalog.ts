@@ -1,4 +1,4 @@
-import type { BooklaneMatch, BooklanePosition } from '../shared/booklane-progress.js'
+import { canonicalBooklaneIsbn, type BooklaneMatch, type BooklanePosition } from '../shared/booklane-progress.js'
 import { createHash, randomUUID } from 'node:crypto'
 import { constants, linkSync, renameSync } from 'node:fs'
 import { chmod, copyFile, lstat, mkdir, open, opendir, realpath, rm, type FileHandle } from 'node:fs/promises'
@@ -8,9 +8,11 @@ import { parseBulkMetadataChange, type BulkMetadataChange } from '../shared/bulk
 import { bookFilterOptionLimit, bookIdPattern, bookPageSize, isBookFormat, legacyLibraryMessage, maxBookAuthors, maxBookMetadataLength, parseBookEditRequest, parseBookFilterOptionRequest, parseBookFilters, parseBookFormatSelection, parseBookMetadata, parseBookPageRequest, parseTrashIds, type Book, type BookDetails, type BookFilterField, type BookFilterOption, type BookFilters, type BookFormat, type BookMetadata, type BookPage, type BookSort, type ImportResult, type TrashMutation, type Workspace } from '../shared/contracts.js'
 import { bookStoragePath, isStoppedProcess, managedBookPath, reconcilePendingCopies, removeEmptyBookFolder, removeInterruptedBook, removeUnindexedFile, requireDirectory, stagedBookPath } from './book-storage.js'
 import { inspectEpub, readCoverImage, validateCoverImage, type Cover } from './epub.js'
-import { readEpubChapter, readEpubForPrint } from './epub-reader.js'
+import { booklaneSection, readEpubChapter, readEpubForPrint } from './epub-reader.js'
 import { loadExtensions } from './extensions.js'
 import { readThemeImage } from './theme-styles.js'
+import { isBookIsbn } from '../shared/metadata-lookup.js'
+import { indexBooklaneEditions, type BooklaneEdition } from './booklane-editions.js'
 
 export { bookStoragePath } from './book-storage.js'
 
@@ -536,28 +538,60 @@ export class Catalog {
     return { ...chapter, sourceKey }
   }
 
-  async matchBooklaneProgress(positions: BooklanePosition[]): Promise<BooklaneMatch[]> {
-    const lookup = this.database.prepare(`
-      SELECT books.id, books.title, byte_length FROM book_formats JOIN books ON books.id = book_id
-      WHERE format = 'epub' AND sha256 = ? AND book_formats.trashed_at IS NULL AND books.trashed_at IS NULL
-      LIMIT 2
-    `)
+  private *booklaneEditions(positions: BooklanePosition[]): Generator<BooklaneEdition> {
+    const base = `
+      SELECT books.id, books.title, books.authors_json, sha256, byte_length,
+        json_extract(metadata_json, '$.identifiers') AS identifiers,
+        json_extract(metadata_json, '$.publisher') AS publisher,
+        json_extract(metadata_json, '$.publicationDate') AS published
+      FROM book_formats JOIN books ON books.id = book_id
+      WHERE format = 'epub' AND book_formats.trashed_at IS NULL AND books.trashed_at IS NULL
+    `
+    const rows = positions.some(position => position.book)
+      ? this.database.prepare(base).iterate()
+      : this.database.prepare(base + ' AND sha256 IN (SELECT value FROM json_each(?))')
+        .iterate(JSON.stringify(positions.map(position => position.sha256)))
+    for (const row of rows) {
+      const identifiers = JSON.parse(String(row.identifiers ?? '[]')) as { type: string; value: string }[]
+      const isbn = [...new Set(identifiers.filter(isBookIsbn).map(({ value }) => canonicalBooklaneIsbn(value))
+        .filter((value): value is string => Boolean(value)))]
+      const title = String(row.title)
+      yield {
+        id: String(row.id), title, sha256: String(row.sha256), byteLength: Number(row.byte_length),
+        book: {
+          title, authors: JSON.parse(String(row.authors_json)) as string[], isbn,
+          edition: identifiers.find(({ type }) => type === 'edition')?.value,
+          publisher: typeof row.publisher === 'string' ? row.publisher : undefined,
+          publicationYear: typeof row.published === 'string' ? /^\d{4}/.exec(row.published)?.[0] : undefined,
+        },
+      }
+    }
+  }
+
+  async matchBooklaneProgress(positions: BooklanePosition[], exporting = false): Promise<BooklaneMatch[]> {
+    const pick = indexBooklaneEditions(this.booklaneEditions(positions), positions)
     const matches: BooklaneMatch[] = []
+    const targetCounts = new Map<string, number>()
     for (const position of positions) {
-      const rows = lookup.all(position.sha256)
-      if (rows.length !== 1) continue
-      const { id, title, byte_length: length } = rows[0]
-      const bookId = String(id)
+      const match = pick(position)
+      if (!match) continue
+      const { edition: { id, title, sha256, byteLength, book }, method } = match
+      targetCounts.set(id, (targetCounts.get(id) ?? 0) + 1)
       try {
-        await this.readEpubChapter(bookId, position.section)
-        if (await this.fingerprintManaged(bookId, Number(length), 'epub') !== position.sha256) continue
-        this.requireEpubKey(bookId, position.sha256)
-        matches.push({ ...position, id: bookId, title: String(title) })
+        if (sha256 !== position.sha256 && !position.sectionSha256) continue
+        const file = await this.original(id, 'epub')
+        const location = await booklaneSection(file, sha256 === position.sha256
+          ? { index: position.section } : { digest: position.sectionSha256! })
+        if (!location || (position.sectionSha256 && location.digest !== position.sectionSha256)) continue
+        if (await this.fingerprintManaged(id, byteLength, 'epub') !== sha256) continue
+        this.requireEpubKey(id, sha256)
+        const source = exporting ? { sha256, section: location.index, sectionSha256: location.digest, book } : position
+        matches.push({ id, title, sha256, section: location.index, source, method })
       } catch {
         // Missing or unreadable editions cannot receive a portable bookmark.
       }
     }
-    return matches
+    return matches.filter(match => targetCounts.get(match.id) === 1)
   }
 
   private activeEpubKey(id: string) {

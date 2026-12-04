@@ -4,7 +4,7 @@ This is a historical implementation log. Statements about planned or remaining w
 
 ## Booklane reading progress
 
-The included desktop plugin imports and exports a bounded versioned JSON file, matches exact EPUB editions, and previews changes before updating the local reader. Sections with existing different positions are opt-in. Positions on the same section keep their local scroll offsets. The [wire contract](BOOKLANE-PROGRESS.md) documents the Android implementation and book fixture. Android integration and library transfer remain separate work.
+The included desktop plugin imports and exports a bounded versioned JSON file, matches by ISBN, title/author/edition, or EPUB hash in that order, and previews changes before updating the local reader. Sections with existing different positions are opt-in. Positions on the same section keep their local scroll offsets. Remapping across different EPUB files requires a unique matching section fingerprint. The [wire contract](BOOKLANE-PROGRESS.md) documents the Android implementation and book fixture. Android integration and library transfer remain separate work.
 
 ## Sync the Android folder with the library
 
