@@ -47,6 +47,10 @@ Use the versions in [pnpm-lock.yaml](../pnpm-lock.yaml) and the license and noti
 | yauzl | MIT | [thejoshwolfe/yauzl](https://github.com/thejoshwolfe/yauzl) |
 | yazl | MIT | [thejoshwolfe/yazl](https://github.com/thejoshwolfe/yazl) |
 | buffer-crc32 | MIT | [brianloveswords/buffer-crc32](https://github.com/brianloveswords/buffer-crc32) |
+| multicast-dns | MIT | [mafintosh/multicast-dns](https://github.com/mafintosh/multicast-dns) |
+| dns-packet | MIT | [mafintosh/dns-packet](https://github.com/mafintosh/dns-packet) |
+| thunky | MIT | [mafintosh/thunky](https://github.com/mafintosh/thunky) |
+| @leichtgewicht/ip-codec | MIT | [martinheidegger/ip-codec](https://github.com/martinheidegger/ip-codec) |
 
 React, React DOM, and Scheduler are embedded in the renderer output. Their shared upstream MIT notice is reproduced here for that distribution.
 

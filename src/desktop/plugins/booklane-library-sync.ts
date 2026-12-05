@@ -10,7 +10,9 @@ import { isBooklaneSyncDigest, isBooklaneSyncSection, maxBooklaneSyncBooks, pars
   type BooklaneSyncSavedPosition } from '../../shared/booklane-sync.js'
 import { bookIdPattern, maxTrashBatch } from '../../shared/contracts.js'
 import type { LibraryClient } from '../library-client.js'
-import { withBooklanePeer } from './booklane-transport.js'
+import { beginWifiPair, cancelWifiPair, createBooklanePeer, pollWifiPair, withBooklanePeer,
+  type WifiConnection, type WifiPairing } from './booklane-transport.js'
+import { discoverBooklane } from './booklane-discovery.js'
 
 const previewLifetime = 10 * 60_000
 type Pair = { local?: BooklaneSyncLocalBook; remote?: BooklaneSyncRemoteBook; copy?: 'desktop' | 'booklane' }
@@ -126,6 +128,47 @@ export function createBooklaneLibrarySync(catalog: Pick<LibraryClient, 'call'>, 
     plan: Plan; progress: Map<number, ProgressPlan> } | undefined
   let busy = false
   let expiry: ReturnType<typeof setTimeout> | undefined
+  let wifiPair: { handle: string; pairing: WifiPairing } | undefined
+  let wifi: { handle: string; connection: WifiConnection; expires: number } | undefined
+
+  async function endWifi() {
+    const pendingPair = wifiPair
+    wifiPair = undefined
+    wifi = undefined
+    discard()
+    if (pendingPair) await cancelWifiPair(pendingPair.pairing).catch(() => {})
+  }
+
+  async function beginWifi(host: string, port: number) {
+    await endWifi()
+    const pairing = await beginWifiPair(host, port)
+    const handle = randomUUID()
+    wifiPair = { handle, pairing }
+    return { handle, code: pairing.code }
+  }
+
+  async function pollWifi(handle: string) {
+    if (!wifiPair || wifiPair.handle !== handle) throw new Error('Start Wi-Fi pairing again.')
+    const pending = wifiPair
+    const connection = await pollWifiPair(pending.pairing)
+    if (wifiPair !== pending) throw new Error('Wi-Fi pairing was cancelled.')
+    if (!connection) return false
+    wifi = { handle, connection, expires: Date.now() + 15 * 60_000 }
+    wifiPair = undefined
+    return true
+  }
+
+  async function connectPeer<T>(selectedTool: string, serial: string, code: string,
+    action: Parameters<typeof withBooklanePeer<T>>[3]): Promise<T> {
+    if (!serial.startsWith('wifi:')) return connect(selectedTool, serial, code, action)
+    const current = wifi
+    if (!current || serial !== 'wifi:' + current.handle || Date.now() >= current.expires) {
+      void endWifi()
+      throw new Error('Pair with Booklane again.')
+    }
+    return action(createBooklanePeer(current.connection.port, current.connection.token, undefined, current.connection),
+      'wifi:' + current.handle + ':' + current.connection.pin)
+  }
 
   function discard(token?: unknown) {
     if (token !== undefined && pending?.token !== token) return
@@ -156,9 +199,9 @@ export function createBooklaneLibrarySync(catalog: Pick<LibraryClient, 'call'>, 
 
   async function preview(serial: string, code: string, ids: string[] | undefined, positions: unknown) {
     discard()
-    const selectedTool = tool()
+    const selectedTool = serial.startsWith('wifi:') ? '' : tool()
     const saved = new Map(parseSavedPositions(positions).map(entry => [entry.id, entry]))
-    return connect(selectedTool, serial, code, async (peer, transport) => {
+    return connectPeer(selectedTool, serial, code, async (peer, transport) => {
       const plan = await makePlan(parseBooklaneSyncSnapshot(await peer.snapshot()), ids)
       const progress = new Map<number, ProgressPlan>()
       for (const [id, pair] of plan.pairs.entries()) {
@@ -206,8 +249,8 @@ export function createBooklaneLibrarySync(catalog: Pick<LibraryClient, 'call'>, 
       throw new Error('Select the destination EPUB copy before syncing its position.')
     }
     discard()
-    if (tool() !== selection.tool) throw new Error('Android Platform-Tools changed. Preview again.')
-    return connect(selection.tool, selection.serial, selection.code, async (peer, transport) => {
+    if (!selection.serial.startsWith('wifi:') && tool() !== selection.tool) throw new Error('Android Platform-Tools changed. Preview again.')
+    return connectPeer(selection.tool, selection.serial, selection.code, async (peer, transport) => {
       if (transport !== selection.transport) throw new Error('The USB connection changed. Preview again.')
       const fresh = await makePlan(parseBooklaneSyncSnapshot(await peer.snapshot()), selection.ids)
       if (JSON.stringify(selection.plan.pairs) !== JSON.stringify(fresh.pairs)) {
@@ -289,6 +332,10 @@ export function createBooklaneLibrarySync(catalog: Pick<LibraryClient, 'call'>, 
   }
 
   return {
+    discover: discoverBooklane,
+    beginWifi: (host: string, port: number) => exclusive(() => beginWifi(host, port)),
+    pollWifi: (handle: string) => exclusive(() => pollWifi(handle)),
+    endWifi,
     preview: (serial: string, code: string, ids: string[] | undefined, positions: unknown) =>
       exclusive(() => preview(serial, code, ids, positions)),
     apply: (token: unknown, choices: unknown, copies: unknown) => exclusive(() => apply(token, choices, copies)),

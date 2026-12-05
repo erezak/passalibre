@@ -340,6 +340,10 @@ export interface DesktopApi {
   installOfficialPluginFile(): Promise<boolean>
   setOfficialPluginEnabled(id: OfficialPluginId, enabled: boolean): Promise<void>
   removeOfficialPlugin(id: OfficialPluginId): Promise<void>
+  discoverBooklane(): Promise<{ name: string; host: string; port: number }[]>
+  beginBooklaneWifi(host: string, port: number): Promise<{ handle: string; code: string }>
+  pollBooklaneWifi(handle: string): Promise<boolean>
+  endBooklaneWifi(): Promise<void>
   previewBooklaneSync(serial: string, code: string, ids: string[] | undefined, positions: BooklaneSyncSavedPosition[]): Promise<BooklaneSyncPreview>
   applyBooklaneSync(token: string, choices: BooklaneSyncProgressChoice[], copies: number[]): Promise<BooklaneSyncResult>
   discardBooklaneSync(token: string): Promise<void>
