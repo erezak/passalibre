@@ -1,6 +1,6 @@
 # Security policy
 
-Security fixes target the current version on the default branch while Passalibre is in MVP development. Consult the [threat model](docs/THREAT-MODEL.md) for the scope of the security controls.
+Security fixes target the current version on the default branch while Passalibre is in public preview. Consult the [threat model](docs/THREAT-MODEL.md) for the scope of the security controls.
 
 ## Report a vulnerability
 
