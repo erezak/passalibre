@@ -1,13 +1,18 @@
-import type { OfficialPluginId } from '../shared/official-plugins.js'
+import type { OfficialPluginId, OfficialThemePluginId } from '../shared/official-plugins.js'
 
-export const officialPluginRelease = 'v0.1.0-preview.4'
+export const officialPluginRelease = 'v0.1.0-preview.5'
 export const officialPluginFormat = 'passalibre-official-plugin'
 export const maxOfficialPluginBytes = 1024 * 1024
 
-export const officialPluginModules: Record<OfficialPluginId, readonly string[]> = {
+export const officialPluginModules = {
   hardcover: ['hardcover.js', 'hardcover-oauth.js', 'hardcover-credentials.js'],
   'android-folder-sync': ['android-folder-sync.js', 'folder-sync.js'],
   booklane: ['booklane-library-sync.js', 'booklane-transport.js', 'booklane-progress.js', 'booklane-discovery.js'],
+} satisfies Record<Exclude<OfficialPluginId, OfficialThemePluginId>, readonly string[]>
+
+export const officialThemeFiles: Record<OfficialThemePluginId, readonly string[]> = {
+  'copper-paper': ['manifest.json'],
+  'lamp-lit-library': ['manifest.json', 'lamp-lit.css', 'paper.png'],
 }
 
 interface OfficialPluginPin {

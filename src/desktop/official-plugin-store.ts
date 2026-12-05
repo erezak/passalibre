@@ -3,8 +3,10 @@ import { constants } from 'node:fs'
 import { lstat, mkdir, open, rename, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { compileFunction } from 'node:vm'
-import { isOfficialPluginId, officialPlugins, type OfficialPluginId, type OfficialPluginStatus } from '../shared/official-plugins.js'
-import { maxOfficialPluginBytes, officialPluginFormat, officialPluginModules, officialPluginPins, officialPluginRelease } from './official-plugin-catalog.js'
+import { isOfficialPluginId, isOfficialThemePluginId, officialPlugins, officialThemeManifests, type OfficialPluginId,
+  type OfficialPluginStatus, type OfficialThemePluginId } from '../shared/official-plugins.js'
+import { maxOfficialPluginBytes, officialPluginFormat, officialPluginModules, officialPluginPins, officialPluginRelease,
+  officialThemeFiles } from './official-plugin-catalog.js'
 
 const releaseBase = 'https://github.com/erezak/passalibre/releases/download'
 const builtins = new Set([
@@ -39,14 +41,17 @@ function verifiedPackage(bytes: Buffer, expectedId?: OfficialPluginId) {
     throw new Error('The official plugin package does not match this Passalibre release.')
   }
 
-  const { format, id: packageId, version, modules } = JSON.parse(bytes.toString('utf8'))
-  const names = officialPluginModules[id]
+  const { format, id: packageId, version, modules, files } = JSON.parse(bytes.toString('utf8'))
+  const isTheme = isOfficialThemePluginId(id)
+  const names = isTheme ? officialThemeFiles[id] : officialPluginModules[id]
+  const entries = isTheme ? files : modules
   if (format !== officialPluginFormat || packageId !== id || version !== officialPluginRelease ||
-      !modules || typeof modules !== 'object' || Object.keys(modules).length !== names.length ||
-      !names.every(name => Object.hasOwn(modules, name) && typeof modules[name] === 'string')) {
+      (isTheme ? modules : files) !== undefined || !entries || Array.isArray(entries) ||
+      typeof entries !== 'object' || Object.keys(entries).length !== names.length ||
+      !names.every(name => Object.hasOwn(entries, name) && typeof entries[name] === 'string')) {
     throw new Error('The official plugin package has an invalid manifest.')
   }
-  return { id, version: officialPluginRelease, modules: new Map<string, string>(names.map(name => [name, modules[name]])) }
+  return { id, entries: new Map<string, string>(names.map(name => [name, entries[name]])) }
 }
 
 async function readBoundedFile(file: string, limit: number) {
@@ -215,9 +220,15 @@ export function createOfficialPluginStore(profile: string, fetcher: typeof fetch
     },
     async load<T>(id: OfficialPluginId, filename: string): Promise<T> {
       requirePluginId(id)
+      if (isOfficialThemePluginId(id)) throw new Error('Theme plugins do not contain executable modules.')
       const installation = await readInstallation(id)
       if (!installation.enabled) throw new Error('Enable the official plugin before using it.')
-      return evaluatePluginModule(installation.package.modules, filename) as T
+      return evaluatePluginModule(installation.package.entries, filename) as T
+    },
+    async loadTheme(id: OfficialThemePluginId) {
+      const installation = await readInstallation(id)
+      if (!installation.enabled) throw new Error('Enable the official plugin before using it.')
+      return { manifestId: officialThemeManifests[id], files: Object.fromEntries(installation.package.entries) }
     },
   }
 }

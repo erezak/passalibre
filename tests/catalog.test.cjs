@@ -2,7 +2,7 @@ const { spawnSync } = require('node:child_process')
 const { createHash, randomUUID } = require('node:crypto')
 const { test } = require('node:test')
 const { deepEqual, equal, match, rejects, ok, throws } = require('node:assert/strict')
-const { copyFile, cp, link, mkdtemp, mkdir, readdir, readFile, realpath, rename, rm, symlink, writeFile } = require('node:fs/promises')
+const { copyFile, link, mkdtemp, mkdir, readdir, readFile, realpath, rename, rm, symlink, writeFile } = require('node:fs/promises')
 const { basename, dirname, join } = require('node:path')
 const { tmpdir } = require('node:os')
 const { DatabaseSync } = require('node:sqlite')
@@ -1530,7 +1530,9 @@ test('reconciles interrupted copies and loads external themes and commands besid
   await mkdir(dirname(untracked), { recursive: true })
   await Promise.all([mkdir(dirname(orphan), { recursive: true }), mkdir(dirname(interrupted), { recursive: true }), mkdir(empty, { recursive: true })])
   await Promise.all([
-    copyFile(join(__dirname, '../examples/plugins/copper-theme.json'), join(extensions, 'theme.json')),
+    writeFile(join(extensions, 'theme.json'), JSON.stringify({
+      id: 'tests.paper', name: 'Test Paper', apiVersion: 1, kind: 'theme', appearance: 'light', accent: '#9a4e25',
+    })),
     copyFile(join(__dirname, '../examples/plugins/clear-search.json'), join(extensions, 'command.json')),
     writeFile(join(extensions, 'broken.json'), '{'),
     writeFile(join(extensions, 'incompatible.json'), JSON.stringify({ apiVersion: 2 })),
@@ -1546,7 +1548,7 @@ test('reconciles interrupted copies and loads external themes and commands besid
   const catalog = await Catalog.open(library)
   try {
     const state = catalog.workspace()
-    ok(state.themes.some(theme => theme.id === 'examples.copper'))
+    ok(state.themes.some(theme => theme.id === 'tests.paper'))
     deepEqual(state.commands.map(command => command.id), ['examples.clear-search'])
     equal(state.extensionErrors.length, 2)
     deepEqual((await readdir(books)).sort(), [pending, livePending, 'Author', 'user-file.epub'].sort())
@@ -1554,7 +1556,7 @@ test('reconciles interrupted copies and loads external themes and commands besid
     equal(await readFile(untracked, 'utf8'), 'untracked original')
     deepEqual(await readdir(dirname(interrupted)), ['notes.txt'])
     equal(await readFile(note, 'utf8'), 'unrelated note')
-    catalog.setTheme('examples.copper')
+    catalog.setTheme('tests.paper')
   } finally {
     catalog.close()
   }
@@ -1572,8 +1574,16 @@ test('registers declarative multi-contribution plugins and rejects an invalid pa
   const initial = await Catalog.open(library)
   initial.close()
   const extensions = join(library, 'extensions')
-  const examplePath = join(__dirname, '../examples/plugins/lamp-lit-library.json')
-  const example = JSON.parse(await readFile(examplePath, 'utf8'))
+  const example = {
+    id: 'tests.shelf', name: 'Test Shelf', apiVersion: 1,
+    contributions: [
+      { id: 'theme', name: 'Test Shelf', kind: 'theme', appearance: 'dark', accent: '#e3b780',
+        colors: { bg: '#211c19' }, stylesheet: 'shelf.css', assets: ['paper.png'] },
+      { id: 'search', name: 'Focus library search', kind: 'command', action: 'focus-search' },
+    ],
+  }
+  const assets = join(extensions, example.id)
+  await mkdir(assets)
   const invalid = {
     ...example, id: 'examples.invalid-palette',
     contributions: [
@@ -1582,8 +1592,9 @@ test('registers declarative multi-contribution plugins and rejects an invalid pa
     ],
   }
   await Promise.all([
-    copyFile(examplePath, join(extensions, 'lamp.json')),
-    cp(join(__dirname, '../examples/plugins/examples.lamp-lit'), join(extensions, 'examples.lamp-lit'), { recursive: true }),
+    writeFile(join(extensions, 'shelf.json'), JSON.stringify(example)),
+    writeFile(join(assets, 'shelf.css'), '.sidebar { background-image: url("paper.png"); }'),
+    writeFile(join(assets, 'paper.png'), png),
     writeFile(join(extensions, 'duplicate.json'), JSON.stringify({
       ...example, id: 'examples.duplicate',
       contributions: [example.contributions[1], example.contributions[1]],
@@ -1593,20 +1604,20 @@ test('registers declarative multi-contribution plugins and rejects an invalid pa
   const catalog = await Catalog.open(library)
   try {
     const state = catalog.workspace()
-    const theme = state.themes.find(theme => theme.id === 'examples.lamp-lit.theme')
+    const theme = state.themes.find(theme => theme.id === 'tests.shelf.theme')
     equal(theme.colors.bg, '#211c19')
     equal(theme.hasStylesheet, true)
     const style = await catalog.themeResource(theme.id)
     equal(style.mime, 'text/css; charset=utf-8')
     const rules = Buffer.from(style.bytes).toString()
-    match(rules, /\[data-theme-id="examples\.lamp-lit\.theme"\] \.sidebar/)
-    ok(rules.includes('passalibre-theme://theme/examples.lamp-lit.theme/assets/paper.png'))
+    match(rules, /\[data-theme-id="tests\.shelf\.theme"\] \.sidebar/)
+    ok(rules.includes('passalibre-theme://theme/tests.shelf.theme/assets/paper.png'))
     const paper = await catalog.themeResource(theme.id, 'paper.png')
     equal(paper.mime, 'image/png')
-    deepEqual(Buffer.from(paper.bytes), await readFile(join(extensions, 'examples.lamp-lit/paper.png')))
+    deepEqual(Buffer.from(paper.bytes), png)
     equal(await catalog.themeResource(theme.id, '../paper.png'), null)
     equal(await catalog.themeResource('passalibre.light'), null)
-    deepEqual(state.commands.map(command => command.id), ['examples.lamp-lit.search'])
+    deepEqual(state.commands.map(command => command.id), ['tests.shelf.search'])
     equal(state.extensionErrors.length, 2)
     match(state.extensionErrors[0], /Duplicate extension ID/)
     match(state.extensionErrors[1], /Invalid theme color token/)
@@ -1617,9 +1628,60 @@ test('registers declarative multi-contribution plugins and rejects an invalid pa
 
   const reopened = await Catalog.open(library)
   try {
-    equal(reopened.workspace().themeId, 'examples.lamp-lit.theme')
+    equal(reopened.workspace().themeId, 'tests.shelf.theme')
   } finally {
     reopened.close()
+  }
+})
+
+test('ignores legacy official theme copies and loads enabled official assets', async t => {
+  const { library } = await workspace(t)
+  const extensions = join(library, 'extensions')
+  const lampSource = join(__dirname, '../resources/official-plugins/lamp-lit-library')
+  const copperSource = join(__dirname, '../resources/official-plugins/copper-paper')
+  const lampAssets = join(extensions, 'examples.lamp-lit')
+  await mkdir(lampAssets, { recursive: true })
+  const [manifest, css, image] = await Promise.all([
+    readFile(join(lampSource, 'manifest.json'), 'utf8'),
+    readFile(join(lampSource, 'lamp-lit.css'), 'utf8'),
+    readFile(join(lampSource, 'paper.png')),
+  ])
+  await Promise.all([
+    copyFile(join(copperSource, 'manifest.json'), join(extensions, 'copper-theme.json')),
+    writeFile(join(extensions, 'lamp-lit-library.json'), manifest),
+    writeFile(join(lampAssets, 'lamp-lit.css'), css),
+    writeFile(join(lampAssets, 'paper.png'), image),
+  ])
+
+  const catalog = await Catalog.open(library)
+  const lampId = 'examples.lamp-lit.theme'
+  try {
+    equal(catalog.workspace().themes.some(theme => theme.id === lampId || theme.id === 'examples.copper'), false)
+    deepEqual(catalog.workspace().commands, [])
+    equal(catalog.workspace().extensionErrors.length, 0)
+    equal(await catalog.themeResource(lampId, 'paper.png'), null)
+    const official = {
+      manifestId: 'examples.lamp-lit',
+      files: { 'manifest.json': manifest, 'lamp-lit.css': css, 'paper.png': image.toString('base64') },
+    }
+    await catalog.setOfficialThemes([official])
+    const lamp = catalog.workspace().themes.find(theme => theme.id === lampId)
+    equal(lamp.colors.bg, '#211c19')
+    equal(lamp.hasStylesheet, true)
+    catalog.setTheme(lampId)
+    equal(catalog.workspace().themeId, lampId)
+    const style = await catalog.themeResource(lampId)
+    ok(Buffer.from(style.bytes).toString().includes('passalibre-theme://theme/examples.lamp-lit.theme/assets/paper.png'))
+    const paper = await catalog.themeResource(lampId, 'paper.png')
+    equal(paper.mime, 'image/png')
+    deepEqual(Buffer.from(paper.bytes), image)
+    equal(await catalog.themeResource(lampId, '../paper.png'), null)
+    await catalog.setOfficialThemes([])
+    equal(catalog.workspace().themeId, 'passalibre.light')
+    equal(catalog.workspace().themes.some(theme => theme.id === lampId), false)
+    equal(await catalog.themeResource(lampId), null)
+  } finally {
+    catalog.close()
   }
 })
 

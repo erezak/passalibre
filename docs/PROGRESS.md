@@ -2,6 +2,10 @@
 
 This is a historical implementation log. Statements about planned or remaining work describe the project at the time each slice was recorded; they are not current status. For present capabilities and limitations, see the [README](../README.md), [roadmap](ROADMAP.md), and [limitations](LIMITATIONS.md).
 
+## Official themes in Preview 5
+
+Copper & Paper and Lamp-lit Library install through **Plugins** in current source builds. Lamp-lit Library keeps its textured dark palette and **Focus library search** command. The legacy example IDs are reserved, and the loader leaves manually copied files in place. The Preview 5 workflow stages five version-matched plugin packages alongside the desktop installers. See [plugin setup](USER-GUIDE.md#install-optional-plugins).
+
 ## Booklane Wi-Fi sync (source builds)
 
 Source builds add local service discovery, manual address fallback, six-digit

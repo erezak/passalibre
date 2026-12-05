@@ -1,6 +1,6 @@
 // Drive the production renderer in a real Electron BrowserWindow.
 const { execFileSync } = require('node:child_process')
-const { cp, mkdir, mkdtemp, readdir, rm, writeFile } = require('node:fs/promises')
+const { copyFile, mkdir, mkdtemp, readdir, rm, writeFile } = require('node:fs/promises')
 const { tmpdir } = require('node:os')
 const { join, resolve } = require('node:path')
 const assert = require('node:assert/strict')
@@ -26,7 +26,7 @@ async function prepareProfile(scratch) {
   } finally {
     catalog.close()
   }
-  const plugins = join(root, 'examples', 'plugins')
+  const themeAssets = join(root, 'resources', 'official-plugins', 'lamp-lit-library')
   const extensions = join(library, 'extensions')
   await mkdir(extensions, { recursive: true })
   const theme = {
@@ -44,7 +44,11 @@ async function prepareProfile(scratch) {
     assets: ['paper.png'],
   }
   await writeFile(join(extensions, 'bookbinder.json'), JSON.stringify(theme))
-  await cp(join(plugins, 'examples.lamp-lit'), join(extensions, theme.id), { recursive: true })
+  const assetDirectory = join(extensions, theme.id)
+  await mkdir(assetDirectory)
+  for (const name of [theme.stylesheet, ...theme.assets]) {
+    await copyFile(join(themeAssets, name), join(assetDirectory, name))
+  }
   return profile
 }
 

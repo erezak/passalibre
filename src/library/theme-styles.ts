@@ -3,11 +3,17 @@ import { lstat, open } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { imageSize } from 'image-size'
 
+interface ThemeImage {
+  bytes: Uint8Array
+  mime: string
+}
+
 export interface ThemeResources {
   css: string
-  directory: string
-  assets: ReadonlySet<string>
+  readImage(name: string): Promise<ThemeImage | null>
 }
+
+export type ReadThemeFile = (name: string, limit: number) => Promise<Buffer>
 
 const stylesheetLimit = 32 * 1024
 const imageLimit = 512 * 1024
@@ -36,7 +42,7 @@ const values = new Map<string, RegExp>([
   ['background-size', /^(?:auto|contain|cover)$/],
 ])
 
-async function readThemeFile(directory: string, name: string, limit: number): Promise<Buffer> {
+export async function readThemeFile(directory: string, name: string, limit: number): Promise<Buffer> {
   const file = join(directory, name)
   try {
     const rootInfo = await lstat(dirname(directory))
@@ -72,9 +78,7 @@ async function readThemeFile(directory: string, name: string, limit: number): Pr
   }
 }
 
-export async function readThemeImage(directory: string, name: string): Promise<{ bytes: Uint8Array; mime: string }> {
-  if (!imageName.test(name)) throw new Error('Invalid theme image name.')
-  const bytes = await readThemeFile(directory, name, imageLimit)
+function validateThemeImage(name: string, bytes: Buffer): ThemeImage {
   try {
     const { type, width = 0, height = 0 } = imageSize(bytes)
     if (width < 1 || height < 1 || width > maxImageSide || height > maxImageSide) {
@@ -141,7 +145,7 @@ function compileStylesheet(source: string, themeId: string, assets: ReadonlySet<
 }
 
 export async function loadThemeStyles(
-  folder: string, extensionId: string, themeId: string, stylesheet: unknown, assets: unknown,
+  readFile: ReadThemeFile, extensionId: string, themeId: string, stylesheet: unknown, assets: unknown,
 ): Promise<ThemeResources | undefined> {
   if (stylesheet === undefined && assets === undefined) return
   if (!identifier.test(extensionId) || extensionId.length > 80 || !identifier.test(themeId) || themeId.length > 80) {
@@ -159,8 +163,7 @@ export async function loadThemeStyles(
     throw new Error('Theme asset names must be unique.')
   }
   const approvedAssets = new Set<string>(assetNames)
-  const directory = join(folder, extensionId)
-  const content = await readThemeFile(directory, stylesheet, stylesheetLimit)
+  const content = await readFile(stylesheet, stylesheetLimit)
   let source: string
   try {
     source = new TextDecoder('utf-8', { fatal: true }).decode(content)
@@ -168,6 +171,8 @@ export async function loadThemeStyles(
     throw new Error('The theme stylesheet must be valid UTF-8.')
   }
   const css = compileStylesheet(source, themeId, approvedAssets)
-  await Promise.all(assetNames.map(name => readThemeImage(directory, name)))
-  return { css, directory, assets: approvedAssets }
+  const readImage = async (name: string) => approvedAssets.has(name)
+    ? validateThemeImage(name, await readFile(name, imageLimit)) : null
+  await Promise.all(assetNames.map(readImage))
+  return { css, readImage }
 }

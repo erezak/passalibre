@@ -1,24 +1,36 @@
 {
   "version": 1,
-  "release": "v0.1.0-preview.4",
+  "release": "v0.1.0-preview.5",
   "plugins": [
     {
       "id": "hardcover",
       "name": "Hardcover",
       "description": "Look up book metadata in Hardcover’s catalog.",
-      "download": "https://github.com/erezak/passalibre/releases/download/v0.1.0-preview.4/hardcover.passalibre-plugin.json"
+      "download": "https://github.com/erezak/passalibre/releases/download/v0.1.0-preview.5/hardcover.passalibre-plugin.json"
     },
     {
       "id": "android-folder-sync",
       "name": "Android Folder Sync",
       "description": "Copy EPUBs and PDFs between your library and an Android folder over USB.",
-      "download": "https://github.com/erezak/passalibre/releases/download/v0.1.0-preview.4/android-folder-sync.passalibre-plugin.json"
+      "download": "https://github.com/erezak/passalibre/releases/download/v0.1.0-preview.5/android-folder-sync.passalibre-plugin.json"
     },
     {
       "id": "booklane",
       "name": "Booklane",
       "description": "Sync EPUBs and reading progress over Wi-Fi or USB with a compatible Booklane Android build.",
-      "download": "https://github.com/erezak/passalibre/releases/download/v0.1.0-preview.4/booklane.passalibre-plugin.json"
+      "download": "https://github.com/erezak/passalibre/releases/download/v0.1.0-preview.5/booklane.passalibre-plugin.json"
+    },
+    {
+      "id": "copper-paper",
+      "name": "Copper & Paper",
+      "description": "A light theme with a copper accent.",
+      "download": "https://github.com/erezak/passalibre/releases/download/v0.1.0-preview.5/copper-paper.passalibre-plugin.json"
+    },
+    {
+      "id": "lamp-lit-library",
+      "name": "Lamp-lit Library",
+      "description": "A textured dark theme with the Focus library search command.",
+      "download": "https://github.com/erezak/passalibre/releases/download/v0.1.0-preview.5/lamp-lit-library.passalibre-plugin.json"
     }
   ]
 }
