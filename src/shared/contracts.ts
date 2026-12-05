@@ -261,9 +261,25 @@ export interface Workspace {
   extensionErrors: string[]
 }
 
+export interface ImportDuplicate {
+  token: string
+  name: string
+  title: string
+  authors: string[]
+  candidates: {
+    id: string
+    recordId: number
+    title: string
+    action: 'attach' | 'replace' | 'trashed'
+  }[]
+}
+
+export type ImportDuplicateAction = 'attach' | 'replace' | 'keep' | 'skip'
+
 export interface ImportResult {
   imported: Book[]
   existing: Book[]
+  duplicates?: ImportDuplicate[]
   failures: { name: string; reason: string }[]
 }
 
@@ -354,6 +370,8 @@ export interface DesktopApi {
   removeBookCover(id: string): Promise<BookDetails>
   importBooks(): Promise<ImportResult>
   importFolder(recursive: boolean): Promise<ImportResult | null>
+  resolveImportDuplicate(token: string, action: ImportDuplicateAction, id?: string): Promise<{ book: Book; added: boolean } | null>
+  discardImportDuplicates(): Promise<void>
   openBook(id: string, format?: BookFormat): Promise<void>
   readEpubChapter(id: string, index: number): Promise<EpubChapter>
   convertBookToPdf(id: string): Promise<BookDetails>

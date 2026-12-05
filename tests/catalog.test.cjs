@@ -551,6 +551,71 @@ test('skips renamed exact copies but imports different EPUBs with the same title
   }
 })
 
+test('reviews manual import matches before attaching, replacing, or keeping an EPUB', async t => {
+  const { folder, library } = await workspace(t)
+  const batch = join(folder, 'batch')
+  await mkdir(batch)
+  const first = join(folder, 'first.epub')
+  const incoming = join(batch, 'incoming.epub')
+  const spare = join(folder, 'spare.epub')
+  const updated = join(folder, 'updated.epub')
+  for (const [file, text] of [[first, 'first'], [incoming, 'incoming'], [spare, 'spare'], [updated, 'updated']]) {
+    await makeEpub(file, {
+      title: 'Mill Lane', authors: ['Ada Grove', 'Lea Ash'], extra: { 'EPUB/edition.txt': text },
+    })
+  }
+  const catalog = await Catalog.open(library)
+  try {
+    const { imported: [original] } = await catalog.importBooks([first])
+    const entry = catalog.createBook({
+      title: 'MILL  LANE', authors: ['Lea Ash', 'Ada Grove'], additional: { publisher: 'My Press' },
+    })
+    const unrelated = catalog.createBook({ title: 'Mill Lane', authors: ['Bay Thorn'] })
+    const { existing, imported, duplicates: [proposal] } = await catalog.importBooks([first, incoming], true)
+    deepEqual(existing.map(book => book.id), [original.id])
+    deepEqual(imported, [])
+    deepEqual(proposal.candidates.map(({ id, action }) => [id, action]), [[original.id, 'replace'], [entry.id, 'attach']])
+    await rejects(catalog.resolveImportDuplicate(proposal.token, 'attach', unrelated.id), /Choose a matching/)
+    const applying = catalog.resolveImportDuplicate(proposal.token, 'attach', entry.id)
+    await rejects(catalog.resolveImportDuplicate(proposal.token, 'skip'), /already being applied/)
+    const attached = await applying
+    equal(attached.added, false)
+    equal(attached.book.id, entry.id)
+    equal(attached.book.additional.publisher, 'My Press')
+    const priorPath = await catalog.original(entry.id)
+    deepEqual(await readFile(priorPath), await readFile(incoming))
+
+    catalog.moveBookFormatsToTrash(original.id, ['epub'])
+    const { duplicates: [replacement] } = await catalog.importBooks([updated], true)
+    deepEqual(replacement.candidates.map(({ id, action }) => [id, action]), [[original.id, 'trashed'], [entry.id, 'replace']])
+    const replaced = await catalog.resolveImportDuplicate(replacement.token, 'replace', entry.id)
+    equal(replaced.added, false)
+    equal(replaced.book.additional.publisher, 'My Press')
+    equal(replaced.book.title, entry.title)
+    deepEqual(await readFile(priorPath), await readFile(incoming))
+    deepEqual(await readFile(await catalog.original(entry.id)), await readFile(updated))
+
+    const { duplicates: [stale] } = await catalog.importBooks([spare], true)
+    await catalog.replaceBookFile(entry.id, 'epub', updated)
+    await rejects(catalog.resolveImportDuplicate(stale.token, 'replace', entry.id), /destination EPUB changed/)
+    await copyFile(first, spare)
+    await rejects(catalog.resolveImportDuplicate(stale.token, 'keep'), /incoming EPUB changed/)
+    equal(await catalog.resolveImportDuplicate(stale.token, 'skip'), null)
+
+    const { duplicates: [folderProposal] } = await catalog.importFolder(batch, true, true)
+    equal(folderProposal.name, 'incoming.epub')
+    equal((await catalog.resolveImportDuplicate(folderProposal.token, 'keep')).added, true)
+    equal(catalog.workspace().bookCount, 4)
+
+    await makeEpub(spare, { title: 'Mill Lane', authors: ['Ada Grove', 'Lea Ash'], extra: { 'EPUB/edition.txt': 'discard' } })
+    const { duplicates: [discarded] } = await catalog.importBooks([spare], true)
+    catalog.discardImportDuplicates()
+    await rejects(catalog.resolveImportDuplicate(discarded.token, 'keep'), /review has expired/)
+  } finally {
+    catalog.close()
+  }
+})
+
 for (const version of [1, 2]) {
   test(`rejects v${version} libraries without changing the catalog or managed books`, async t => {
     const { library } = await workspace(t)

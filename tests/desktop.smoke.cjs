@@ -602,7 +602,7 @@ test('desktop imports, edits, reopens and replaces an EPUB', { timeout: 90_000 }
   }
 })
 
-test('native folder import distinguishes cancel, folder-only, and recursive import', { timeout: 90_000 }, async t => {
+test('native folder import distinguishes cancel, folder-only, and recursive import and duplicate review', { timeout: 90_000 }, async t => {
   const folder = await mkdtemp(join(tmpdir(), 'passalibre-folder-'))
   t.after(() => rm(folder, { recursive: true, force: true }))
   const source = join(folder, 'source')
@@ -618,7 +618,7 @@ test('native folder import distinguishes cancel, folder-only, and recursive impo
   const app = await launchDesktop(join(folder, 'profile'))
   try {
     await app.evaluate(({ dialog }, { source, top }) => {
-      const selections = [null, source, top, source, top]
+      const selections = [null, source, top, source, top, top]
       dialog.showOpenDialog = async (_, options) => {
         if (!options.properties.includes('openDirectory')) throw new Error('Expected a native directory picker.')
         const selected = selections.shift()
@@ -651,6 +651,17 @@ test('native folder import distinguishes cancel, folder-only, and recursive impo
     await importFrom('This folder only')
     await bottom.getByText('1 file already in the library.', { exact: true }).waitFor()
     equal(await page.getByRole('button', { name: /Top Shelf Ada Grove/ }).getAttribute('aria-pressed'), 'true')
+    await page.locator('.workspace-heading').getByText('2 books').waitFor()
+
+    await makeEpub(join(top, 'updated.epub'), { title: 'Top Shelf', extra: { 'EPUB/edition.txt': 'Updated edition' } })
+    await importFrom('This folder only')
+    const review = page.getByRole('dialog', { name: 'Possible duplicate EPUB' })
+    await review.getByText('updated.epub', { exact: true }).waitFor()
+    const entry = review.getByRole('combobox', { name: 'Library entry' })
+    await entry.selectOption({ label: 'Top Shelf · Record 1 · EPUB attached' })
+    await review.getByRole('button', { name: 'Replace EPUB' }).click()
+    await review.waitFor({ state: 'detached' })
+    await bottom.getByText('Replaced EPUB.', { exact: true }).waitFor()
     await page.locator('.workspace-heading').getByText('2 books').waitFor()
   } finally {
     await app.close()

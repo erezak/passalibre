@@ -2,6 +2,10 @@
 
 This is a historical implementation log. Statements about planned or remaining work describe the project at the time each slice was recorded; they are not current status. For present capabilities and limitations, see the [README](../README.md), [roadmap](ROADMAP.md), and [limitations](LIMITATIONS.md).
 
+## Review duplicate EPUBs during import
+
+Manual file and folder imports still reuse byte-identical active EPUBs. When different bytes match an existing title and author set, readers can choose an entry and attach or replace its EPUB, keep a separate entry, or skip the file. Replacements retain the previous file. Passalibre rechecks the source and the selected format before applying the decision. See the [user guide](USER-GUIDE.md#import-books).
+
 ## EPUB accessibility information
 
 The offline EPUB reader displays publisher-declared accessibility metadata without modifying the library or reading position. It reads supported declarations from the package document in existing and newly imported EPUBs. The release announcement and the [official 9.20 notes](https://calibre-ebook.com/whats-new) informed the related reader, import, and conversion items on the [roadmap](ROADMAP.md#reader-import-and-conversion-priorities).

@@ -202,6 +202,8 @@ button:focus-visible, input:focus-visible, select:focus-visible, .divider:focus-
 .cover-results small { grid-column: 2; color: var(--muted); }
 .reader-dialog { width: min(57rem, calc(100vw - 2rem)); height: min(850px, calc(100dvh - 2rem)); }
 .reader-dialog .dialog-actions { justify-content: center; }
+.import-review-target { display: grid; gap: 6px; }
+.import-review-target select { max-width: 100%; }
 .epub-accessibility { display: grid; gap: 1rem; margin: 0; overflow-wrap: anywhere; }
 .epub-accessibility dt { font-weight: 650; }
 .epub-accessibility dd { margin: .25rem 0 0; white-space: pre-wrap; }
