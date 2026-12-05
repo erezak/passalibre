@@ -18,7 +18,7 @@ test('discovers a Booklane service and its IPv4 address', async t => {
   responder.on('warning', () => {})
   responder.on('error', () => {})
   responder.on('query', query => {
-    if (!query.questions.some(question => question.name.toLowerCase() === '_booklane-sync._tcp.local')) return
+    if (!query.questions.some(question => question.name.toLowerCase().replace(/\.$/u, '') === '_booklane-sync._tcp.local')) return
     responder.respond({
       answers: [{ name: '_booklane-sync._tcp.local', type: 'PTR', data: 'Test Phone._booklane-sync._tcp.local', ttl: 30 }],
       additionals: [

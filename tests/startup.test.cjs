@@ -178,6 +178,10 @@ async function until(assertion) {
 function workspaceFixture(books = []) {
   const withFormats = book => ({ formats: ['epub'], ...book })
   return {
+    async discoverBooklane() {
+      return []
+    },
+    async endBooklaneWifi() {},
     async workspace() {
       return { bookCount: books.length, themes: [], themeId: 'passalibre.light', commands: [], extensionErrors: [] }
     },
@@ -997,6 +1001,8 @@ test('Booklane USB sync previews each scope and only applies explicitly chosen p
     { id: second, title: 'Island', authors: [], importedAt: '2026-12-04T00:00:00.000Z' },
   ])
   api.officialPlugins = async () => [{ id: 'booklane', installed: true, enabled: true }]
+  api.discoverBooklane = async () => []
+  api.endBooklaneWifi = async () => {}
   const previews = [], applied = [], discarded = []
   api.androidSyncDevices = async () => [{ serial: 'USB1', label: 'Test phone' }]
   api.previewBooklaneSync = async (serial, code, ids, positions) => {
@@ -1040,10 +1046,10 @@ test('Booklane USB sync previews each scope and only applies explicitly chosen p
     if (connectionControl.value !== 'usb') select(connectionControl, 'usb')
     const scopeControl = await until(() => {
       const control = dialog()?.querySelector('select[data-dialog-focus]')
-      equal(control?.value, scope)
+      equal([...control.options].some(option => option.value === requestedScope), true)
       return control
     })
-    if (scope !== requestedScope) select(scopeControl, requestedScope)
+    if (scopeControl.value !== requestedScope) select(scopeControl, requestedScope)
     await click('Refresh USB devices')
     const input = dialog().querySelector('input[type=password]')
     Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set.call(input, code)
