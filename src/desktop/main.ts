@@ -252,7 +252,7 @@ function registerHandlers(client: LibraryClient) {
       properties: ['openFile', 'multiSelections'],
       filters: [{ name: 'EPUB books', extensions: ['epub'] }],
     })
-    return canceled ? null : reportImport(client.call('importBooks', filePaths))
+    return canceled ? null : reportImport(client.call('importBooks', filePaths, true))
   })) ?? { imported: [], existing: [], failures: [] })
   handle('import-folder', recursive => {
     if (typeof recursive !== 'boolean') throw new Error('Invalid folder import option.')
@@ -262,9 +262,18 @@ function registerHandlers(client: LibraryClient) {
         properties: ['openDirectory'],
       })
       const [folder] = filePaths
-      return canceled || !folder ? null : reportImport(client.call('importFolder', folder, recursive))
+      return canceled || !folder ? null : reportImport(client.call('importFolder', folder, recursive, true))
     })
   })
+  handle('resolve-import-duplicate', (token, action, id) => {
+    if (typeof token !== 'string' || !bookIdPattern.test(token) ||
+      (action !== 'attach' && action !== 'replace' && action !== 'keep' && action !== 'skip') ||
+      (id !== undefined && (typeof id !== 'string' || !bookIdPattern.test(id)))) {
+      throw new Error('Invalid import review choice.')
+    }
+    return client.call('resolveImportDuplicate', token, action, id)
+  })
+  handle('discard-import-duplicates', () => client.call('discardImportDuplicates'))
   handle('attach-book-file', id => {
     if (typeof id !== 'string' || !bookIdPattern.test(id)) throw new Error('Invalid book ID.')
     return withFilePicker(async owner => {

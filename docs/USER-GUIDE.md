@@ -6,7 +6,13 @@ Choose **Add books → Import EPUBs…** to select one or more DRM-free EPUB fil
 
 To bring in a directory, choose **Add books → Import folder…**, select **This folder only** or **Include subfolders**, and pick the directory. Passalibre skips other file types, symbolic links, and its managed books directory. If an EPUB fails to import, check **View import failures** in the status bar for the path relative to the directory you selected.
 
-Importing the exact same EPUB again reuses its active library entry, even if the source filename changed. The status bar reports how many files were already in the library. EPUBs with different contents get separate entries. Existing duplicate entries are kept.
+Importing the exact same EPUB again reuses its active library entry, even if the source filename changed. The status bar reports how many files were already in the library. When a different EPUB has the same title and the same set of authors as an active entry, **Possible duplicate EPUB** lets you review the match. Titles and authors are compared without regard to case, extra spaces, or author order. Files without author metadata still get the byte-identical check. Existing duplicate entries are kept.
+
+- **Attach EPUB** adds the file to the selected entry if it has no EPUB. The imported EPUB can supply a cover if the entry has none.
+- **Replace EPUB** makes the incoming file the active EPUB and retains the previous file in the library folder. The entry keeps its catalog details, cover, and other formats. Restore an EPUB from Trash before replacing it.
+- **Keep as separate book** imports a new entry. **Skip file** moves to the next match. Use **Skip remaining** to set aside the rest of the review. Books that have already been imported stay in the library.
+
+Duplicate review runs for manual file and folder imports.
 
 ## Browse and read
 

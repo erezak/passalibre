@@ -5,7 +5,7 @@ import { chmod, copyFile, lstat, mkdir, open, opendir, realpath, rm, type FileHa
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { parseBulkMetadataChange, type BulkMetadataChange } from '../shared/bulk-metadata.js'
-import { bookFilterOptionLimit, bookIdPattern, bookPageSize, isBookFormat, legacyLibraryMessage, maxBookAuthors, maxBookMetadataLength, parseBookEditRequest, parseBookFilterOptionRequest, parseBookFilters, parseBookFormatSelection, parseBookMetadata, parseBookPageRequest, parseTrashIds, type Book, type BookDetails, type BookFilterField, type BookFilterOption, type BookFilters, type BookFormat, type BookMetadata, type BookPage, type BookSort, type ImportResult, type TrashMutation, type Workspace } from '../shared/contracts.js'
+import { bookFilterOptionLimit, bookIdPattern, bookPageSize, isBookFormat, legacyLibraryMessage, maxBookAuthors, maxBookMetadataLength, parseBookEditRequest, parseBookFilterOptionRequest, parseBookFilters, parseBookFormatSelection, parseBookMetadata, parseBookPageRequest, parseTrashIds, type Book, type BookDetails, type BookFilterField, type BookFilterOption, type BookFilters, type BookFormat, type BookMetadata, type BookPage, type BookSort, type ImportDuplicate, type ImportDuplicateAction, type ImportResult, type TrashMutation, type Workspace } from '../shared/contracts.js'
 import { bookStoragePath, isStoppedProcess, managedBookPath, reconcilePendingCopies, removeEmptyBookFolder, removeInterruptedBook, removeUnindexedFile, requireDirectory, stagedBookPath } from './book-storage.js'
 import { inspectEpub, readCoverImage, validateCoverImage, type Cover } from './epub.js'
 import { booklaneSection, readEpubChapter, readEpubForPrint } from './epub-reader.js'
@@ -118,7 +118,27 @@ function bookFromRow(row: BookRow): Book {
   }
 }
 
+type ImportOutcome = { status: 'imported' | 'existing'; book: Book } | { status: 'review'; duplicate: ImportDuplicate }
+
+interface PendingImportDuplicate {
+  file: string
+  digest: string
+  resolving?: boolean
+  targets: Map<string, { action: 'attach' | 'replace'; revision: string | null }>
+}
+
+const maxPendingImportDuplicates = 250
+
+function importIdentity(value: string) {
+  return searchKey(value).replace(/\s+/gu, ' ').trim()
+}
+
+function authorSet(authors: string[]) {
+  return JSON.stringify([...new Set(authors.map(importIdentity))].sort())
+}
+
 export class Catalog {
+  private readonly pendingImportDuplicates = new Map<string, PendingImportDuplicate>()
   private bookCount: number | undefined
   private matchingCount: { key: string; total: number } | undefined
 
@@ -129,6 +149,8 @@ export class Catalog {
   ) {
     database.function('book_search_key', { deterministic: true }, value =>
       typeof value === 'string' ? searchKey(value) : null)
+    database.function('book_import_identity', { deterministic: true }, value =>
+      typeof value === 'string' ? importIdentity(value) : null)
     database.function('book_filter_option_key', { deterministic: true }, value =>
       typeof value === 'string' && value.length > 0 && value.length <= maxBookMetadataLength && value === value.trim()
         ? searchKey(value) : null)
@@ -666,8 +688,10 @@ export class Catalog {
     return this.storeBookFile(id, format, source, true)
   }
 
-  private async storeBookFile(id: string, format: BookFormat, source: string, replacement: boolean, epubSourceKey?: string) {
+  private async storeBookFile(id: string, format: BookFormat, source: string, replacement: boolean, epubSourceKey?: string,
+    reviewed?: { digest: string; revision: string | null }) {
     const { storagePath, fileRevision } = this.bookFileTarget(id, format, replacement)
+    if (reviewed && fileRevision !== reviewed.revision) throw new Error('The destination EPUB changed. Import it again to review.')
     const stageId = randomUUID()
     const revision = replacement ? stageId : null
     const staged = stagedBookPath(this.booksFolder, stageId, process.pid)
@@ -675,6 +699,7 @@ export class Catalog {
     let journaled = false
     let committed = false
     try {
+      if (reviewed && reviewed.digest !== sha256) throw new Error('The incoming EPUB changed. Import it again to review.')
       const cover = format === 'epub' ? (await inspectEpub(staged, basename(source, extname(source)).slice(0, 500))).cover : undefined
       this.recordPendingFile(stageId, id, storagePath, format, replacement)
       journaled = true
@@ -789,10 +814,11 @@ export class Catalog {
     }
   }
 
-  async importBooks(files: string[]): Promise<ImportResult> {
+  async importBooks(files: string[], review = false): Promise<ImportResult> {
+    if (review) this.discardImportDuplicates()
     const result: ImportResult = { imported: [], existing: [], failures: [] }
     for (const file of files) {
-      await this.addImport(result, file, basename(file))
+      await this.addImport(result, file, basename(file), review)
     }
     return result
   }
@@ -808,10 +834,13 @@ export class Catalog {
   async importDeviceBook(file: string) {
     const format = extname(file).slice(1).toLowerCase()
     if (!isBookFormat(format)) throw new Error('Select an EPUB or PDF file.')
-    return (await this.importBook(file, format)).status
+    const result = await this.importBook(file, format)
+    if (result.status === 'review') throw new Error('Unexpected duplicate review.')
+    return result.status
   }
 
-  async importFolder(folder: string, recursive: boolean): Promise<ImportResult> {
+  async importFolder(folder: string, recursive: boolean, review = false): Promise<ImportResult> {
+    if (review) this.discardImportDuplicates()
     const result: ImportResult = { imported: [], existing: [], failures: [] }
     const root = resolve(folder)
     const booksFolder = await realpath(this.booksFolder)
@@ -830,7 +859,7 @@ export class Catalog {
           const name = label === '.' ? entry.name : `${label}/${entry.name}`
           if (recursive && entry.isDirectory()) await visit(file, name)
           else if (entry.isFile() && this.extensions.formats.has(extname(entry.name).slice(1).toLowerCase())) {
-            await this.addImport(result, file, name)
+            await this.addImport(result, file, name, review)
           }
         }
       } catch {
@@ -842,16 +871,79 @@ export class Catalog {
     return result
   }
 
-  private async addImport(result: ImportResult, file: string, name: string) {
+  private async addImport(result: ImportResult, file: string, name: string, review: boolean) {
     try {
-      const { status, book } = await this.importBook(file)
-      result[status].push(book)
+      const outcome = await this.importBook(file, 'epub', review ? { name } : undefined)
+      if (outcome.status === 'review') (result.duplicates ??= []).push(outcome.duplicate)
+      else result[outcome.status].push(outcome.book)
     } catch (error) {
       result.failures.push({
         name,
         reason: (error as NodeJS.ErrnoException).code ? 'The EPUB could not be copied or read.' : (error as Error).message,
       })
     }
+  }
+
+  discardImportDuplicates() {
+    this.pendingImportDuplicates.clear()
+  }
+
+  async resolveImportDuplicate(token: string, action: ImportDuplicateAction, id?: string) {
+    const proposal = this.pendingImportDuplicates.get(token)
+    if (!proposal) throw new Error('This import review has expired. Import the EPUB again.')
+    if (proposal.resolving) throw new Error('This import choice is already being applied.')
+    if (action === 'skip') {
+      this.pendingImportDuplicates.delete(token)
+      return null
+    }
+    proposal.resolving = true
+    try {
+      if (action === 'keep') {
+        const result = await this.importBook(proposal.file, 'epub', { expectedDigest: proposal.digest })
+        if (result.status === 'review') throw new Error('Unexpected duplicate review.')
+        this.pendingImportDuplicates.delete(token)
+        return { book: result.book, added: result.status === 'imported' }
+      }
+      const target = id ? proposal.targets.get(id) : undefined
+      if (!id || !target || target.action !== action) throw new Error('Choose a matching library entry.')
+      const book = await this.storeBookFile(id, 'epub', proposal.file, action === 'replace', undefined,
+        { digest: proposal.digest, revision: target.revision })
+      this.pendingImportDuplicates.delete(token)
+      return { book, added: false }
+    } finally {
+      proposal.resolving = false
+    }
+  }
+
+  private proposeImportDuplicate(file: string, name: string, digest: string, title: string, authors: string[]) {
+    if (!authors.length) return
+    const authorsKey = authorSet(authors)
+    const targets = new Map<string, { action: 'attach' | 'replace'; revision: string | null }>()
+    const candidates: ImportDuplicate['candidates'] = []
+    const rows = this.database.prepare(`
+      SELECT books.id, books.title, books.authors_json, book_record_ids.record_id,
+        book_formats.format, book_formats.file_revision, book_formats.trashed_at AS format_trashed_at
+      FROM books JOIN book_record_ids ON book_record_ids.book_id = books.id
+      LEFT JOIN book_formats ON book_formats.book_id = books.id AND book_formats.format = 'epub'
+      WHERE books.trashed_at IS NULL AND book_import_identity(books.title) = ?
+      ORDER BY book_record_ids.record_id
+    `).iterate(importIdentity(title))
+    for (const row of rows) {
+      const existingAuthors = JSON.parse(String(row.authors_json)) as string[]
+      if (authorSet(existingAuthors) !== authorsKey) continue
+      if (candidates.length >= 20) throw new Error('Too many matching entries. Attach or replace this EPUB from Book details.')
+      const id = String(row.id)
+      const action = row.format_trashed_at ? 'trashed' : row.format === 'epub' ? 'replace' : 'attach'
+      candidates.push({ id, title: String(row.title), recordId: Number(row.record_id), action })
+      if (action !== 'trashed') targets.set(id, { action, revision: row.file_revision as string | null })
+    }
+    if (!candidates.length) return
+    if (this.pendingImportDuplicates.size >= maxPendingImportDuplicates) {
+      throw new Error('The duplicate review is full. Import this EPUB in a smaller batch.')
+    }
+    const token = randomUUID()
+    this.pendingImportDuplicates.set(token, { file, digest, targets })
+    return { token, name, title, authors, candidates }
   }
 
   private async fingerprintManaged(id: string, byteLength: number, format: BookFormat) {
@@ -898,7 +990,8 @@ export class Catalog {
     }
   }
 
-  private async importBook(file: string, format: BookFormat = 'epub'): Promise<{ status: 'imported' | 'existing'; book: Book }> {
+  private async importBook(file: string, format: BookFormat = 'epub',
+    review?: { name?: string; expectedDigest?: string }): Promise<ImportOutcome> {
     const inspect = this.extensions.formats.get(extname(file).slice(1).toLowerCase())
     if (format === 'epub' && !inspect) throw new Error('Select an EPUB file.')
     const id = randomUUID()
@@ -908,6 +1001,9 @@ export class Catalog {
     let committed = false
     let moved = false
     try {
+      if (review?.expectedDigest && review.expectedDigest !== sha256) {
+        throw new Error('The incoming EPUB changed. Import it again to review.')
+      }
       const invalid = new Set<string>()
       let parsed: Awaited<ReturnType<typeof inspectEpub>> | undefined
       while (true) {
@@ -916,6 +1012,10 @@ export class Catalog {
           const titleFallback = basename(file, extname(file)).trim().slice(0, 500) || 'Untitled PDF'
           parsed ??= format === 'pdf' ? { title: titleFallback, authors: [], cover: undefined, metadata: undefined } : await inspect!(pending, titleFallback)
           const { title, authors, cover, metadata: additional = {} } = parsed
+          if (review?.name) {
+            const duplicate = this.proposeImportDuplicate(file, review.name, sha256, title, authors)
+            if (duplicate) return { status: 'review', duplicate }
+          }
           if (!placement) {
             placement = managedBookPath(this.booksFolder, id, bookStoragePath(id, title, authors[0]), 'new', format)
             // Record ownership of this new directory before moving the book into it.

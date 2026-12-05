@@ -8,7 +8,7 @@ This roadmap describes direction, not a delivery schedule. The “Next” priori
 
 The current MVP provides a working local collection and desktop workspace:
 
-- **Import and organize:** Import EPUB 2/3 books individually or from folders, optionally including subfolders. Passalibre preserves the source and stores a managed copy, recognizes exact duplicate bytes, and groups files in per-book folders.
+- **Import and organize:** Import EPUB 2/3 books individually or from folders, optionally including subfolders. Passalibre preserves the source and stores a managed copy, recognizes exact duplicate bytes, offers duplicate review for matching titles and authors, and groups files in per-book folders.
 - **Browse a collection:** Use a cover grid or compact list, search catalog text, discover and filter by author, series, or tag, and sort by title or date added. Open named saved views or independent workspace tabs with saved searches, selections, layouts, and scroll positions.
 - **Curate catalog details:** Edit book information and covers, look up metadata and cover candidates online, and choose which metadata suggestions to apply. Bulk editing currently supports publisher, series, and tags.
 - **Read and manage files:** Read EPUB text offline with section navigation, saved reading position, and a view of publisher-declared accessibility information, or open managed EPUB/PDF files in the system's chosen application. Attach or replace EPUB and PDF files, create a text-only PDF from an EPUB, export files and catalog sidecars, and restore books or formats from Trash.
@@ -35,7 +35,7 @@ This ordering favors frequent user value, existing architecture, and data safety
 | Priority | Feature | Scope |
 | --- | --- | --- |
 | High | EPUB accessibility information | Shipped in the source build. Show declared access modes, accessibility features, hazards, summary, and conformance in the offline reader. |
-| High | Resolve duplicates during import | Let readers explicitly attach or replace a format on an existing entry. Reuse managed-file checks and preserve the original incoming file. |
+| High | Resolve duplicates during import | Shipped in the source build. Review matching EPUBs during file and folder import. Attach or replace an EPUB on an existing entry, keep a separate record, or skip the file. |
 | High | Navigate by percentage | Add a direct jump through the book using a position model that accounts for sections of different lengths. |
 | Medium | Reading preferences and bookmarks | Add reusable reading profiles with last-profile restoration. Support sorting bookmarks by reading position and date. |
 | Medium | Read-aloud sleep timer | Add a timer when local text-to-speech is available. |

@@ -1,7 +1,7 @@
 import { parentPort, workerData } from 'node:worker_threads'
 import { Catalog } from './catalog.js'
 
-export type Calls = Pick<Catalog, 'workspace' | 'bookPage' | 'bookFilterOptions' | 'bookDetails' | 'editBook' | 'editBooks' | 'createBook' | 'attachBookFile' | 'replaceBookFile' | 'importBooks' | 'importDeviceBook' | 'deviceTrashFingerprints' | 'importFolder' | 'original' | 'cover' | 'setBookCover' | 'applyDownloadedCover' | 'readEpubChapter' | 'matchBooklaneProgress' | 'epubExportSource' | 'preparePdfConversion' | 'attachConvertedPdf' | 'setTheme' | 'themeResource' | 'trashPage' | 'moveBooksToTrash' | 'restoreBooks' | 'moveBookFormatsToTrash' | 'restoreBookFormats'>
+export type Calls = Pick<Catalog, 'workspace' | 'bookPage' | 'bookFilterOptions' | 'bookDetails' | 'editBook' | 'editBooks' | 'createBook' | 'attachBookFile' | 'replaceBookFile' | 'importBooks' | 'resolveImportDuplicate' | 'discardImportDuplicates' | 'importDeviceBook' | 'deviceTrashFingerprints' | 'importFolder' | 'original' | 'cover' | 'setBookCover' | 'applyDownloadedCover' | 'readEpubChapter' | 'matchBooklaneProgress' | 'epubExportSource' | 'preparePdfConversion' | 'attachConvertedPdf' | 'setTheme' | 'themeResource' | 'trashPage' | 'moveBooksToTrash' | 'restoreBooks' | 'moveBookFormatsToTrash' | 'restoreBookFormats'>
 type Request = { [Key in keyof Calls]: { id: number; method: Key; args: Parameters<Calls[Key]> } }[keyof Calls]
 
 const port = parentPort
@@ -38,6 +38,8 @@ port.on('message', async (request: Request) => {
       case 'attachConvertedPdf': result = await service.attachConvertedPdf(...request.args); break
       case 'cover': result = service.cover(...request.args); break
       case 'original': result = await service.original(...request.args); break
+      case 'resolveImportDuplicate':
+      case 'discardImportDuplicates':
       case 'importBooks':
       case 'importDeviceBook':
       case 'attachBookFile':
@@ -45,6 +47,8 @@ port.on('message', async (request: Request) => {
       case 'importFolder': {
         const batch = imports.then(async () => {
           switch (request.method) {
+            case 'resolveImportDuplicate': return service.resolveImportDuplicate(...request.args)
+            case 'discardImportDuplicates': return service.discardImportDuplicates()
             case 'importBooks': return service.importBooks(...request.args)
             case 'importDeviceBook': return service.importDeviceBook(...request.args)
             case 'importFolder': return service.importFolder(...request.args)

@@ -64,6 +64,8 @@ test('the compiled preload exposes the IPC bridge without Node module globals', 
   const exportOptions = { format: 'all', layout: 'flat' }
   await api.exportBooks(['one'], exportOptions)
   await api.importFolder(true)
+  await api.resolveImportDuplicate('token', 'replace', 'one')
+  await api.discardImportDuplicates()
   await api.chooseAndroidSyncTool()
   await api.androidSyncDevices()
   await api.previewAndroidSync('USB1', 'Books')
@@ -84,6 +86,7 @@ test('the compiled preload exposes the IPC bridge without Node module globals', 
     ['choose-book-cover', 'one'], ['find-book-covers', 'one'], ['apply-book-cover', 'one', 'token', 1],
     ['remove-book-cover', 'one'], ['open-book', 'one', 'pdf'], ['read-epub-chapter', 'one', 2],
     ['save-book-copy', 'one', 'pdf'], ['export-updated-epub', 'one'], ['export-books', ['one'], exportOptions], ['import-folder', true],
+    ['resolve-import-duplicate', 'token', 'replace', 'one'], ['discard-import-duplicates'],
     ['choose-android-sync-tool'], ['android-sync-devices'],
     ['preview-android-sync', 'USB1', 'Books'], ['apply-android-sync', 'preview-token'],
     ['open-booklane-progress'], ['recheck-booklane-progress', []], ['export-booklane-progress', []]])
@@ -882,6 +885,49 @@ test('Hardcover settings start, cancel, and finish browser sign-in', async () =>
     await until(() => ok(button('Cancel sign-in')))
     pending.resolve()
     await until(() => ok(button('Disconnect')))
+  } finally {
+    window.close()
+  }
+})
+
+test('manual imports ask which library entry to use and retain earlier import failures', async () => {
+  const book = { id: '1', title: 'Mill Lane', authors: ['Ada Grove'], importedAt: '2026-12-04T00:00:00.000Z' }
+  const api = workspaceFixture([book])
+  api.importBooks = async () => ({
+    imported: [], existing: [], failures: [{ name: 'broken.epub', reason: 'Could not read EPUB' }],
+    duplicates: [{
+      token: 'review-one', name: 'updated.epub', title: book.title, authors: book.authors,
+      candidates: [{ id: book.id, recordId: 7, title: book.title, action: 'replace' }],
+    }],
+  })
+  const decisions = []
+  api.resolveImportDuplicate = async (...args) => {
+    decisions.push(args)
+    return { book, added: false }
+  }
+
+  const window = await bootWorkspace(api)
+  const query = selector => window.document.querySelector(selector)
+  const button = name => [...window.document.querySelectorAll('button')].find(item => item.textContent.trim() === name)
+  try {
+    await until(() => equal(button('Add books')?.getAttribute('aria-disabled'), 'false'))
+    button('Add books').click()
+    await until(() => ok(button('Import EPUBs…')))
+    button('Import EPUBs…').click()
+    await until(() => match(query('.import-review')?.textContent ?? '', /Possible duplicate EPUB/))
+    equal(Boolean(button('Replace EPUB')), false)
+    const entry = query('.import-review select')
+    match(entry.options[1].textContent, /Record 7/)
+    entry.value = book.id
+    entry.dispatchEvent(new window.Event('change', { bubbles: true }))
+    await until(() => ok(button('Replace EPUB')))
+    button('Replace EPUB').click()
+    await until(() => match(query('.status').textContent, /Replaced EPUB/))
+    equal(Boolean(query('.import-review')), false)
+    deepEqual(decisions, [['review-one', 'replace', book.id]])
+    equal(query('.status summary')?.textContent, 'View import failures')
+    query('.status summary').click()
+    await until(() => match(query('.status details')?.textContent ?? '', /broken[.]epub/))
   } finally {
     window.close()
   }

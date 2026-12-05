@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { bookPageSize, defaultBookSort, isBookSort, legacyLibraryMessage, maxTrashBatch, themeColorNames,
-  type Book, type BookDetails, type BookExportOptions, type BookFilterField, type BookFilters, type BookFormat, type BookMetadata, type BookPage, type BookSort, type DesktopApi, type ExtensionCommand, type ImportResult, type Theme, type Workspace } from '../shared/contracts'
+  type Book, type BookDetails, type BookExportOptions, type BookFilterField, type BookFilters, type BookFormat, type BookMetadata, type BookPage, type BookSort, type DesktopApi, type ExtensionCommand, type ImportDuplicate, type ImportDuplicateAction, type ImportResult, type Theme, type Workspace } from '../shared/contracts'
 import icon from '../../resources/branding/icon.png'
 import './style.css'
 import { MetadataDetails, MetadataEditor } from './metadata-editor'
@@ -16,6 +16,7 @@ import { BooklaneSettings } from './booklane-settings'
 import { AndroidSync } from './android-sync'
 import { PluginSettings } from './plugin-settings'
 import { includedMetadataPlugins, type MetadataPluginId } from '../shared/included-plugins'
+import { ImportReview } from './import-review'
 import { WorkspaceDialog } from './workspace-dialog'
 import { VirtualBookGrid } from './virtual-book-grid'
 import { LibraryFilters } from './library-filters'
@@ -387,6 +388,7 @@ function App({ api }: { api: DesktopApi }) {
   const [checked, setChecked] = useState<Set<string>>()
   const [trashBusy, setTrashBusy] = useState(false)
   const trashMutation = useRef(false)
+  const [importReview, setImportReview] = useState<ImportDuplicate[]>([])
   const [notice, setNotice] = useState<{ tone: 'normal' | 'error'; text: string; failures?: ImportResult['failures']; operation?: 'export' }>()
   const [refresh, setRefresh] = useState(0)
   const pageKey = JSON.stringify([sort, query, filters])
@@ -766,14 +768,14 @@ function App({ api }: { api: DesktopApi }) {
   }
 
   async function importBooks(recursive?: boolean) {
-    if (trashMutation.current || exportInProgress.current) return
+    if (trashMutation.current || exportInProgress.current || importReview.length) return
     setBusy(true)
     try {
       const result = await (recursive === undefined ? api.importBooks() : api.importFolder(recursive))
       if (!result) return
-      const { imported, existing, failures } = result
+      const { imported, existing, failures, duplicates = [] } = result
       const count = imported.length
-      if (!count && !existing.length && !failures.length) {
+      if (!count && !existing.length && !failures.length && !duplicates.length) {
         if (recursive !== undefined) setNotice({ tone: 'normal', text: 'No EPUBs found in the selected folder.' })
         return
       }
@@ -790,12 +792,44 @@ function App({ api }: { api: DesktopApi }) {
       if (count || !existing.length) summary.push(`Imported ${count} ${count === 1 ? 'book' : 'books'}.`)
       if (existing.length) summary.push(`${existing.length} ${existing.length === 1 ? 'file' : 'files'} already in the library.`)
       if (failures.length) summary.push(`${failures.length} could not be imported.`)
+      if (duplicates.length) {
+        setImportReview(duplicates)
+        summary.push(`${duplicates.length} awaiting duplicate review.`)
+      }
       setNotice({ tone: failures.length ? 'error' : 'normal', text: summary.join(' '), failures })
     } catch {
       setNotice({ tone: 'error', text: 'Could not start the import. Try again.' })
     } finally {
       setBusy(false)
     }
+  }
+
+  function reportImportReview(text: string) {
+    setNotice(previous => ({ tone: previous?.failures?.length ? 'error' : 'normal', text, failures: previous?.failures }))
+  }
+
+  async function resolveImportDuplicate(action: ImportDuplicateAction, id?: string) {
+    const duplicate = importReview[0]
+    if (!duplicate) return
+    const result = await api.resolveImportDuplicate(duplicate.token, action, id)
+    setImportReview(queue => queue.slice(1))
+    if (!result) {
+      reportImportReview('Skipped the incoming EPUB.')
+      return
+    }
+    updateTab({ query: '', selected: result.book.id })
+    setInspector(true)
+    if (result.added) setTotal(total => total + 1)
+    setRefresh(value => value + 1)
+    const text = action === 'replace' ? 'Replaced EPUB.' : action === 'attach' ? 'Attached EPUB.' :
+      result.added ? 'Imported 1 book.' : 'This EPUB is already in the library.'
+    reportImportReview(text)
+  }
+
+  function skipRemainingImportDuplicates() {
+    setImportReview([])
+    reportImportReview('Skipped the remaining EPUBs awaiting review.')
+    void api.discardImportDuplicates().catch(() => {})
   }
 
   async function selectTheme(id: string) {
@@ -1053,6 +1087,8 @@ function App({ api }: { api: DesktopApi }) {
         close={() => setCreatingTab(undefined)}>
         <MetadataEditor save={createBook} close={() => setCreatingTab(undefined)} />
       </WorkspaceDialog>}
+      {importReview[0] && <ImportReview key={importReview[0].token} duplicate={importReview[0]} remaining={importReview.length}
+        resolve={resolveImportDuplicate} skipRemaining={skipRemainingImportDuplicates} />}
       {editingBook && <WorkspaceDialog title="Edit book details" description={editingBook.title} actions={null}
         close={() => setEditingBook(undefined)}>
         <MetadataEditor book={editingBook} save={metadata => saveBook(editingBook.id, metadata)} close={() => setEditingBook(undefined)} />
