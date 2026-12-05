@@ -2,6 +2,10 @@
 
 This is a historical implementation log. Statements about planned or remaining work describe the project at the time each slice was recorded; they are not current status. For present capabilities and limitations, see the [README](../README.md), [roadmap](ROADMAP.md), and [limitations](LIMITATIONS.md).
 
+## Dedicated plugin dialog
+
+**Plugins** now sits beside **Settings** in the library toolbar. The dialog lists the three Booklane Labs integrations and offers a separate **Install from file…** action. Preview 3 accepts the existing Preview 2 plugin packages.
+
 ## Optional plugins in Preview 2
 
 Hardcover, Android Folder Sync and Booklane install separately through **Settings → Plugins**. Preview 2 stages their version-matched downloads alongside the three desktop packages and includes the plugin files in the release checksums. The app checks downloads against its built-in catalog. See [plugin setup](USER-GUIDE.md#install-optional-plugins).
