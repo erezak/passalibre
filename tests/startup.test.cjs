@@ -993,6 +993,8 @@ test('Booklane USB sync previews each scope and only applies explicitly chosen p
     { id: second, title: 'Island', authors: [], importedAt: '2026-12-04T00:00:00.000Z' },
   ])
   api.officialPlugins = async () => [{ id: 'booklane', installed: true, enabled: true }]
+  api.discoverBooklane = async () => []
+  api.endBooklaneWifi = async () => {}
   const previews = [], applied = [], discarded = []
   api.androidSyncDevices = async () => [{ serial: 'USB1', label: 'Test phone' }]
   api.previewBooklaneSync = async (serial, code, ids, positions) => {
@@ -1028,8 +1030,10 @@ test('Booklane USB sync previews each scope and only applies explicitly chosen p
   }
   async function preview(scope, requestedScope = scope) {
     await click('Sync with Booklane…')
+    const connection = dialog().querySelector('select')
+    select(connection, 'usb')
     const scopeControl = await until(() => {
-      const control = dialog()?.querySelector('select')
+      const control = dialog()?.querySelectorAll('select')[1]
       equal(control?.value, scope)
       return control
     })
