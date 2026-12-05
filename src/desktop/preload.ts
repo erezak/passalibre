@@ -46,6 +46,7 @@ const api: import('../shared/contracts.js').DesktopApi = {
   resolveImportDuplicate: (token, action, id) => ipcRenderer.invoke('resolve-import-duplicate', token, action, id),
   discardImportDuplicates: () => ipcRenderer.invoke('discard-import-duplicates'),
   openBook: (id, format) => ipcRenderer.invoke('open-book', id, format),
+  readEpubAtPercentage: (id, percentage, sourceKey) => ipcRenderer.invoke('read-epub-at-percentage', id, percentage, sourceKey),
   readEpubChapter: (id, index) => ipcRenderer.invoke('read-epub-chapter', id, index),
   convertBookToPdf: id => ipcRenderer.invoke('convert-book-to-pdf', id),
   exportUpdatedEpub: id => ipcRenderer.invoke('export-updated-epub', id),

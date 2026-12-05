@@ -7,7 +7,7 @@ const { basename, dirname, join } = require('node:path')
 const { tmpdir } = require('node:os')
 const { DatabaseSync } = require('node:sqlite')
 const { Catalog, bookStoragePath } = require('../dist/desktop/library/catalog.js')
-const { readEpubChapter } = require('../dist/desktop/library/epub-reader.js')
+const { readEpubAtPercentage, readEpubChapter } = require('../dist/desktop/library/epub-reader.js')
 const { bookFilterOptionLimit, bookPageSize, maxBookMetadataLength, maxBookPageOffset, maxBookQueryLength, parseBookFilters } = require('../dist/desktop/shared/contracts.js')
 const { makeEpub, png } = require('./fixtures.cjs')
 
@@ -1712,6 +1712,68 @@ test('reads EPUB chapter text in spine order without loading external resources 
   })
   await rejects(readEpubChapter(file, 2), /chapter is unavailable/)
   await rejects(readEpubChapter(file, -1), /Invalid EPUB chapter index/)
+})
+
+test('jumps by readable text length and keeps section boundaries and EPUB revisions aligned', async t => {
+  const { folder, library } = await workspace(t)
+  const file = join(folder, 'weighted.epub')
+  const sections = ['A'.repeat(10), '', 'B'.repeat(90), '']
+  const extras = Object.fromEntries(sections.map((text, index) => [
+    `EPUB/section${index}.xhtml`,
+    `<html><head><title>Section ${index}</title></head><body><p>${text}</p><script>${'hide'.repeat(60)}</script></body></html>`,
+  ]))
+  await makeEpub(file, { extra: {
+    ...extras,
+    'EPUB/book.opf': `<package><metadata><title>Weighted novel</title></metadata><manifest>
+      ${sections.map((_, i) => `<item id="s${i}" href="section${i}.xhtml" media-type="application/xhtml+xml"/>`).join('')}
+      </manifest><spine>${sections.map((_, i) => `<itemref idref="s${i}"/>`).join('')}</spine></package>`,
+  } })
+  const catalog = await Catalog.open(library)
+  try {
+    const { imported: [book] } = await catalog.importBooks([file])
+    const { sourceKey } = await catalog.readEpubChapter(book.id, 0)
+    for (const [percent, expectedIndex, expectedFraction] of [
+      [0, 0, 0], [5, 0, 0.5], [10, 2, 0], [55, 2, 0.5], [100, 3, 1],
+    ]) {
+      const { chapter, fraction } = await catalog.readEpubAtPercentage(book.id, percent, sourceKey)
+      equal(chapter.index, expectedIndex)
+      equal(chapter.total, 4)
+      equal(chapter.sourceKey, sourceKey)
+      equal(fraction, expectedFraction)
+    }
+    for (const value of [-1, 101, Infinity, NaN, '50']) {
+      await rejects(readEpubAtPercentage(file, value), /percentage from 0 to 100/)
+    }
+    const replacement = join(folder, 'replacement.epub')
+    await makeEpub(replacement)
+    await catalog.replaceBookFile(book.id, 'epub', replacement)
+    await rejects(catalog.readEpubAtPercentage(book.id, 55, sourceKey), /source EPUB changed/)
+    const single = await readEpubAtPercentage(replacement, 25)
+    equal(single.chapter.index, 0)
+    equal(single.fraction, 0.25)
+  } finally {
+    catalog.close()
+  }
+})
+
+test('keeps section navigation and endpoints available when a percentage scan cannot measure the book', async t => {
+  const { folder } = await workspace(t)
+  const file = join(folder, 'no-text.epub')
+  const packageDoc = count => `<package><manifest>
+      <item id="chapter" href="chapter.xhtml" media-type="application/xhtml+xml"/>
+    </manifest><spine>${'<itemref idref="chapter"/>'.repeat(count)}</spine></package>`
+  await makeEpub(file, { extra: {
+    'EPUB/book.opf': packageDoc(1),
+    'EPUB/chapter.xhtml': '<html><body><img src="cover.png" alt="Cover"/></body></html>',
+  } })
+  await rejects(readEpubAtPercentage(file, 50), /no text to measure/)
+  equal((await readEpubChapter(file, 0)).blocks.length, 0)
+  equal((await readEpubAtPercentage(file, 100)).fraction, 1)
+
+  const large = join(folder, 'many-sections.epub')
+  await makeEpub(large, { extra: { 'EPUB/book.opf': packageDoc(501) } })
+  await rejects(readEpubAtPercentage(large, 50), /percentage navigation limit/)
+  equal((await readEpubAtPercentage(large, 100)).chapter.index, 500)
 })
 
 test('reads bounded publication-wide accessibility declarations from EPUB 3 and EPUB 2', async t => {

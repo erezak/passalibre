@@ -1,7 +1,7 @@
 import { parentPort, workerData } from 'node:worker_threads'
 import { Catalog } from './catalog.js'
 
-export type Calls = Pick<Catalog, 'workspace' | 'bookPage' | 'bookFilterOptions' | 'bookDetails' | 'editBook' | 'editBooks' | 'createBook' | 'attachBookFile' | 'replaceBookFile' | 'importBooks' | 'resolveImportDuplicate' | 'discardImportDuplicates' | 'importDeviceBook' | 'deviceTrashFingerprints' | 'importFolder' | 'original' | 'cover' | 'setBookCover' | 'applyDownloadedCover' | 'readEpubChapter' | 'matchBooklaneProgress' | 'epubExportSource' | 'preparePdfConversion' | 'attachConvertedPdf' | 'setTheme' | 'themeResource' | 'trashPage' | 'moveBooksToTrash' | 'restoreBooks' | 'moveBookFormatsToTrash' | 'restoreBookFormats'>
+export type Calls = Pick<Catalog, 'workspace' | 'bookPage' | 'bookFilterOptions' | 'bookDetails' | 'editBook' | 'editBooks' | 'createBook' | 'attachBookFile' | 'replaceBookFile' | 'importBooks' | 'resolveImportDuplicate' | 'discardImportDuplicates' | 'importDeviceBook' | 'deviceTrashFingerprints' | 'importFolder' | 'original' | 'cover' | 'setBookCover' | 'applyDownloadedCover' | 'readEpubChapter' | 'readEpubAtPercentage' | 'matchBooklaneProgress' | 'epubExportSource' | 'preparePdfConversion' | 'attachConvertedPdf' | 'setTheme' | 'themeResource' | 'trashPage' | 'moveBooksToTrash' | 'restoreBooks' | 'moveBookFormatsToTrash' | 'restoreBookFormats'>
 type Request = { [Key in keyof Calls]: { id: number; method: Key; args: Parameters<Calls[Key]> } }[keyof Calls]
 
 const port = parentPort
@@ -32,6 +32,7 @@ port.on('message', async (request: Request) => {
       case 'setBookCover': result = await service.setBookCover(...request.args); break
       case 'applyDownloadedCover': result = service.applyDownloadedCover(...request.args); break
       case 'matchBooklaneProgress': result = await service.matchBooklaneProgress(...request.args); break
+      case 'readEpubAtPercentage': result = await service.readEpubAtPercentage(...request.args); break
       case 'readEpubChapter': result = await service.readEpubChapter(...request.args); break
       case 'epubExportSource': result = await service.epubExportSource(...request.args); break
       case 'preparePdfConversion': result = await service.preparePdfConversion(...request.args); break

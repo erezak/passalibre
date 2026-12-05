@@ -22,6 +22,18 @@ export interface EpubChapter {
   accessibility?: EpubAccessibility
 }
 
+export interface EpubReadingTarget {
+  chapter: EpubChapter
+  fraction: number
+}
+
+export function parseEpubPercentage(value: unknown) {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 100) {
+    throw new Error('Enter a percentage from 0 to 100.')
+  }
+  return value
+}
+
 export function parseEpubChapterIndex(value: unknown): number {
   if (typeof value !== 'number' || !Number.isInteger(value) || value < 0 || value >= maxEpubChapters) {
     throw new Error('Invalid EPUB chapter index.')

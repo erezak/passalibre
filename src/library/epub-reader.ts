@@ -1,12 +1,14 @@
 import { createHash } from 'node:crypto'
 import { XMLParser, XMLValidator } from 'fast-xml-parser'
-import { epubAccessibilityLabels, maxEpubChapters, parseEpubChapterIndex,
-  type EpubAccessibility, type EpubAccessibilityField, type EpubChapter } from '../shared/epub-reader.js'
+import { epubAccessibilityLabels, maxEpubChapters, parseEpubChapterIndex, parseEpubPercentage,
+  type EpubAccessibility, type EpubAccessibilityField, type EpubChapter, type EpubReadingTarget } from '../shared/epub-reader.js'
 import { withEpubPackage } from './epub.js'
 
 const chapterBytes = 1024 * 1024
 const maxChapterText = 120_000
 const maxBlocks = 2000
+const maxScannedChapters = 500
+const maxScannedBytes = 32 * 1024 * 1024
 const supportedTypes = new Set(['application/xhtml+xml', 'text/html'])
 const blockTags = new Set([
   'address', 'article', 'aside', 'blockquote', 'caption', 'dd', 'div', 'dl', 'dt', 'figcaption', 'figure',
@@ -166,6 +168,46 @@ export async function readEpubChapter(file: string, chapterIndex: number): Promi
   })
 }
 
+export async function readEpubAtPercentage(file: string, percentage: number): Promise<EpubReadingTarget> {
+  const percent = parseEpubPercentage(percentage)
+  return withChapters(file, async (chapters, read, accessibility) => {
+    // The endpoints can open directly without scanning the book.
+    let index = percent === 100 ? chapters.length - 1 : 0
+    let fraction = percent === 100 ? 1 : 0
+    if (percent > 0 && percent < 100) {
+      const limit = 'This EPUB exceeds the percentage navigation limit. Use the Section menu.'
+      if (chapters.length > maxScannedChapters) throw new Error(limit)
+      let bytes = 0
+      const lengths: number[] = []
+      for (const path of chapters) {
+        const content = await read(path, chapterBytes)
+        bytes += content.byteLength
+        if (bytes > maxScannedBytes) throw new Error(limit)
+        const section = readText(content)
+        lengths.push(section.blocks.reduce((length, block) => length + block.length, 0))
+      }
+      const total = lengths.reduce((sum, length) => sum + length, 0)
+      if (!total) throw new Error('This EPUB has no text to measure. Use the Section menu.')
+      let start = 0
+      for (const [section, length] of lengths.entries()) {
+        if (!length) continue
+        // Compare before dividing to keep exact boundaries on the following section.
+        const offset = total * percent - start * 100
+        index = section
+        fraction = Math.min(1, offset / (length * 100))
+        if (offset < length * 100) break
+        start += length
+      }
+    }
+    const fields = accessibility()
+    return {
+      chapter: { index, total: chapters.length, ...readText(await read(chapters[index], chapterBytes)),
+        ...(fields ? { accessibility: fields } : {}) },
+      fraction,
+    }
+  })
+}
+
 export function booklaneSection(file: string, location: { index: number } | { digest: string }) {
   return withChapters(file, async (chapters, read) => {
     const digest = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex')
@@ -175,13 +217,13 @@ export function booklaneSection(file: string, location: { index: number } | { di
       readText(bytes)
       return { index: location.index, digest: digest(bytes) }
     }
-    if (chapters.length > 500) return undefined
+    if (chapters.length > maxScannedChapters) return undefined
     let match: number | undefined
     let scanned = 0
     for (const [index, path] of chapters.entries()) {
       const bytes = await read(path, chapterBytes)
       scanned += bytes.length
-      if (scanned > 32 * 1024 * 1024) return undefined
+      if (scanned > maxScannedBytes) return undefined
       if (digest(bytes) !== location.digest) continue
       if (match !== undefined) return undefined
       readText(bytes)
@@ -198,11 +240,11 @@ export function readEpubForPrint(file: string) {
     let blocks = 0
     let bytes = 0
     const limit = 'This EPUB exceeds the text conversion limit.'
-    if (chapters.length > 500) throw new Error(limit)
+    if (chapters.length > maxScannedChapters) throw new Error(limit)
     for (const path of chapters) {
       const chapter = await read(path, chapterBytes)
       bytes += chapter.byteLength
-      if (bytes > 32 * 1024 * 1024) throw new Error(limit)
+      if (bytes > maxScannedBytes) throw new Error(limit)
       const section = readText(chapter)
       if (!section.blocks.length) continue
       textLength += section.blocks.reduce((length, block) => length + block.length, section.title?.length ?? 0)

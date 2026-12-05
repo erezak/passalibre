@@ -1100,7 +1100,7 @@ function App({ api }: { api: DesktopApi }) {
         </>}>
         <div className="book-details-content">{details ? bookActions(details, true) : <p role="status">Loading book details…</p>}</div>
       </WorkspaceDialog>}
-      {reader && <EpubReader key={reader.id} {...reader} read={api.readEpubChapter} close={() => setReader(undefined)} />}
+      {reader && <EpubReader key={reader.id} {...reader} read={api.readEpubChapter} readPercentage={api.readEpubAtPercentage} close={() => setReader(undefined)} />}
       {conversionTarget && <BookConversion title={conversionTarget.title} convert={() => convertBook(conversionTarget.id)}
         close={() => setConversionTarget(undefined)} />}
       {bulkEdit && <BulkMetadata count={bulkEdit.length} save={change => saveBulkMetadata(bulkEdit, change)}

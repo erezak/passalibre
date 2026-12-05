@@ -59,6 +59,7 @@ test('the compiled preload exposes the IPC bridge without Node module globals', 
   await api.removeBookCover('one')
   await api.openBook('one', 'pdf')
   await api.readEpubChapter('one', 2)
+  await api.readEpubAtPercentage('one', 55, 'source-key')
   await api.saveBookCopy('one', 'pdf')
   await api.exportUpdatedEpub('one')
   const exportOptions = { format: 'all', layout: 'flat' }
@@ -84,7 +85,7 @@ test('the compiled preload exposes the IPC bridge without Node module globals', 
     ['attach-book-file', 'one'], ['replace-book-file', 'one', 'epub'],
     ['move-book-formats-to-trash', 'one', ['epub', 'pdf']], ['restore-book-formats', 'one', ['pdf']],
     ['choose-book-cover', 'one'], ['find-book-covers', 'one'], ['apply-book-cover', 'one', 'token', 1],
-    ['remove-book-cover', 'one'], ['open-book', 'one', 'pdf'], ['read-epub-chapter', 'one', 2],
+    ['remove-book-cover', 'one'], ['open-book', 'one', 'pdf'], ['read-epub-chapter', 'one', 2], ['read-epub-at-percentage', 'one', 55, 'source-key'],
     ['save-book-copy', 'one', 'pdf'], ['export-updated-epub', 'one'], ['export-books', ['one'], exportOptions], ['import-folder', true],
     ['resolve-import-duplicate', 'token', 'replace', 'one'], ['discard-import-duplicates'],
     ['choose-android-sync-tool'], ['android-sync-devices'],
@@ -367,6 +368,66 @@ test('book details, cover previews and EPUB reading are reached from the selecte
     button('.reader-dialog', 'Accessibility information').click()
     await until(() => match(window.document.body.textContent, /This EPUB does not declare accessibility information/))
     deepEqual(reads, [['1', 0], ['1', 1]])
+  } finally {
+    window.close()
+  }
+})
+
+test('percentage jumps preserve the current page on error and save the destination offset', async () => {
+  const book = { id: '4ed71ad9-9031-4a30-92e9-8258f0610ede', title: 'The Folio', authors: [],
+    importedAt: '2024-10-01T00:00:00.000Z', hasCover: false }
+  const api = workspaceFixture([book])
+  const sourceKey = 'a'.repeat(64)
+  const chapter = index => ({ index, total: 2, sourceKey, blocks: [`Section ${index + 1} text`], truncated: false })
+  const reads = []
+  api.readEpubChapter = async (_id, index) => {
+    reads.push(index)
+    return chapter(index)
+  }
+  const jumps = []
+  api.readEpubAtPercentage = async (id, percent, key) => {
+    jumps.push([id, percent, key])
+    if (percent === 42) throw new window.Error('The source EPUB changed.')
+    return { chapter: chapter(1), fraction: percent === 55 ? 0.5 : 1 }
+  }
+  const storage = new Map()
+  const window = await bootWorkspace(api, storage)
+  const query = selector => window.document.querySelector(selector)
+  const button = (scope, name) => [...window.document.querySelectorAll(scope + ' button')]
+    .find(item => item.textContent.trim() === name)
+  try {
+    const tile = await until(() => { const tile = query('.book-tile'); ok(tile); return tile })
+    tile.click()
+    await until(() => ok(query('.inspector .inspector-actions')))
+    window.document.body.dispatchEvent(new window.KeyboardEvent('keydown', { bubbles: true, key: 'v' }))
+    await until(() => equal(query('.reader-chapter p')?.textContent, 'Section 1 text'))
+    const body = query('.reader-dialog .dialog-body')
+    Object.defineProperties(body, { scrollHeight: { value: 900 }, clientHeight: { value: 300 } })
+    body.scrollTop = 125
+    const open = () => button('.reader-dialog', 'Go to percentage…').click()
+    const submit = async percent => {
+      const input = await until(() => { const input = query('.reader-percentage input'); ok(input); return input })
+      input.value = String(percent)
+      query('.reader-percentage form').dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }))
+    }
+
+    open()
+    await submit(42)
+    await until(() => match(query('.reader-percentage [role=alert]')?.textContent ?? '', /source EPUB changed/))
+    equal(query('.reader-chapter p').textContent, 'Section 1 text')
+    equal(body.scrollTop, 125)
+    await submit(55)
+    await until(() => equal(query('.reader-chapter p')?.textContent, 'Section 2 text'))
+    equal(body.scrollTop, 300)
+    open()
+    await submit(100)
+    await until(() => equal(Boolean(query('.reader-percentage')), false))
+    equal(body.scrollTop, 600)
+    deepEqual(reads, [0])
+    deepEqual(jumps, [42, 55, 100].map(percent => [book.id, percent, sourceKey]))
+    deepEqual(JSON.parse(storage.get('passalibre.reader-positions.v1')), [
+      { id: book.id, index: 1, sourceKey, scrollTop: 600 },
+    ])
   } finally {
     window.close()
   }

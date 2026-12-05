@@ -208,6 +208,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, .divider:focus-
 .epub-accessibility dt { font-weight: 650; }
 .epub-accessibility dd { margin: .25rem 0 0; white-space: pre-wrap; }
 .epub-accessibility ul { margin: 0; padding-inline-start: 1.5rem; }
+.reader-percentage input { width: 7em; }
 .reader-position { display: flex; align-items: center; gap: 6px; }
 .reader-position select { border: 1px solid var(--border); background: var(--panel); color: var(--ink); }
 .reader-chapter { max-width: 64ch; margin-inline: auto; font: 18px/1.65 Georgia, serif; overflow-wrap: anywhere; }

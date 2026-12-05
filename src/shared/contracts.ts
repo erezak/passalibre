@@ -3,7 +3,7 @@ import type { AndroidSyncDevice, AndroidSyncPreview, AndroidSyncResult } from '.
 import type { MetadataPluginId } from './included-plugins.js'
 import type { NetworkProxy } from './network-proxy.js'
 import type { MetadataLookupRequest, MetadataMatch } from './metadata-lookup.js'
-import type { EpubChapter } from './epub-reader.js'
+import type { EpubChapter, EpubReadingTarget } from './epub-reader.js'
 import type { BulkMetadataChange } from './bulk-metadata.js'
 
 export const bookIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
@@ -373,6 +373,7 @@ export interface DesktopApi {
   resolveImportDuplicate(token: string, action: ImportDuplicateAction, id?: string): Promise<{ book: Book; added: boolean } | null>
   discardImportDuplicates(): Promise<void>
   openBook(id: string, format?: BookFormat): Promise<void>
+  readEpubAtPercentage(id: string, percentage: number, sourceKey: string): Promise<EpubReadingTarget>
   readEpubChapter(id: string, index: number): Promise<EpubChapter>
   convertBookToPdf(id: string): Promise<BookDetails>
   exportUpdatedEpub(id: string): Promise<boolean>
