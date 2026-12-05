@@ -1,3 +1,4 @@
+import type { BooklaneSyncLocalBook } from '../shared/booklane-sync.js'
 import { canonicalBooklaneIsbn, type BooklaneMatch, type BooklanePosition } from '../shared/booklane-progress.js'
 import { createHash, randomUUID } from 'node:crypto'
 import { constants, linkSync, renameSync } from 'node:fs'
@@ -16,7 +17,27 @@ import { indexBooklaneEditions, type BooklaneEdition } from './booklane-editions
 
 export { bookStoragePath } from './book-storage.js'
 
+const desktopSyncCatalogLimit = 50_000
 const maxBookBytes = 512 * 1024 * 1024
+const booklaneIdentityProjection = `
+  books.id, books.title, books.authors_json, sha256, byte_length,
+  json_extract(metadata_json, '$.identifiers') AS identifiers,
+  json_extract(metadata_json, '$.publisher') AS publisher,
+  json_extract(metadata_json, '$.publicationDate') AS published
+`
+
+function booklaneIdentity(row: Record<string, unknown>) {
+  const identifiers = JSON.parse(String(row.identifiers ?? '[]')) as { type: string; value: string }[]
+  const isbn = [...new Set(identifiers.filter(isBookIsbn).map(({ value }) => canonicalBooklaneIsbn(value))
+    .filter((value): value is string => Boolean(value)))]
+  return {
+    title: String(row.title), authors: JSON.parse(String(row.authors_json)) as string[], isbn,
+    edition: identifiers.find(({ type }) => type === 'edition')?.value,
+    publisher: typeof row.publisher === 'string' ? row.publisher : undefined,
+    publicationYear: typeof row.published === 'string' ? /^\d{4}/.exec(row.published)?.[0] : undefined,
+  }
+}
+
 const defaultTheme = 'passalibre.light'
 const bookProjection = `
   id, title, authors_json, imported_at, cover IS NOT NULL AS has_cover, cover_revision,
@@ -569,10 +590,7 @@ export class Catalog {
 
   private *booklaneEditions(positions: BooklanePosition[]): Generator<BooklaneEdition> {
     const base = `
-      SELECT books.id, books.title, books.authors_json, sha256, byte_length,
-        json_extract(metadata_json, '$.identifiers') AS identifiers,
-        json_extract(metadata_json, '$.publisher') AS publisher,
-        json_extract(metadata_json, '$.publicationDate') AS published
+      SELECT ${booklaneIdentityProjection}
       FROM book_formats JOIN books ON books.id = book_id
       WHERE format = 'epub' AND book_formats.trashed_at IS NULL AND books.trashed_at IS NULL
     `
@@ -581,20 +599,61 @@ export class Catalog {
       : this.database.prepare(base + ' AND sha256 IN (SELECT value FROM json_each(?))')
         .iterate(JSON.stringify(positions.map(position => position.sha256)))
     for (const row of rows) {
-      const identifiers = JSON.parse(String(row.identifiers ?? '[]')) as { type: string; value: string }[]
-      const isbn = [...new Set(identifiers.filter(isBookIsbn).map(({ value }) => canonicalBooklaneIsbn(value))
-        .filter((value): value is string => Boolean(value)))]
-      const title = String(row.title)
       yield {
-        id: String(row.id), title, sha256: String(row.sha256), byteLength: Number(row.byte_length),
-        book: {
-          title, authors: JSON.parse(String(row.authors_json)) as string[], isbn,
-          edition: identifiers.find(({ type }) => type === 'edition')?.value,
-          publisher: typeof row.publisher === 'string' ? row.publisher : undefined,
-          publicationYear: typeof row.published === 'string' ? /^\d{4}/.exec(row.published)?.[0] : undefined,
-        },
+        id: String(row.id), title: String(row.title), sha256: String(row.sha256),
+        byteLength: Number(row.byte_length), book: booklaneIdentity(row),
       }
     }
+  }
+
+  booklaneSyncInventory(ids?: string[]): BooklaneSyncLocalBook[] {
+    const rows = this.database.prepare(`
+      SELECT ${booklaneIdentityProjection}, book_formats.trashed_at AS epub_trashed_at
+      FROM books LEFT JOIN book_formats ON books.id = book_id AND book_formats.format = 'epub'
+      WHERE books.trashed_at IS NULL AND (? IS NULL OR books.id IN (SELECT value FROM json_each(?)))
+      ORDER BY books.id LIMIT ?
+    `).all(ids ? JSON.stringify(ids) : null, ids ? JSON.stringify(ids) : null, desktopSyncCatalogLimit + 1)
+    if (rows.length > desktopSyncCatalogLimit) throw new Error('The desktop library exceeds the 50,000-record sync catalog limit.')
+    return rows.map(row => ({
+      id: String(row.id), book: booklaneIdentity(row),
+      ...(row.epub_trashed_at ? { epubInTrash: true }
+        : typeof row.sha256 === 'string' ? { sha256: row.sha256, byteLength: Number(row.byte_length) } : {}),
+    }))
+  }
+
+  async booklaneSyncLocation(id: string, expectedHash: string, source: BooklanePosition,
+    verifyBytes = false) {
+    this.requireEpubKey(id, expectedHash)
+    const file = await this.original(id, 'epub')
+    const section = source.sha256 === expectedHash ? { index: source.section }
+      : source.sectionSha256 ? { digest: source.sectionSha256 } : undefined
+    if (!section) return undefined
+    const location = await booklaneSection(file, section)
+    if (!location || (source.sectionSha256 && source.sectionSha256 !== location.digest)) return undefined
+    if (verifyBytes) {
+      const stat = await lstat(file)
+      if (await this.fingerprintManaged(id, stat.size, 'epub') !== expectedHash) return undefined
+    }
+    this.requireEpubKey(id, expectedHash)
+    return { section: location.index, sectionSha256: location.digest }
+  }
+
+  async importBooklaneSyncEpub(file: string, digest: string, target?: BooklaneSyncLocalBook) {
+    if (target) {
+      await this.storeBookFile(target.id, 'epub', file, false, undefined, { digest, revision: null, syncTarget: target })
+      return { id: target.id, status: 'attached' as const }
+    }
+    const result = await this.importBook(file, 'epub', { expectedDigest: digest, booklaneSync: true })
+    if (result.status === 'review') throw new Error('Unexpected duplicate review.')
+    return { id: result.book.id, status: result.status }
+  }
+
+  private booklaneEpubInTrash(digest: string) {
+    return this.database.prepare(`
+      SELECT 1 FROM book_formats JOIN books ON books.id = book_id
+      WHERE format = 'epub' AND sha256 = ? AND (books.trashed_at IS NOT NULL OR book_formats.trashed_at IS NOT NULL)
+      LIMIT 1
+    `).get(digest)
   }
 
   async matchBooklaneProgress(positions: BooklanePosition[], exporting = false): Promise<BooklaneMatch[]> {
@@ -696,7 +755,7 @@ export class Catalog {
   }
 
   private async storeBookFile(id: string, format: BookFormat, source: string, replacement: boolean, epubSourceKey?: string,
-    reviewed?: { digest: string; revision: string | null }) {
+    reviewed?: { digest: string; revision: string | null; syncTarget?: BooklaneSyncLocalBook }) {
     const { storagePath, fileRevision } = this.bookFileTarget(id, format, replacement)
     if (reviewed && fileRevision !== reviewed.revision) throw new Error('The destination EPUB changed. Import it again to review.')
     const stageId = randomUUID()
@@ -715,6 +774,13 @@ export class Catalog {
         const current = this.bookFileTarget(id, format, replacement)
         if (current.storagePath !== storagePath || current.fileRevision !== fileRevision) {
           throw new Error('This book file has changed. Try again.')
+        }
+        if (reviewed?.syncTarget) {
+          const [target] = this.booklaneSyncInventory([id])
+          if (JSON.stringify(target) !== JSON.stringify(reviewed.syncTarget) ||
+              this.database.prepare("SELECT 1 FROM book_formats WHERE format = 'epub' AND sha256 = ? LIMIT 1").get(sha256)) {
+            throw new Error('The library entry or EPUB changed. Preview the sync again.')
+          }
         }
         const placement = managedBookPath(this.booksFolder, id, storagePath, 'ensure', format, revision)
         try {
@@ -998,7 +1064,7 @@ export class Catalog {
   }
 
   private async importBook(file: string, format: BookFormat = 'epub',
-    review?: { name?: string; expectedDigest?: string }): Promise<ImportOutcome> {
+    review?: { name?: string; expectedDigest?: string; booklaneSync?: boolean }): Promise<ImportOutcome> {
     const inspect = this.extensions.formats.get(extname(file).slice(1).toLowerCase())
     if (format === 'epub' && !inspect) throw new Error('Select an EPUB file.')
     const id = randomUUID()
@@ -1030,6 +1096,9 @@ export class Catalog {
           }
           const { file: managed, storagePath } = placement
           const inserted = this.transaction(() => {
+            if (review?.booklaneSync && this.booklaneEpubInTrash(sha256)) {
+              throw new Error('The EPUB is retained in desktop Trash. Restore it from Trash to sync it.')
+            }
             // An import may have committed while this file was being inspected.
             existing = this.findFingerprint(byteLength, sha256, format, invalid)
             if (existing) return

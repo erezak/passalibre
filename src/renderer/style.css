@@ -233,6 +233,10 @@ button:focus-visible, input:focus-visible, select:focus-visible, .divider:focus-
 .android-sync #android-sync-folder-help { color: var(--muted); }
 .android-sync-review details { margin-top: 8px; }
 .android-sync-review ul { margin: 6px 0; padding-inline-start: 24px; }
+.booklane-library-sync .booklane-sync-position { padding: 8px 0; border-block-start: 1px solid var(--border); overflow-wrap: anywhere; }
+.booklane-library-sync .booklane-copy-list { list-style: none; padding-inline-start: 8px; }
+.booklane-library-sync .booklane-copy-list label { display: flex; align-items: baseline; }
+.booklane-library-sync .booklane-copy-list input { width: auto; }
 .download-candidate { display: grid; gap: 5px; margin-top: 14px; }
 .download-candidate select { min-width: 0; width: 100%; padding: 7px; font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--border); border-radius: 6px; }
 .download-fields { min-width: 0; border: 1px solid var(--border); margin: 12px 0; padding: 8px; }

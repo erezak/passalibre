@@ -41,6 +41,27 @@ export function loadReaderPosition(id: string): ReaderPosition | undefined {
   return loadPositions().find(position => position.id === id)
 }
 
+export function snapshotReaderPositions() {
+  const positions = loadPositions()
+  const byId = new Map(positions.map(position => [position.id, position]))
+  function unchanged(id: string, current: Map<string, SavedPosition>) {
+    const before = byId.get(id)
+    const after = current.get(id)
+    return before?.sourceKey === after?.sourceKey && before?.index === after?.index && before?.scrollTop === after?.scrollTop
+  }
+  return {
+    positions: positions.map(({ id, sourceKey, index }) => ({ id, sha256: sourceKey, section: index })),
+    unchangedIds(ids: string[]) {
+      const current = new Map(loadPositions().map(position => [position.id, position]))
+      return ids.every(id => unchanged(id, current))
+    },
+    unchangedMatches(matches: BooklaneMatch[]) {
+      const current = new Map(loadPositions().map(position => [position.id, position]))
+      return matches.filter(({ id }) => unchanged(id, current))
+    },
+  }
+}
+
 export function exportReaderPositions(): BooklanePosition[] {
   const positions = new Map<string, BooklanePosition>()
   for (const { sourceKey, index } of loadPositions()) {

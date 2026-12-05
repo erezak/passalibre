@@ -1,0 +1,256 @@
+import { useState } from 'react'
+import type { AndroidSyncDevice } from '../shared/android-sync'
+import type { BooklaneSyncPreview, BooklaneSyncProgressChoice, BooklaneSyncResult } from '../shared/booklane-sync'
+import type { DesktopApi } from '../shared/contracts'
+import { applyBooklanePositions, snapshotReaderPositions } from './reader-position'
+import { WorkspaceDialog } from './workspace-dialog'
+
+type Scope = 'current' | 'selected' | 'library'
+type Direction = BooklaneSyncProgressChoice['direction']
+const pairingCodePattern = /^[0-9a-f]{32}$/
+
+function TransferList({ label, books }: { label: string; books: string[] }) {
+  if (!books.length) return null
+  return <details>
+    <summary>{label} ({books.length})</summary>
+    <ul>{books.map((title, index) => <li key={index} dir="auto">{title}</li>)}</ul>
+  </details>
+}
+
+function CopyList({ label, books, copies, toggle }: {
+  label: string
+  books: BooklaneSyncPreview['toDesktop']
+  copies: Set<number>
+  toggle: (ids: number[], copy: boolean) => void
+}) {
+  if (!books.length) return null
+  const count = books.filter(({ id }) => copies.has(id)).length
+  return <details>
+    <summary>{label} ({count}/{books.length} selected)</summary>
+    {books.length > 1 && <button type="button" className="outline"
+      onClick={() => toggle(books.map(({ id }) => id), count !== books.length)}>
+      {count === books.length ? 'Deselect all' : 'Select all'}
+    </button>}
+    <ul className="booklane-copy-list">{books.map(({ id, title }) => <li key={id}>
+      <label><input type="checkbox" checked={copies.has(id)} onChange={event => toggle([id], event.target.checked)} />
+        <span dir="auto">{title}</span></label>
+    </li>)}</ul>
+  </details>
+}
+
+function sectionLabel(section?: number) {
+  return section === undefined ? 'No saved position' : `Section ${section + 1}`
+}
+
+export function BooklaneLibrarySync({ api, currentId, currentTitle, selectedIds, onFilesChanged, close }: {
+  api: DesktopApi
+  currentId?: string
+  currentTitle?: string
+  selectedIds: string[]
+  onFilesChanged: (received: number) => void
+  close: () => void
+}) {
+  const [scope, setScope] = useState<Scope>(selectedIds.length ? 'selected' : currentId ? 'current' : 'library')
+  const [adb, setAdb] = useState('')
+  const [devices, setDevices] = useState<AndroidSyncDevice[]>()
+  const [serial, setSerial] = useState('')
+  const [code, setCode] = useState('')
+  const [work, setWork] = useState('')
+  const [error, setError] = useState('')
+  const [review, setReview] = useState<{ preview: BooklaneSyncPreview; snapshot: ReturnType<typeof snapshotReaderPositions> }>()
+  const [choices, setChoices] = useState<Record<number, Direction | undefined>>({})
+  const [copies, setCopies] = useState(new Set<number>())
+  const [result, setResult] = useState<{ transfer: BooklaneSyncResult; positionsSaved: number; positionsChanged: number }>()
+
+  function clearReview(discard = true) {
+    if (discard && review) void api.discardBooklaneSync(review.preview.token).catch(() => {})
+    setReview(undefined)
+    setChoices({})
+    setCopies(new Set())
+    setResult(undefined)
+    setError('')
+  }
+
+  async function run(status: string, fallback: string, action: () => Promise<void>) {
+    if (work) return
+    setError('')
+    setWork(status)
+    try {
+      await action()
+    } catch (failure) {
+      let message = failure instanceof Error
+        ? failure.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '') : ''
+      const pairingCode = code.trim()
+      if (pairingCodePattern.test(pairingCode)) message = message.replaceAll(pairingCode, '[pairing code]')
+      setError(message || fallback)
+    } finally {
+      setWork('')
+    }
+  }
+
+  function chooseAdb() {
+    return run('Choosing ADB…', 'Could not select ADB.', async () => {
+      const path = await api.chooseAndroidSyncTool()
+      if (!path) return
+      clearReview()
+      setAdb(path)
+      setDevices(undefined)
+      setSerial('')
+    })
+  }
+
+  function findDevices() {
+    return run('Checking USB devices…', 'Could not check USB devices.', async () => {
+      clearReview()
+      setDevices(undefined)
+      setSerial('')
+      const found = await api.androidSyncDevices()
+      setDevices(found)
+      setSerial(found.find(device => device.serial === serial)?.serial ?? (found.length === 1 ? found[0].serial : ''))
+    })
+  }
+
+  function previewSync() {
+    return run('Checking books and reading positions…', 'Could not preview the sync. Check the USB connection and pairing code.', async () => {
+      clearReview()
+      const pairingCode = code.trim()
+      if (!pairingCodePattern.test(pairingCode)) throw new Error('Enter the 32-character pairing code shown in Booklane.')
+      const ids = scope === 'library' ? undefined : scope === 'selected' ? selectedIds : currentId ? [currentId] : []
+      if (ids?.length === 0) throw new Error('Select at least one book before previewing.')
+      const snapshot = snapshotReaderPositions()
+      const positions = ids ? snapshot.positions.filter(({ id }) => ids.includes(id)) : snapshot.positions
+      const preview = await api.previewBooklaneSync(serial, pairingCode, ids, positions)
+      setCode('')
+      setCopies(new Set([...preview.toDesktop, ...preview.toBooklane].map(({ id }) => id)))
+      setReview({ preview, snapshot })
+    })
+  }
+
+  function applySync() {
+    if (!review) return
+    const { preview, snapshot } = review
+    return run('Syncing with Booklane…', 'Could not complete the sync. Check the USB connection and preview again.', async () => {
+      const outgoing = preview.progress.flatMap(({ id, desktopBookId }) =>
+        desktopBookId && choices[id] === 'booklane' && copyAllowsProgress(id) ? [desktopBookId] : [])
+      if (!snapshot.unchangedIds(outgoing)) {
+        clearReview()
+        throw new Error('Desktop reading progress changed. Preview again.')
+      }
+      clearReview(false)
+      const updates = preview.progress.flatMap(({ id }) => {
+        const direction = choices[id]
+        return direction && copyAllowsProgress(id) ? [{ id, direction }] : []
+      })
+      const transfer = await api.applyBooklaneSync(preview.token, updates, [...copies])
+      if (transfer.received || transfer.attached) onFilesChanged(transfer.received)
+      const eligible = snapshot.unchangedMatches(transfer.desktopPositions)
+      const positionsChanged = transfer.desktopPositions.length - eligible.length
+      setResult({ transfer, positionsSaved: 0, positionsChanged })
+      const positionsSaved = applyBooklanePositions(eligible)
+      setResult({ transfer, positionsSaved, positionsChanged })
+    })
+  }
+
+  const preview = review?.preview
+  const pendingCopies = new Set([...(preview?.toDesktop ?? []), ...(preview?.toBooklane ?? [])].map(({ id }) => id))
+  function copyAllowsProgress(id: number) {
+    return !pendingCopies.has(id) || copies.has(id)
+  }
+  const hasChanges = copies.size > 0 || preview?.progress.some(({ id }) => choices[id] && copyAllowsProgress(id))
+  const busy = Boolean(work)
+
+  function toggleCopies(ids: number[], copy: boolean) {
+    setCopies(previous => {
+      const next = new Set(previous)
+      for (const id of ids) {
+        if (copy) next.add(id)
+        else next.delete(id)
+      }
+      return next
+    })
+  }
+  function dismiss() {
+    clearReview()
+    close()
+  }
+
+  return <WorkspaceDialog title="Sync with Booklane" className="android-sync booklane-library-sync"
+    close={busy ? undefined : dismiss} actions={<>
+      <button type="button" className="outline" disabled={busy} onClick={dismiss}>Close</button>
+      <button type="button" className={preview ? 'outline' : 'primary'} disabled={busy || !serial || !code.trim()}
+        onClick={() => void previewSync()}>Preview sync</button>
+      {preview && <button type="button" className="primary" disabled={busy || !hasChanges}
+        onClick={() => void applySync()}>Apply sync</button>}
+    </>}>
+    <div className="metadata-editor">
+      <p>Connect Android with a USB data cable and allow USB debugging for this computer. In Booklane, open Settings, then Passalibre USB sync, and choose Allow desktop sync.</p>
+      <fieldset disabled={busy}>
+        <label>Books to sync<select value={scope} data-dialog-focus onChange={event => {
+          clearReview()
+          setScope(event.target.value as Scope)
+        }}>
+          {currentId && <option value="current">{currentTitle ? `Current book · ${currentTitle}` : 'Current book'}</option>}
+          {selectedIds.length > 0 && <option value="selected">Selected books ({selectedIds.length})</option>}
+          <option value="library">Entire library</option>
+        </select></label>
+        <p>{scope === 'library'
+          ? 'Include every book in Passalibre and discover new books from Booklane.'
+          : 'Sync only the chosen books, including any missing EPUBs Booklane can supply for them.'}</p>
+        <div className="android-sync-picker">
+          <button type="button" className="outline" onClick={() => void chooseAdb()}>Choose ADB…</button>
+          <span dir="auto">{adb || 'Choose the adb executable from Android SDK Platform-Tools.'}</span>
+        </div>
+        <div className="android-sync-picker">
+          <button type="button" className="outline" onClick={() => void findDevices()}>Refresh USB devices</button>
+          {devices && !devices.length && <span role="status">No authorized USB devices. Unlock Android, allow USB debugging, and refresh.</span>}
+        </div>
+        <label>Android USB device<select value={serial} disabled={!devices?.length} onChange={event => {
+          clearReview()
+          setSerial(event.target.value)
+        }}>
+          <option value="" disabled>Select a device</option>
+          {devices?.map(device => <option key={device.serial} value={device.serial}>{device.label}</option>)}
+        </select></label>
+        <label>Booklane pairing code<input type="password" autoComplete="off" autoCapitalize="off" spellCheck={false} value={code}
+          onChange={event => {
+            clearReview()
+            setCode(event.target.value)
+          }} /></label>
+      </fieldset>
+      {work && <p role="status">{work}</p>}
+      {error && <p className="metadata-error" role="alert">{error}</p>}
+      {preview && <section className="android-sync-review" aria-label="Sync preview">
+        <p role="status">{preview.toDesktop.filter(({ id }) => copies.has(id)).length} EPUBs to Passalibre, {preview.toBooklane.filter(({ id }) => copies.has(id)).length} EPUBs to Booklane, {preview.conflicts.length} conflicts to skip.</p>
+        <CopyList label="Receive in Passalibre" books={preview.toDesktop} copies={copies} toggle={toggleCopies} />
+        <CopyList label="Send to Booklane" books={preview.toBooklane} copies={copies} toggle={toggleCopies} />
+        <TransferList label="Skip conflicts" books={preview.conflicts} />
+        {preview.progress.length > 0 && <fieldset disabled={busy}>
+          <legend>Reading positions</legend>
+          <p>Each section number refers to that app’s copy. Choose a direction for each position you want to sync.</p>
+          {preview.progress.map(position => <label className="booklane-sync-position" key={position.id}>
+            <strong dir="auto">{position.title}</strong>
+            <span>Passalibre · {sectionLabel(position.desktopSection)}<br />Booklane · {sectionLabel(position.booklaneSection)}</span>
+            {!copyAllowsProgress(position.id) && <span>Select the EPUB copy above to sync its reading position.</span>}
+            <select disabled={!copyAllowsProgress(position.id)} value={copyAllowsProgress(position.id) ? choices[position.id] ?? '' : ''} onChange={event => {
+              const choice = event.target.value
+              setChoices(previous => ({ ...previous, [position.id]: choice === 'desktop' || choice === 'booklane' ? choice : undefined }))
+            }}>
+              <option value="">Leave unchanged</option>
+              {position.toDesktop && <option value="desktop">Use Booklane’s position in Passalibre</option>}
+              {position.toBooklane && <option value="booklane">Use Passalibre’s position in Booklane</option>}
+            </select>
+          </label>)}
+        </fieldset>}
+      </section>}
+      {result && <section className="android-sync-review" aria-label="Sync results">
+        <p role="status">Added {result.transfer.received} books to Passalibre, added EPUBs to {result.transfer.attached} existing books, and sent {result.transfer.sent} EPUBs to Booklane.</p>
+        <p>Saved {result.positionsSaved} positions in Passalibre and sent {result.transfer.progressSent} positions to Booklane.</p>
+        {result.positionsChanged > 0 && <p>{result.positionsChanged === 1
+          ? 'Kept the Passalibre position that changed since the preview.'
+          : `Kept ${result.positionsChanged} Passalibre positions that changed since the preview.`}</p>}
+        {result.transfer.failures.length > 0 && <ul>{result.transfer.failures.map(({ name, reason }, index) =>
+          <li key={index} dir="auto"><strong>{name}</strong> — {reason}</li>)}</ul>}
+      </section>}
+    </div>
+  </WorkspaceDialog>
+}

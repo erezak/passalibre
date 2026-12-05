@@ -1,11 +1,16 @@
 import type { BooklaneBookIdentity, BooklaneMatch, BooklanePosition } from '../shared/booklane-progress.js'
 
-export interface BooklaneEdition {
+interface BooklaneIdentityEntry {
+  id: string
+  sha256?: string
+  book: BooklaneBookIdentity
+}
+
+export interface BooklaneEdition extends BooklaneIdentityEntry {
   id: string
   title: string
   sha256: string
   byteLength: number
-  book: BooklaneBookIdentity
 }
 
 function metadataKey(value: string | undefined) {
@@ -25,7 +30,7 @@ function editionKeys(book: BooklaneBookIdentity) {
   return keys
 }
 
-function add(map: Map<string, BooklaneEdition[]>, keys: string[], edition: BooklaneEdition) {
+function add<T>(map: Map<string, T[]>, keys: string[], edition: T) {
   for (const key of keys) {
     const records = map.get(key)
     if (records) records.push(edition)
@@ -34,19 +39,28 @@ function add(map: Map<string, BooklaneEdition[]>, keys: string[], edition: Bookl
 }
 
 export function indexBooklaneEditions(editions: Iterable<BooklaneEdition>, positions: BooklanePosition[]) {
+  const find = indexBooklaneIdentities(editions, positions)
+  return (position: BooklanePosition) => find(position) ?? undefined
+}
+
+// null means identity is ambiguous; undefined means the book is absent.
+export function indexBooklaneIdentities<T extends BooklaneIdentityEntry>(
+  editions: Iterable<T>, positions: { sha256?: string; book?: BooklaneBookIdentity }[],
+) {
   const requestedIsbns = new Set(positions.flatMap(position => position.book?.isbn ?? []))
   const requestedEditions = new Set(positions.flatMap(position => editionKeys(position.book ?? {})))
   const requestedHashes = new Set(positions.map(position => position.sha256))
-  const isbn = new Map<string, BooklaneEdition[]>()
-  const identity = new Map<string, BooklaneEdition[]>()
-  const hash = new Map<string, BooklaneEdition[]>()
+  const isbn = new Map<string, T[]>()
+  const identity = new Map<string, T[]>()
+  const hash = new Map<string, T[]>()
   for (const edition of editions) {
     add(isbn, (edition.book.isbn ?? []).filter(key => requestedIsbns.has(key)), edition)
     add(identity, editionKeys(edition.book).filter(key => requestedEditions.has(key)), edition)
-    if (requestedHashes.has(edition.sha256)) add(hash, [edition.sha256], edition)
+    if (edition.sha256 && requestedHashes.has(edition.sha256)) add(hash, [edition.sha256], edition)
   }
 
-  return (position: BooklanePosition): { edition: BooklaneEdition; method: BooklaneMatch['method'] } | undefined => {
+  return (position: { sha256?: string; book?: BooklaneBookIdentity }):
+    { edition: T; method: BooklaneMatch['method'] } | null | undefined => {
     const book = position.book ?? {}
     const label = metadataKey(book.edition)
     const editionMatches = editionKeys(book).flatMap(key => identity.get(key) ?? []).filter(edition => {
@@ -56,9 +70,9 @@ export function indexBooklaneEditions(editions: Iterable<BooklaneEdition>, posit
     const tiers = [
       { method: 'isbn', editions: (book.isbn ?? []).flatMap(key => isbn.get(key) ?? []) },
       { method: 'edition', editions: editionMatches },
-      { method: 'hash', editions: hash.get(position.sha256) ?? [] },
+      { method: 'hash', editions: position.sha256 ? hash.get(position.sha256) ?? [] : [] },
     ] as const
-    let candidates: Map<string, BooklaneEdition> | undefined
+    let candidates: Map<string, T> | undefined
     let method: BooklaneMatch['method'] | undefined
     for (const tier of tiers) {
       const matches = new Map(tier.editions.map(edition => [edition.id, edition]))
@@ -71,5 +85,6 @@ export function indexBooklaneEditions(editions: Iterable<BooklaneEdition>, posit
       }
       if (candidates?.size === 1 && method) return { edition: candidates.values().next().value!, method }
     }
+    return candidates ? null : undefined
   }
 }

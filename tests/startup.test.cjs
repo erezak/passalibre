@@ -74,6 +74,12 @@ test('the compiled preload exposes the IPC bridge without Node module globals', 
   await api.openBooklaneProgress()
   await api.recheckBooklaneProgress([])
   await api.exportBooklaneProgress([])
+  const pairingCode = 'a'.repeat(32)
+  const positions = [{ id: 'one', sha256: 'b'.repeat(64), section: 2 }]
+  const choices = [{ id: 0, direction: 'desktop' }]
+  await api.previewBooklaneSync('USB1', pairingCode, ['one'], positions)
+  await api.applyBooklaneSync('booklane-token', choices, [2])
+  await api.discardBooklaneSync('unused-token')
   deepEqual(calls, [['workspace'], ['book-page', 'Ada Grove', 200, 'title-desc'],
     ['book-page', '', 0, 'title-asc', { series: 'Field Notes' }], ['book-filter-options', 'author', 'grove'], ['trash-page', 100],
     ['move-books-to-trash', ['one', 'two']], ['restore-books', ['two']], ['book-details', 'one'],
@@ -90,7 +96,9 @@ test('the compiled preload exposes the IPC bridge without Node module globals', 
     ['resolve-import-duplicate', 'token', 'replace', 'one'], ['discard-import-duplicates'],
     ['choose-android-sync-tool'], ['android-sync-devices'],
     ['preview-android-sync', 'USB1', 'Books'], ['apply-android-sync', 'preview-token'],
-    ['open-booklane-progress'], ['recheck-booklane-progress', []], ['export-booklane-progress', []]])
+    ['open-booklane-progress'], ['recheck-booklane-progress', []], ['export-booklane-progress', []],
+    ['preview-booklane-sync', 'USB1', pairingCode, ['one'], positions], ['apply-booklane-sync', 'booklane-token', choices, [2]],
+    ['discard-booklane-sync', 'unused-token']])
 })
 
 test('the workspace origin serves the built page and its assets with strict MIME types', async () => {
@@ -847,6 +855,125 @@ test('Android Folder Sync requires an explicit preview and reports copy outcomes
     await until(() => deepEqual(calls, [
       ['preview', 'USB1', 'Books'], ['preview', 'USB1', 'Books'], ['apply', 'preview-token'], ['send', 'USB1', 'Books', '1'],
     ]))
+  } finally {
+    window.close()
+  }
+})
+
+test('Booklane USB sync previews each scope and only applies explicitly chosen positions', async () => {
+  const first = '00000000-0000-4000-8000-000000000001'
+  const second = '00000000-0000-4000-8000-000000000002'
+  const sha256 = 'b'.repeat(64)
+  const code = 'a'.repeat(32)
+  const savedKey = 'passalibre.reader-positions.v1'
+  const saved = [
+    { id: first, index: 3, sourceKey: sha256, scrollTop: 240 },
+    { id: second, index: 4, sourceKey: sha256, scrollTop: 480 },
+  ]
+  const positions = saved.map(({ id, index }) => ({ id, sha256, section: index }))
+  const storage = new Map([[savedKey, JSON.stringify(saved)]])
+  const api = workspaceFixture([
+    { id: first, title: 'Atlas', authors: [], importedAt: '2026-12-04T00:00:00.000Z' },
+    { id: second, title: 'Island', authors: [], importedAt: '2026-12-04T00:00:00.000Z' },
+  ])
+  const previews = [], applied = [], discarded = []
+  api.androidSyncDevices = async () => [{ serial: 'USB1', label: 'Test phone' }]
+  api.previewBooklaneSync = async (serial, code, ids, positions) => {
+    previews.push(structuredClone({ serial, code, ids, positions }))
+    return { token: `preview-${previews.length}`, toDesktop: ids ? [] : [{ id: 3, title: 'Booklane only' }],
+      toBooklane: ids?.length === 2 ? [{ id: 2, title: 'Island' }] : [], conflicts: [], progress: [
+      { id: 1, title: 'Atlas', desktopBookId: first, desktopSection: 3, booklaneSection: 5, toDesktop: true, toBooklane: true },
+      { id: 2, title: 'Island', desktopBookId: second, desktopSection: 4, toDesktop: false, toBooklane: true },
+    ] }
+  }
+  api.discardBooklaneSync = async token => { discarded.push(token) }
+  api.applyBooklaneSync = async (token, choices, copies) => {
+    applied.push(structuredClone({ token, choices, copies }))
+    return { received: 0, attached: 0, sent: 0, progressSent: 1, failures: [], desktopPositions: [
+      { id: first, title: 'Atlas', sha256, section: 5, source: { sha256, section: 5 }, method: 'hash' },
+    ] }
+  }
+
+  const window = await bootWorkspace(api, storage)
+  const dialog = () => window.document.querySelector('.booklane-library-sync')
+  const button = name => [...(dialog() ?? window.document).querySelectorAll('button')].find(item => item.textContent.trim() === name)
+  async function click(name) {
+    const action = await until(() => {
+      const control = button(name)
+      equal(control?.matches(':disabled'), false)
+      return control
+    })
+    action.click()
+  }
+  function select(control, value) {
+    control.value = value
+    control.dispatchEvent(new window.Event('change', { bubbles: true }))
+  }
+  async function preview(scope, requestedScope = scope) {
+    await click('Sync with Booklane…')
+    const scopeControl = await until(() => {
+      const control = dialog()?.querySelector('select')
+      equal(control?.value, scope)
+      return control
+    })
+    if (scope !== requestedScope) select(scopeControl, requestedScope)
+    await click('Refresh USB devices')
+    const input = dialog().querySelector('input[type=password]')
+    Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set.call(input, code)
+    input.dispatchEvent(new window.Event('input', { bubbles: true }))
+    await click('Preview sync')
+    await until(() => match(dialog().textContent, /Passalibre · Section 4Booklane · Section 6/))
+    equal(input.value, '')
+  }
+
+  try {
+    const tile = await until(() => {
+      const element = window.document.querySelector('.book-tile')
+      ok(element)
+      return element
+    })
+    tile.click()
+    await preview('current')
+    deepEqual(previews[0], { serial: 'USB1', code, ids: [first], positions: [positions[0]] })
+    equal(button('Apply sync').disabled, true)
+    deepEqual(applied, [])
+    await click('Close')
+
+    await click('Select books')
+    await until(() => equal(window.document.querySelectorAll('.book-tile.bulk-choice').length, 2))
+    for (const book of window.document.querySelectorAll('.book-tile.bulk-choice')) book.click()
+    await preview('selected')
+    deepEqual(previews[1], { serial: 'USB1', code, ids: [first, second], positions })
+    const progress = [...dialog().querySelectorAll('.booklane-sync-position select')]
+    deepEqual(progress.map(control => control.value), ['', ''])
+    deepEqual([...progress[1].options].map(option => option.value), ['', 'booklane'])
+    const copy = dialog().querySelector('input[type=checkbox]')
+    copy.click()
+    await until(() => equal(progress[1].disabled, true))
+    copy.click()
+    await until(() => equal(progress[1].disabled, false))
+    select(progress[0], 'desktop')
+    select(progress[1], 'booklane')
+    const advanced = [{ ...saved[0], scrollTop: 330 }, saved[1]]
+    storage.set(savedKey, JSON.stringify(advanced))
+    await click('Apply sync')
+    await until(() => match(dialog().textContent, /Kept the Passalibre position that changed since the preview/))
+    deepEqual(applied, [{ token: 'preview-2', choices: [{ id: 1, direction: 'desktop' }, { id: 2, direction: 'booklane' }], copies: [2] }])
+    deepEqual(JSON.parse(storage.get(savedKey)), advanced)
+    await click('Close')
+
+    await preview('selected', 'library')
+    deepEqual(previews[2], { serial: 'USB1', code, ids: undefined, positions })
+    match(dialog().textContent, /Booklane only/)
+    dialog().querySelector('input[type=checkbox]').click()
+    await until(() => equal(button('Apply sync').disabled, true))
+    select(dialog().querySelector('.booklane-sync-position select'), 'booklane')
+    storage.set(savedKey, JSON.stringify([{ ...advanced[0], index: 10 }, advanced[1]]))
+    await click('Apply sync')
+    await until(() => match(dialog().textContent, /Desktop reading progress changed. Preview again./))
+    equal(applied.length, 1)
+    await click('Close')
+    deepEqual(discarded, ['preview-1', 'preview-3'])
   } finally {
     window.close()
   }
