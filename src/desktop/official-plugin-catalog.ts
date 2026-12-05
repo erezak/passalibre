@@ -1,6 +1,6 @@
 import type { OfficialPluginId } from '../shared/official-plugins.js'
 
-export const officialPluginRelease = 'v0.1.0-preview.2'
+export const officialPluginRelease = 'v0.1.0-preview.4'
 export const officialPluginFormat = 'passalibre-official-plugin'
 export const maxOfficialPluginBytes = 1024 * 1024
 
