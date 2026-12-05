@@ -5,6 +5,7 @@ const { join } = require('node:path')
 const { test } = require('node:test')
 const { createOfficialPluginStore } = require('../dist/desktop/desktop/official-plugin-store.js')
 const { officialPluginRelease, officialPluginModules } = require('../dist/desktop/desktop/official-plugin-catalog.js')
+const { officialPlugins, officialThemeManifests } = require('../dist/desktop/shared/official-plugins.js')
 
 const packageFile = id => join(__dirname, '..', 'release', 'plugins', `${id}.passalibre-plugin.json`)
 
@@ -23,7 +24,7 @@ test('official packages install on demand, verify before loading and persist exp
     return new Response(payload)
   })
 
-  assert.deepEqual(await store.list(), Object.keys(officialPluginModules).map(id => ({ id, installed: false, enabled: false })))
+  assert.deepEqual(await store.list(), officialPlugins.map(({ id }) => ({ id, installed: false, enabled: false })))
   await assert.rejects(store.load('hardcover', 'hardcover.js'))
   assert.deepEqual(downloads, [])
 
@@ -83,4 +84,27 @@ test('official plugin downloads reject altered and oversized payloads before rep
   assert.deepEqual((await store.list())[0], {
     id: 'hardcover', installed: true, enabled: false, version: officialPluginRelease,
   })
+})
+
+test('official theme downloads install declarative files and respect lifecycle state', async t => {
+  const profile = await profileFor(t)
+  for (const [id, manifestId] of Object.entries(officialThemeManifests)) {
+    const bytes = await readFile(packageFile(id))
+    const store = createOfficialPluginStore(profile, async url => {
+      assert.ok(url.endsWith(`/${officialPluginRelease}/${id}.passalibre-plugin.json`))
+      return new Response(bytes)
+    })
+    await store.install(id)
+    const reopened = createOfficialPluginStore(profile)
+    const theme = await reopened.loadTheme(id)
+    assert.equal(theme.manifestId, manifestId)
+    assert.equal(JSON.parse(theme.files['manifest.json']).id, manifestId)
+    await assert.rejects(reopened.load(id, 'manifest.json'), /do not contain executable modules/)
+    await reopened.setEnabled(id, false)
+    await assert.rejects(reopened.loadTheme(id), /Enable/)
+    await reopened.setEnabled(id, true)
+    assert.deepEqual(await reopened.loadTheme(id), theme)
+    await reopened.remove(id)
+    await assert.rejects(reopened.loadTheme(id), { code: 'ENOENT' })
+  }
 })

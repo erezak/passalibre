@@ -66,9 +66,15 @@ Choose **Download cover…** in **Book details** or under **More book actions �
 
 ## Install optional plugins
 
-Open **Plugins** beside **Settings** in the library toolbar. The dialog lists the three official plugins from Booklane Labs. Choose **Install** for the integration you want. You can also download a `.passalibre-plugin.json` file from the [plugin catalog](https://erezak.github.io/passalibre/#plugins) and choose **Install from file…**. When building from source, use the matching files generated under `release/plugins/` by `corepack pnpm build`.
+Open **Plugins** beside **Settings** in the library toolbar. The dialog lists the official themes and integrations from Booklane Labs. Choose **Install** for the plugin you want. You can also download a `.passalibre-plugin.json` file from the [plugin catalog](https://erezak.github.io/passalibre/#plugins) and choose **Install from file…**. When building from source, use the matching files generated under `release/plugins/` by `corepack pnpm build`.
 
-On an installed plugin, choose **Disable** to hide its actions and stop using the integration. Choose **Enable** to resume, or **Remove** to uninstall it. See the [extension documentation](EXTENSIONS.md) for the plugin and theme formats.
+Choose **Disable** to hide a plugin’s theme or actions. Choose **Enable** to resume using it, or **Remove** to uninstall it. If upgrading to Preview 5, reinstall the plugins you use to get the version that matches the new app. See the [extension documentation](EXTENSIONS.md) for the plugin and theme formats.
+
+### Install a theme
+
+In **Plugins**, install **Copper & Paper** for a light palette with a copper accent, or **Lamp-lit Library** for a textured dark palette and the **Focus library search** sidebar command. Select the installed theme under **Appearance**.
+
+If you previously used either theme, install its official plugin to restore your saved selection. While the selected theme’s plugin is unavailable or disabled, Passalibre displays Parchment. Old manually copied manifests and assets stay on disk, and Passalibre no longer loads them.
 
 ### Connect Hardcover
 
@@ -155,6 +161,4 @@ Follow these steps if Passalibre reports that the library uses an unsupported ol
 
 ## Install an example extension
 
-Choose **Open extensions folder** in the sidebar and copy in a JSON manifest from [the example extensions](../examples/plugins). For **Lamp-lit Library**, copy both `lamp-lit-library.json` and the sibling `examples.lamp-lit/` folder. Restart Passalibre after copying.
-
-**Copper & Paper (Light)** and **Lamp-lit Library (Dark)** appear under **Appearance** when their manifests are installed. The clear-search manifest adds **Clear library search** to the sidebar, and the Lamp-lit Library manifest also adds **Focus library search**. To deactivate an extension, remove its manifest from the extensions folder and restart. See [Extension manifests](EXTENSIONS.md).
+Choose **Open extensions folder** in the sidebar and copy in a manifest such as [Clear library search](../examples/plugins/clear-search.json). Restart Passalibre to see the command in the sidebar. To deactivate the extension, remove its manifest from the extensions folder and restart. See [Extension manifests](EXTENSIONS.md).

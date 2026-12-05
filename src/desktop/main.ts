@@ -10,7 +10,7 @@ import { booklaneProgressExtension, booklaneProgressFormat, booklaneProgressVers
 import type { createBooklaneLibrarySync } from './plugins/booklane-library-sync.js'
 import type { createAndroidFolderSync } from './plugins/android-folder-sync.js'
 import { hardcoverOAuthScheme } from '../shared/included-plugins.js'
-import type { OfficialPluginId } from '../shared/official-plugins.js'
+import { isOfficialPluginId, isOfficialThemePluginId, type OfficialPluginId } from '../shared/official-plugins.js'
 import { createOfficialPluginStore } from './official-plugin-store.js'
 import { resolveAdbTool, usbDevice } from './android-tools.js'
 import { createMetadataNetwork } from './network-settings.js'
@@ -114,6 +114,7 @@ function registerHandlers(client: LibraryClient) {
     ...init, bypassCustomProtocolHandlers: true, referrerPolicy: 'no-referrer',
   }))
   let enabledPlugins = new Set<OfficialPluginId>()
+  let hasOfficialThemes = false
   let pluginOperations = 0
   let changingPlugins = false
   let adbTool: string | undefined
@@ -121,7 +122,7 @@ function registerHandlers(client: LibraryClient) {
   let booklaneSync: ReturnType<typeof createBooklaneLibrarySync> | undefined
 
   function pluginId(value: unknown): OfficialPluginId {
-    if (value === 'hardcover' || value === 'android-folder-sync' || value === 'booklane') return value
+    if (isOfficialPluginId(value)) return value
     throw new Error('Unknown official plugin.')
   }
   function requirePlugin(id: OfficialPluginId) {
@@ -179,7 +180,13 @@ function registerHandlers(client: LibraryClient) {
   })
   async function refreshPlugins() {
     const states = await pluginStore.list()
-    enabledPlugins = new Set(states.filter(state => state.enabled).map(state => state.id))
+    const enabled = states.filter(state => state.enabled).map(state => state.id)
+    enabledPlugins = new Set(enabled)
+    const themes = enabled.filter(isOfficialThemePluginId)
+    if (themes.length || hasOfficialThemes) {
+      await client.call('setOfficialThemes', await Promise.all(themes.map(id => pluginStore.loadTheme(id))))
+      hasOfficialThemes = themes.length > 0
+    }
     return states
   }
   async function changePlugins(change: () => Promise<unknown>) {
@@ -582,7 +589,7 @@ function registerHandlers(client: LibraryClient) {
       return new Response(null, { status: 503 })
     }
   })
-  return Promise.all([network.ready, refreshPlugins()])
+  return Promise.all([network.ready, refreshPlugins().catch(() => log('Could not load official themes.'))])
 }
 
 const customProfile = app.commandLine.getSwitchValue('user-data-dir')

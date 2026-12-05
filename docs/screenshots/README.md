@@ -30,7 +30,7 @@ These screenshots show the running Linux desktop app with an isolated library of
 
 [![The Bookbinder theme uses a warm paper palette, copper controls, and a textured sidebar](community-bookbinder.webp)](community-bookbinder.webp)
 
-The capture script installs Bookbinder through the same declarative extension system available to users. Its sidebar reuses the texture from the bundled Lamp-lit Library example.
+The capture script installs Bookbinder through the same declarative extension system available to users. Its sidebar reuses the texture from the Lamp-lit Library plugin.
 
 ## Reproduce these captures
 
@@ -44,4 +44,4 @@ corepack pnpm build
 xvfb-run -a -s '-screen 0 1600x1000x24' node docs/screenshots/capture.cjs /tmp/passalibre-captures
 ```
 
-The command creates a temporary browser profile and library and removes them when it exits. It captures the content of real Electron windows at 1500 × 820 pixels. The workflow converts the captures to WebP losslessly. The gallery uses original demo book content and artwork, the existing Passalibre branding, and the bundled Lamp-lit Library texture.
+The command creates a temporary browser profile and library and removes them when it exits. It captures the content of real Electron windows at 1500 × 820 pixels. The workflow converts the captures to WebP losslessly. The gallery uses original demo book content and artwork, the existing Passalibre branding, and the Lamp-lit Library texture.

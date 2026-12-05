@@ -1,7 +1,7 @@
 import { parentPort, workerData } from 'node:worker_threads'
 import { Catalog } from './catalog.js'
 
-export type Calls = Pick<Catalog, 'workspace' | 'bookPage' | 'bookFilterOptions' | 'bookDetails' | 'editBook' | 'editBooks' | 'createBook' | 'attachBookFile' | 'replaceBookFile' | 'importBooks' | 'resolveImportDuplicate' | 'discardImportDuplicates' | 'importDeviceBook' | 'deviceTrashFingerprints' | 'importFolder' | 'original' | 'cover' | 'setBookCover' | 'applyDownloadedCover' | 'readEpubChapter' | 'readEpubAtPercentage' | 'matchBooklaneProgress' | 'booklaneSyncInventory' | 'booklaneSyncLocation' | 'importBooklaneSyncEpub' | 'epubExportSource' | 'preparePdfConversion' | 'attachConvertedPdf' | 'setTheme' | 'themeResource' | 'trashPage' | 'moveBooksToTrash' | 'restoreBooks' | 'moveBookFormatsToTrash' | 'restoreBookFormats'>
+export type Calls = Pick<Catalog, 'workspace' | 'bookPage' | 'bookFilterOptions' | 'bookDetails' | 'editBook' | 'editBooks' | 'createBook' | 'attachBookFile' | 'replaceBookFile' | 'importBooks' | 'resolveImportDuplicate' | 'discardImportDuplicates' | 'importDeviceBook' | 'deviceTrashFingerprints' | 'importFolder' | 'original' | 'cover' | 'setBookCover' | 'applyDownloadedCover' | 'readEpubChapter' | 'readEpubAtPercentage' | 'matchBooklaneProgress' | 'booklaneSyncInventory' | 'booklaneSyncLocation' | 'importBooklaneSyncEpub' | 'epubExportSource' | 'preparePdfConversion' | 'attachConvertedPdf' | 'setTheme' | 'setOfficialThemes' | 'themeResource' | 'trashPage' | 'moveBooksToTrash' | 'restoreBooks' | 'moveBookFormatsToTrash' | 'restoreBookFormats'>
 type Request = { [Key in keyof Calls]: { id: number; method: Key; args: Parameters<Calls[Key]> } }[keyof Calls]
 
 const port = parentPort
@@ -27,6 +27,7 @@ port.on('message', async (request: Request) => {
       case 'editBook': result = service.editBook(...request.args); break
       case 'editBooks': result = service.editBooks(...request.args); break
       case 'createBook': result = service.createBook(...request.args); break
+      case 'setOfficialThemes': result = await service.setOfficialThemes(...request.args); break
       case 'setTheme': result = service.setTheme(...request.args); break
       case 'themeResource': result = await service.themeResource(...request.args); break
       case 'setBookCover': result = await service.setBookCover(...request.args); break

@@ -2,15 +2,19 @@
 
 ## First-party plugins
 
-The **Plugins** item in the library toolbar opens a dialog with three opt-in integrations from Booklane Labs. Each integration has a verified `.passalibre-plugin.json` download. Passalibre checks the file against the catalog built into that app version before enabling the integration. If upgrading to Preview 4, reinstall the plugins you use from the **Plugins** dialog. The [public plugin catalog](https://erezak.github.io/passalibre/#plugins) links to the current release files.
+The **Plugins** item in the library toolbar opens a dialog with optional themes and integrations from Booklane Labs. Each plugin has a verified `.passalibre-plugin.json` download. Passalibre checks the file against the catalog built into that app version before enabling the plugin. If upgrading to Preview 5, reinstall the plugins you use from the **Plugins** dialog. The [public plugin catalog](https://erezak.github.io/passalibre/#plugins) links to the current release files.
 
 | Plugin | Capabilities |
 | --- | --- |
 | [Hardcover](USER-GUIDE.md#connect-hardcover) | Read-only catalog metadata lookup on request, with optional browser sign-in |
 | [Android Folder Sync](USER-GUIDE.md#sync-an-android-folder) | Preview and transfer EPUB/PDF files between the library and a chosen Android folder, or send selected books directly |
-| [Booklane](USER-GUIDE.md#sync-your-library-with-booklane) | Preview and exchange EPUB files and reading progress over USB with a compatible Booklane Android build, and exchange versioned EPUB reading progress files |
+| [Booklane](USER-GUIDE.md#sync-your-library-with-booklane) | Preview and exchange EPUB files and reading progress over Wi-Fi or USB with a compatible Booklane Android build, and exchange versioned EPUB reading progress files |
+| [Copper & Paper](USER-GUIDE.md#install-a-theme) | Light theme with a copper accent |
+| [Lamp-lit Library](USER-GUIDE.md#install-a-theme) | Textured dark theme and **Focus library search** sidebar command |
 
-First-party plugin files contain executable modules built and tested with Passalibre. The app checks their size and SHA-256 against pins generated at build time, including for files installed offline. Community extensions can contribute themes and commands using the manifest contract below.
+First-party integrations contain executable modules built and tested with Passalibre. First-party themes contain declarative manifests and any stylesheets or images they use. The app checks their size and SHA-256 against pins generated at build time, including for files installed offline. Community extensions can contribute themes and commands using the manifest contract below.
+
+The legacy theme IDs `examples.copper` and `examples.lamp-lit` are reserved for the official packages. Passalibre leaves existing files for those IDs in the extensions folder and ignores them. Install the matching official plugin to use the theme again.
 
 ## Community extension manifests
 
@@ -24,7 +28,7 @@ Copy a JSON file to the library's `extensions/` folder and restart Passalibre. I
 | `kind` | `theme` or `command` for the original single-contribution form |
 | `contributions` | Array of 1 to 20 contribution objects for a multi-contribution manifest. Use this field in place of a top-level `kind` |
 
-Each array entry has an `id`, `name`, `kind`, and the fields for its contribution. Its registry ID is the manifest ID followed by a dot and the entry ID, such as `examples.lamp-lit.theme`. Single-contribution manifests retain their original IDs. Qualified IDs are at most 80 characters.
+Each array entry has an `id`, `name`, `kind`, and the fields for its contribution. Its registry ID is the manifest ID followed by a dot and the entry ID, such as `example.paper.theme`. Single-contribution manifests retain their original IDs. Qualified IDs are at most 80 characters.
 
 ## Themes
 
@@ -46,17 +50,17 @@ Each override is a six-digit RGB hex color. The renderer maps these roles to the
 
 The `action` field accepts `focus-search` or `clear-search`. These commands act on the active library tab.
 
-Try [Lamp-lit Library](../examples/plugins/lamp-lit-library.json) for a palette and command in one manifest, or [Copper & Paper](../examples/plugins/copper-theme.json) and [Clear library search](../examples/plugins/clear-search.json) for the original format. To remove a plugin, take its manifest out of the folder and restart.
+The [Clear library search](../examples/plugins/clear-search.json) example uses the single-contribution format. To remove a community extension, take its manifest out of the folder and restart.
 
 ### Local stylesheets and images
 
-A theme can set `stylesheet` to a local CSS basename and `assets` to a list of local image basenames. Place those files in the direct subdirectory named after the root manifest ID, as in the Lamp-lit Library example.
+A theme can set `stylesheet` to a local CSS basename and `assets` to a list of local image basenames. Place those files in the direct subdirectory named after the root manifest ID. A manifest with ID `example.paper` might use this layout.
 
 ```text
 extensions/
-  lamp-lit-library.json
-  examples.lamp-lit/
-    lamp-lit.css
+  paper-theme.json
+  example.paper/
+    theme.css
     paper.png
 ```
 

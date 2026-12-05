@@ -8,6 +8,8 @@ const descriptions: Record<OfficialPluginId, string> = {
   hardcover: 'Look up book metadata in the Hardcover catalog.',
   'android-folder-sync': 'Copy EPUBs and PDFs between your library and an Android folder over USB.',
   booklane: 'Sync EPUBs and reading progress with Booklane for Android.',
+  'copper-paper': 'A light theme with a copper accent. Choose it under Appearance after installing.',
+  'lamp-lit-library': 'A warm dark theme with a paper texture. Choose it under Appearance after installing.',
 }
 
 export function PluginsDialog({
@@ -41,11 +43,11 @@ export function PluginsDialog({
     }
   }
 
-  const pluginActions = {
+  const pluginActions: Partial<Record<OfficialPluginId, { label: string; open: () => void }>> = {
     hardcover: { label: 'Hardcover settings…', open: () => openPlugin('hardcover') },
     'android-folder-sync': { label: 'Android Folder Sync…', open: openAndroidSync },
     booklane: { label: 'Booklane…', open: openBooklane },
-  } satisfies Record<OfficialPluginId, { label: string; open: () => void }>
+  }
 
   return <WorkspaceDialog title="Plugins" className="plugins-dialog"
     description="Official plugins from Booklane Labs. Choose Install to download and enable a plugin."
@@ -78,7 +80,7 @@ export function PluginsDialog({
                     onClick={() => void changePlugins(() => api.setOfficialPluginEnabled(id, !enabled))}>{enabled ? 'Disable' : 'Enable'}</button>
                   <button type="button" className="outline" disabled={pluginsWorking}
                     aria-label={`Remove ${name}`} onClick={() => void changePlugins(() => api.removeOfficialPlugin(id))}>Remove</button>
-                  {enabled && <button type="button" className="outline" disabled={pluginsWorking} onClick={event => {
+                  {enabled && action && <button type="button" className="outline" disabled={pluginsWorking} onClick={event => {
                     event.currentTarget.focus({ preventScroll: true })
                     action.open()
                   }}>{action.label}</button>}

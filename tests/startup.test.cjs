@@ -743,11 +743,11 @@ test('download starts with the embedded ISBN and applies selected corrections af
   }
 })
 
-test('a separate Plugins dialog lists the three official downloads and preserves opt-in actions', async () => {
+test('a separate Plugins dialog lists official downloads and preserves opt-in actions', async () => {
   const api = workspaceFixture([
     { id: '1', title: 'Harbor Atlas', authors: ['Ada Grove'], importedAt: '2026-12-04T00:00:00.000Z' },
   ])
-  const plugins = ['booklane', 'android-folder-sync', 'hardcover']
+  const plugins = ['booklane', 'android-folder-sync', 'hardcover', 'copper-paper', 'lamp-lit-library']
     .map(id => ({ id, installed: false, enabled: false }))
   const changes = []
   api.getNetworkProxy = async () => ({ mode: 'system' })
@@ -803,7 +803,7 @@ test('a separate Plugins dialog lists the three official downloads and preserves
       const dialog = query('.plugins-dialog')
       match(dialog?.querySelector('.dialog-heading p')?.textContent ?? '', /Official plugins from Booklane Labs/)
       deepEqual([...dialog.querySelectorAll('.official-plugin strong')].map(item => item.textContent),
-        ['Hardcover', 'Android Folder Sync', 'Booklane'])
+        ['Hardcover', 'Android Folder Sync', 'Booklane', 'Copper & Paper', 'Lamp-lit Library'])
       ok(dialog.querySelector('.dialog-actions button'))
     })
     equal(Boolean(button('Hardcover settings…')), false)

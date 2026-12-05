@@ -868,6 +868,17 @@ function App({ api }: { api: DesktopApi }) {
     }
   }
 
+  async function refreshPluginWorkspace() {
+    await loadOfficialPlugins()
+    try {
+      const result = await api.workspace()
+      setWorkspace(result)
+      setTheme(result.themes.find(item => item.id === result.themeId) ?? defaultTheme)
+    } catch {
+      setNotice({ tone: 'error', text: 'Could not refresh the available themes.' })
+    }
+  }
+
   function runCommand(command: ExtensionCommand) {
     if (command.action === 'clear-search') setQuery('')
     search.current?.focus()
@@ -1148,7 +1159,7 @@ function App({ api }: { api: DesktopApi }) {
         canOpen={hasTabSpace(session)} change={changeSavedViews} open={openSavedView} close={() => setSavedViewsOpen(false)} />}
       {settingsOpen && <NetworkSettings api={api} close={() => setSettingsOpen(false)} />}
       {pluginsOpen && <PluginsDialog api={api} close={() => setPluginsOpen(false)} openPlugin={setPluginSettings}
-        officialPlugins={officialPlugins} pluginsLoadFailed={pluginsLoadFailed} refreshPlugins={loadOfficialPlugins}
+        officialPlugins={officialPlugins} pluginsLoadFailed={pluginsLoadFailed} refreshPlugins={refreshPluginWorkspace}
         openAndroidSync={() => setAndroidSyncOpen(true)} openBooklane={() => setBooklaneOpen(true)} />}
       {booklaneEnabled && booklaneOpen && <BooklaneSettings api={api} close={() => setBooklaneOpen(false)} />}
       {booklaneEnabled && booklaneSyncOpen && <BooklaneLibrarySync api={api} currentId={selected} currentTitle={book?.title}

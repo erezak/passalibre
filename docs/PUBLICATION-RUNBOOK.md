@@ -50,3 +50,7 @@ The preview uses unsigned Windows and non-notarized macOS builds. The [installat
 ### Preview 2 plugin downloads
 
 The Preview 2 release uses the same package, audit, and secret-scanning checks. Each platform build stages its three first-party plugin files, and the publisher requires byte-for-byte agreement across Linux, macOS, and Windows before adding them to the release checksums. The public site and catalog reference the versioned release URLs.
+
+### Preview 5 theme downloads
+
+Preview 5 adds Copper & Paper and Lamp-lit Library to the versioned plugin catalog. The publisher requires exactly five plugin packages for each platform, verifies their IDs and release version, and checks that the corresponding packages are byte-for-byte identical across the three platform builds. It adds all five plugin files to the published release checksums.

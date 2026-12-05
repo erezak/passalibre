@@ -10,8 +10,7 @@ import { bookFilterOptionLimit, bookIdPattern, bookPageSize, isBookFormat, legac
 import { bookStoragePath, isStoppedProcess, managedBookPath, reconcilePendingCopies, removeEmptyBookFolder, removeInterruptedBook, removeUnindexedFile, requireDirectory, stagedBookPath } from './book-storage.js'
 import { inspectEpub, readCoverImage, validateCoverImage, type Cover } from './epub.js'
 import { booklaneSection, readEpubAtPercentage, readEpubChapter, readEpubForPrint } from './epub-reader.js'
-import { loadExtensions } from './extensions.js'
-import { readThemeImage } from './theme-styles.js'
+import { loadExtensions, withOfficialThemes, type OfficialThemePackage } from './extensions.js'
 import { isBookIsbn } from '../shared/metadata-lookup.js'
 import { indexBooklaneEditions, type BooklaneEdition } from './booklane-editions.js'
 
@@ -163,11 +162,15 @@ export class Catalog {
   private bookCount: number | undefined
   private matchingCount: { key: string; total: number } | undefined
 
+  private extensions: Awaited<ReturnType<typeof loadExtensions>>
+  private officialThemeUpdates = Promise.resolve()
+
   private constructor(
     private readonly database: DatabaseSync,
     private readonly booksFolder: string,
-    private readonly extensions: Awaited<ReturnType<typeof loadExtensions>>,
+    private readonly localExtensions: Awaited<ReturnType<typeof loadExtensions>>,
   ) {
+    this.extensions = localExtensions
     database.function('book_search_key', { deterministic: true }, value =>
       typeof value === 'string' ? searchKey(value) : null)
     database.function('book_import_identity', { deterministic: true }, value =>
@@ -528,6 +531,15 @@ export class Catalog {
     return { bookCount: this.countAllBooks(), themes, themeId, commands, extensionErrors: errors }
   }
 
+  setOfficialThemes(packages: OfficialThemePackage[]) {
+    const update = this.officialThemeUpdates.then(async () => {
+      this.extensions = await withOfficialThemes(this.localExtensions, packages)
+      return this.workspace()
+    })
+    this.officialThemeUpdates = update.then(() => {}, () => {})
+    return update
+  }
+
   setTheme(id: string) {
     if (!this.extensions.themes.some(theme => theme.id === id)) throw new Error('Unknown theme.')
     this.database.prepare("INSERT OR REPLACE INTO settings VALUES ('theme', ?)").run(id)
@@ -539,8 +551,7 @@ export class Catalog {
     if (asset === undefined) {
       return { bytes: new TextEncoder().encode(resources.css), mime: 'text/css; charset=utf-8' }
     }
-    if (!resources.assets.has(asset)) return null
-    return readThemeImage(resources.directory, asset)
+    return resources.readImage(asset)
   }
 
   cover(id: string, revision?: number): Cover | undefined {
