@@ -9,6 +9,6 @@
 
 ## Scoped packaging changes
 
-Keep the four overrides pinned to the affected consumer versions. Remove them when maintained upstream packages adopt patched, compatible versions. The node-gyp patch adapts its checksummed header stream to tar 8's explicit `input` API. Recheck the archive regression and every distribution when either package changes.
+Keep the overrides pinned to the affected consumer versions. Remove them when maintained upstream packages adopt patched, compatible versions. The node-gyp patch adapts its checksummed header stream to tar 8's explicit `input` API. The ASAR and rimraf patches adapt their glob calls to the patched glob 14 API. These consumers are build dependencies. Recheck the archive and cleanup regression script and every distribution when these packages change. See [the glob advisory](https://github.com/advisories/GHSA-c6wh-w8c3-cv3g).
 
 References: [pnpm 11 settings](https://pnpm.io/11.x/settings), [pnpm SBOM command](https://pnpm.io/11.x/cli/sbom), [Microsoft Windows package target](https://www.electron.build/v26/docs/nsis/), [tar 8 API](https://github.com/isaacs/node-tar/tree/v8.0.4).

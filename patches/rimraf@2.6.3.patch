@@ -1,0 +1,49 @@
+diff --git a/rimraf.js b/rimraf.js
+--- a/rimraf.js
++++ b/rimraf.js
+@@ -7,10 +7,7 @@
+ var glob = require("glob")
+ var _0666 = parseInt('666', 8)
+ 
+-var defaultGlobOpts = {
+-  nosort: true,
+-  silent: true
+-}
++var defaultGlobOpts = { windowsPathsNoEscape: process.platform === "win32" }
+ 
+ // for EMFILE handling
+ var timeout = 0
+@@ -59,14 +56,14 @@
+   var errState = null
+   var n = 0
+ 
+-  if (options.disableGlob || !glob.hasMagic(p))
++  if (options.disableGlob || !glob.hasMagic(p, options.glob))
+     return afterGlob(null, [p])
+ 
+   options.lstat(p, function (er, stat) {
+     if (!er)
+       return afterGlob(null, [p])
+ 
+-    glob(p, options.glob, afterGlob)
++    glob.glob(p, options.glob).then(function (paths) { afterGlob(null, paths) }, afterGlob)
+   })
+ 
+   function next (er) {
+@@ -270,14 +267,14 @@
+ 
+   var results
+ 
+-  if (options.disableGlob || !glob.hasMagic(p)) {
++  if (options.disableGlob || !glob.hasMagic(p, options.glob)) {
+     results = [p]
+   } else {
+     try {
+       options.lstatSync(p)
+       results = [p]
+     } catch (er) {
+-      results = glob.sync(p, options.glob)
++      results = glob.globSync(p, options.glob)
+     }
+   }
+ 
