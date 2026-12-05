@@ -4,9 +4,9 @@ Passalibre is an independent, local-first personal ebook library: a beautiful pl
 
 This roadmap describes direction, not a delivery schedule. The “Next” priorities are proposals for discussion, not approved milestones or promises. Current behavior and practical limitations are documented in [Limitations](LIMITATIONS.md) and the [user guide](USER-GUIDE.md).
 
-## Now — v0.1 MVP
+## Now — v0.1 public preview
 
-The current MVP provides a working local collection and desktop workspace:
+The current public preview provides a working local collection and desktop workspace:
 
 - **Import and organize:** Import EPUB 2/3 books individually or from folders, optionally including subfolders. Passalibre preserves the source and stores a managed copy, recognizes exact duplicate bytes, offers duplicate review for matching titles and authors, and groups files in per-book folders.
 - **Browse a collection:** Use a cover grid or compact list, search catalog text, discover and filter by author, series, or tag, and sort by title or date added. Open named saved views or independent workspace tabs with saved searches, selections, layouts, and scroll positions.
