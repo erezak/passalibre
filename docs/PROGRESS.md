@@ -2,6 +2,10 @@
 
 This is a historical implementation log. Statements about planned or remaining work describe the project at the time each slice was recorded; they are not current status. For present capabilities and limitations, see the [README](../README.md), [roadmap](ROADMAP.md), and [limitations](LIMITATIONS.md).
 
+## Theme conflicts in Preview 6
+
+Manually installed theme files use the community extension loader. If an enabled official theme and a manually installed copy share an ID, Passalibre reports the usual duplicate-extension error. [Remove old copies manually](USER-GUIDE.md#remove-manually-installed-theme-copies) to switch to the official plugin. Preview 6 keeps the same five plugin packages as Preview 5.
+
 ## Official themes in Preview 5
 
 Copper & Paper and Lamp-lit Library install through **Plugins** in current source builds. Lamp-lit Library keeps its textured dark palette and **Focus library search** command. The legacy example IDs are reserved, and the loader leaves manually copied files in place. The Preview 5 workflow stages five version-matched plugin packages alongside the desktop installers. See [plugin setup](USER-GUIDE.md#install-optional-plugins).

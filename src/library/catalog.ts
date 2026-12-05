@@ -10,7 +10,7 @@ import { bookFilterOptionLimit, bookIdPattern, bookPageSize, isBookFormat, legac
 import { bookStoragePath, isStoppedProcess, managedBookPath, reconcilePendingCopies, removeEmptyBookFolder, removeInterruptedBook, removeUnindexedFile, requireDirectory, stagedBookPath } from './book-storage.js'
 import { inspectEpub, readCoverImage, validateCoverImage, type Cover } from './epub.js'
 import { booklaneSection, readEpubAtPercentage, readEpubChapter, readEpubForPrint } from './epub-reader.js'
-import { loadExtensions, withOfficialThemes, type OfficialThemePackage } from './extensions.js'
+import { loadExtensions, type OfficialThemePackage } from './extensions.js'
 import { isBookIsbn } from '../shared/metadata-lookup.js'
 import { indexBooklaneEditions, type BooklaneEdition } from './booklane-editions.js'
 
@@ -162,15 +162,14 @@ export class Catalog {
   private bookCount: number | undefined
   private matchingCount: { key: string; total: number } | undefined
 
-  private extensions: Awaited<ReturnType<typeof loadExtensions>>
   private officialThemeUpdates = Promise.resolve()
 
   private constructor(
     private readonly database: DatabaseSync,
     private readonly booksFolder: string,
-    private readonly localExtensions: Awaited<ReturnType<typeof loadExtensions>>,
+    private readonly extensionsFolder: string,
+    private extensions: Awaited<ReturnType<typeof loadExtensions>>,
   ) {
-    this.extensions = localExtensions
     database.function('book_search_key', { deterministic: true }, value =>
       typeof value === 'string' ? searchKey(value) : null)
     database.function('book_import_identity', { deterministic: true }, value =>
@@ -285,7 +284,7 @@ export class Catalog {
       }
       database.exec('COMMIT')
       await mkdir(extensionsFolder, { recursive: true })
-      return new Catalog(database, booksFolder, await loadExtensions(extensionsFolder))
+      return new Catalog(database, booksFolder, extensionsFolder, await loadExtensions(extensionsFolder))
     } catch (error) {
       database.close()
       throw error
@@ -533,7 +532,7 @@ export class Catalog {
 
   setOfficialThemes(packages: OfficialThemePackage[]) {
     const update = this.officialThemeUpdates.then(async () => {
-      this.extensions = await withOfficialThemes(this.localExtensions, packages)
+      this.extensions = await loadExtensions(this.extensionsFolder, packages)
       return this.workspace()
     })
     this.officialThemeUpdates = update.then(() => {}, () => {})

@@ -1,0 +1,123 @@
+name: Publish v0.1.0-preview.6
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'docs/releases/v0.1.0-preview.6.md'
+
+permissions:
+  contents: read
+
+concurrency: passalibre-preview-6
+
+jobs:
+  packages:
+    uses: ./.github/workflows/ci.yml
+    with:
+      preview-downloads: true
+      preview-plugins: true
+
+  audit:
+    uses: ./.github/workflows/dependencies.yml
+
+  scan:
+    uses: ./.github/workflows/secrets.yml
+
+  publish:
+    needs: [packages, audit, scan]
+    if: github.repository == 'erezak/passalibre' && github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_REPO: ${{ github.repository }}
+      RELEASE_TAG: v0.1.0-preview.6
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: passalibre-preview-*
+          path: ${{ runner.temp }}/preview-input
+      - name: Verify exact packaged and smoke-tested bytes
+        run: node scripts/prepare-preview.cjs "$RUNNER_TEMP/preview-input" "$RUNNER_TEMP/preview-assets"
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: passalibre-plugins-*
+          path: ${{ runner.temp }}/plugin-input
+      - name: Verify compatibility with published Preview 5 plugins
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "v$(jq -r .version "$GITHUB_WORKSPACE/package.json")" = "$RELEASE_TAG"
+          plugin_input="$RUNNER_TEMP/plugin-input"
+          plugins=(hardcover android-folder-sync booklane copper-paper lamp-lit-library)
+          for platform in Linux-X64 macOS-ARM64 Windows-X64; do
+            directory="$plugin_input/passalibre-plugins-$platform"
+            test -d "$directory"
+            test "$(find "$directory" -mindepth 1 -maxdepth 1 | wc -l)" -eq "${#plugins[@]}"
+          done
+          gh api "repos/$GH_REPO/releases/tags/v0.1.0-preview.5" > "$RUNNER_TEMP/preview-5-release.json"
+          for plugin in "${plugins[@]}"; do
+            name="$plugin.passalibre-plugin.json"
+            linux_file="$plugin_input/passalibre-plugins-Linux-X64/$name"
+            test -s "$linux_file"
+            cmp "$linux_file" "$plugin_input/passalibre-plugins-macOS-ARM64/$name"
+            cmp "$linux_file" "$plugin_input/passalibre-plugins-Windows-X64/$name"
+            digest="sha256:$(sha256sum "$linux_file" | cut -d' ' -f1)"
+            jq -e --arg name "$name" --arg digest "$digest" \
+              '.tag_name == "v0.1.0-preview.5" and .draft == false and any(.assets[]; .name == $name and .state == "uploaded" and .digest == $digest)' \
+              "$RUNNER_TEMP/preview-5-release.json" >/dev/null
+          done
+      - name: Publish versioned GitHub prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/preview-assets"
+          assets=(
+            Passalibre-macos-arm64.zip
+            Passalibre-windows-x64.exe
+            Passalibre-linux-x64.AppImage
+            SHA256SUMS.txt
+            build-evidence.json
+          )
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            echo "This version already has a release. Inspect it before retrying." >&2
+            exit 1
+          fi
+          existing_tag="$(git ls-remote --tags "https://github.com/$GH_REPO.git" "refs/tags/$RELEASE_TAG")"
+          if [ -n "$existing_tag" ]; then
+            echo "This version tag already exists." >&2
+            exit 1
+          fi
+          gh release create "$RELEASE_TAG" --target "$GITHUB_SHA" --title "Passalibre 0.1.0 Preview 6" \
+            --notes-file "$GITHUB_WORKSPACE/docs/releases/$RELEASE_TAG.md" --draft --prerelease --latest=false "${assets[@]}"
+          release_id="$(gh release view "$RELEASE_TAG" --json databaseId,targetCommitish,isDraft,isPrerelease |
+            jq -er --arg commit "$GITHUB_SHA" 'select(.targetCommitish == $commit and .isDraft and .isPrerelease).databaseId')"
+          test -n "$release_id"
+          gh api "repos/$GH_REPO/releases/$release_id/assets" > "$RUNNER_TEMP/preview-remote-assets.json"
+          jq -e --argjson count "${#assets[@]}" 'length == $count' "$RUNNER_TEMP/preview-remote-assets.json" >/dev/null
+          for name in "${assets[@]}"; do
+            expected="sha256:$(sha256sum "$name" | cut -d' ' -f1)"
+            jq -e --arg name "$name" --arg digest "$expected" \
+              'any(.[]; .name == $name and .state == "uploaded" and .digest == $digest)' \
+              "$RUNNER_TEMP/preview-remote-assets.json" >/dev/null
+          done
+          existing_tag="$(git ls-remote --tags "https://github.com/$GH_REPO.git" "refs/tags/$RELEASE_TAG")"
+          if [ -z "$existing_tag" ]; then
+            gh api --method POST "repos/$GH_REPO/git/refs" -f ref="refs/tags/$RELEASE_TAG" -f sha="$GITHUB_SHA" >/dev/null
+          fi
+          test "$(gh api "repos/$GH_REPO/commits/$RELEASE_TAG" --jq .sha)" = "$GITHUB_SHA"
+          gh release edit "$RELEASE_TAG" --draft=false --prerelease --latest=false
+          test "$(gh api "repos/$GH_REPO/commits/$RELEASE_TAG" --jq .sha)" = "$GITHUB_SHA"

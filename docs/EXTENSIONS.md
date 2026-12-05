@@ -2,7 +2,7 @@
 
 ## First-party plugins
 
-The **Plugins** item in the library toolbar opens a dialog with optional themes and integrations from Booklane Labs. Each plugin has a verified `.passalibre-plugin.json` download. Passalibre checks the file against the catalog built into that app version before enabling the plugin. If upgrading to Preview 5, reinstall the plugins you use from the **Plugins** dialog. The [public plugin catalog](https://erezak.github.io/passalibre/#plugins) links to the current release files.
+The **Plugins** item in the library toolbar opens a dialog with optional themes and integrations from Booklane Labs. Each plugin has a verified `.passalibre-plugin.json` download. Passalibre checks the file against the catalog built into that app version before enabling the plugin. Preview 6 uses the same five packages as Preview 5. The [public plugin catalog](https://erezak.github.io/passalibre/#plugins) links to those files.
 
 | Plugin | Capabilities |
 | --- | --- |
@@ -14,7 +14,7 @@ The **Plugins** item in the library toolbar opens a dialog with optional themes 
 
 First-party integrations contain executable modules built and tested with Passalibre. First-party themes contain declarative manifests and any stylesheets or images they use. The app checks their size and SHA-256 against pins generated at build time, including for files installed offline. Community extensions can contribute themes and commands using the manifest contract below.
 
-The legacy theme IDs `examples.copper` and `examples.lamp-lit` are reserved for the official packages. Passalibre leaves existing files for those IDs in the extensions folder and ignores them. Install the matching official plugin to use the theme again.
+Manually installed copies of Copper & Paper and Lamp-lit Library use the regular community extension loader. If the matching official plugin is enabled, the shared ID produces the standard duplicate-extension error. To switch to the official theme, [remove the manually installed copy](USER-GUIDE.md#remove-manually-installed-theme-copies).
 
 ## Community extension manifests
 

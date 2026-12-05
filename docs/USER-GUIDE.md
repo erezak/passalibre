@@ -68,13 +68,19 @@ Choose **Download cover…** in **Book details** or under **More book actions �
 
 Open **Plugins** beside **Settings** in the library toolbar. The dialog lists the official themes and integrations from Booklane Labs. Choose **Install** for the plugin you want. You can also download a `.passalibre-plugin.json` file from the [plugin catalog](https://erezak.github.io/passalibre/#plugins) and choose **Install from file…**. When building from source, use the matching files generated under `release/plugins/` by `corepack pnpm build`.
 
-Choose **Disable** to hide a plugin’s theme or actions. Choose **Enable** to resume using it, or **Remove** to uninstall it. If upgrading to Preview 5, reinstall the plugins you use to get the version that matches the new app. See the [extension documentation](EXTENSIONS.md) for the plugin and theme formats.
+Choose **Disable** to hide a plugin’s theme or actions. Choose **Enable** to resume using it, or **Remove** to uninstall it. Preview 6 uses the same plugin packages as Preview 5. If upgrading from Preview 5, keep your installed plugins. If upgrading from an earlier preview, install the plugins you use from the dialog. See the [extension documentation](EXTENSIONS.md) for the plugin and theme formats.
 
 ### Install a theme
 
 In **Plugins**, install **Copper & Paper** for a light palette with a copper accent, or **Lamp-lit Library** for a textured dark palette and the **Focus library search** sidebar command. Select the installed theme under **Appearance**.
 
-If you previously used either theme, install its official plugin to restore your saved selection. While the selected theme’s plugin is unavailable or disabled, Passalibre displays Parchment. Old manually copied manifests and assets stay on disk, and Passalibre no longer loads them.
+### Remove manually installed theme copies
+
+If you previously installed either theme by copying its files, Passalibre loads that copy as a community extension. Enabling the matching official plugin while the manual copy is present produces a duplicate extension ID error. To use the official version, remove the manual copy yourself.
+
+1. Choose **Open extensions folder** in the sidebar, then close Passalibre.
+2. For **Copper & Paper**, delete `copper-theme.json`. For **Lamp-lit Library**, delete `lamp-lit-library.json` and the `examples.lamp-lit` folder.
+3. Reopen Passalibre. In **Plugins**, install or enable the official theme, then choose it under **Appearance**.
 
 ### Connect Hardcover
 
