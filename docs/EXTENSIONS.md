@@ -2,7 +2,7 @@
 
 ## First-party plugins
 
-The **Plugins** item in the library toolbar opens a dialog with three opt-in integrations from Booklane Labs. Each integration has a verified `.passalibre-plugin.json` download. Preview 3 accepts the same plugin files as Preview 2. Passalibre checks the file against the catalog built into that app version before enabling the integration. The [public plugin catalog](https://erezak.github.io/passalibre/#plugins) links to the release files.
+The **Plugins** item in the library toolbar opens a dialog with three opt-in integrations from Booklane Labs. Each integration has a verified `.passalibre-plugin.json` download. Passalibre checks the file against the catalog built into that app version before enabling the integration. If upgrading to Preview 4, reinstall the plugins you use from the **Plugins** dialog. The [public plugin catalog](https://erezak.github.io/passalibre/#plugins) links to the current release files.
 
 | Plugin | Capabilities |
 | --- | --- |
