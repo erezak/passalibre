@@ -222,10 +222,12 @@ button:focus-visible, input:focus-visible, select:focus-visible, .divider:focus-
 .lookup-error, .connection-test { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
 .network-settings p { margin: 0; color: var(--muted); }
 .network-settings .metadata-error { color: var(--error); }
-.official-plugins { margin-top: 20px; border-top: 1px solid var(--border); padding-top: 14px; }
-.official-plugins h3 { margin: 0 0 8px; font-size: 1rem; }
-.official-plugin { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; }
-.official-plugin span { margin-left: 5px; color: var(--muted); }
+.plugins-dialog { width: min(100% - 32px, 650px); }
+.official-plugin-list { list-style: none; margin: 0; padding: 0; }
+.official-plugin { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; }
+.official-plugin + .official-plugin { border-top: 1px solid var(--border); }
+.official-plugin-details p { margin: 3px 0; }
+.official-plugin-details span { color: var(--muted); font-size: 0.9rem; }
 .official-plugin-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .android-sync p { margin: 0; }
 .booklane-review { display: grid; gap: 6px; min-width: 0; }

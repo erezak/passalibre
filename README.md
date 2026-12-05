@@ -44,7 +44,7 @@ Your books and catalog live on your computer. Browsing, editing, and built-in re
 
 ## Make it your own
 
-Preview 2 offers optional first-party plugins for Hardcover metadata, Android Folder Sync, and Booklane. [Browse the plugin catalog](https://erezak.github.io/passalibre/#plugins) or [read the installation steps](docs/USER-GUIDE.md#install-optional-plugins).
+The **Plugins** dialog offers official plugins from Booklane Labs for Hardcover metadata, Android Folder Sync, and Booklane. [Browse the plugin catalog](https://erezak.github.io/passalibre/#plugins) or [read the installation steps](docs/USER-GUIDE.md#install-optional-plugins).
 
 Community extensions can add themes and a small set of library commands, such as focusing or clearing search. Themes can use custom palettes, scoped styles, and local image assets. Extensions use [declarative manifests](docs/EXTENSIONS.md). Passalibre does not run executable community plugins.
 

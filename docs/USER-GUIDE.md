@@ -66,13 +66,13 @@ Choose **Download cover…** in **Book details** or under **More book actions �
 
 ## Install optional plugins
 
-Open **Settings → Plugins** in Preview 2 or a current source build. Choose **Install** for the integration you want. You can also download a `.passalibre-plugin.json` file from the [Preview 2 plugin catalog](https://erezak.github.io/passalibre/#plugins) and choose **Install from file…**. When building from source, use the matching files generated under `release/plugins/` by `corepack pnpm build`.
+Open **Plugins** beside **Settings** in the library toolbar. The dialog lists the three official plugins from Booklane Labs. Choose **Install** for the integration you want. You can also download a `.passalibre-plugin.json` file from the [plugin catalog](https://erezak.github.io/passalibre/#plugins) and choose **Install from file…**. When building from source, use the matching files generated under `release/plugins/` by `corepack pnpm build`.
 
 On an installed plugin, choose **Disable** to hide its actions and stop using the integration. Choose **Enable** to resume, or **Remove** to uninstall it. See the [extension documentation](EXTENSIONS.md) for the plugin and theme formats.
 
 ### Connect Hardcover
 
-Open **Settings → Plugins → Hardcover settings…**. Choose **Sign in with Hardcover** and approve catalog access in your default browser. Passalibre encrypts the credentials using your OS credential store and keeps you signed in after restarting. It renews access when needed. **Disconnect** removes the saved credentials from this device. To revoke the app's authorization, use [Authorized Apps](https://hardcover.app/account/api/authorized-apps) in Hardcover.
+Open **Plugins → Hardcover settings…**. Choose **Sign in with Hardcover** and approve catalog access in your default browser. Passalibre encrypts the credentials using your OS credential store and keeps you signed in after restarting. It renews access when needed. **Disconnect** removes the saved credentials from this device. To revoke the app's authorization, use [Authorized Apps](https://hardcover.app/account/api/authorized-apps) in Hardcover.
 
 Linux requires an available desktop keyring. On macOS, rebuilding an unsigned development app may prompt for Keychain access again. Passalibre uses its selected proxy for OAuth token requests and metadata lookups. The default browser uses its own network settings during authorization.
 
@@ -100,10 +100,10 @@ For several books, choose **Select books**, pick the entries, and open **Export 
 
 ## Sync an Android folder
 
-Install **Android Folder Sync** from **Settings → Plugins**. Your Passalibre library is paired with one Android folder for each sync.
+Install **Android Folder Sync** from **Plugins** in the library toolbar. Your Passalibre library is paired with one Android folder for each sync.
 
 1. Install [Android SDK Platform-Tools](https://developer.android.com/tools/releases/platform-tools). Enable **USB debugging** in Android's developer options, connect one unlocked phone or tablet by USB, and approve debugging for the computer.
-2. Open **Settings → Plugins → Android Folder Sync…**. Choose `adb` (or `adb.exe` on Windows) inside Platform-Tools, then select **Refresh USB devices**.
+2. Open **Plugins → Android Folder Sync…**. Choose `adb` (or `adb.exe` on Windows) inside Platform-Tools, then select **Refresh USB devices**.
 3. Enter an existing folder in Android internal shared storage, such as `Books` or `Books/Reading`. Choose **Preview sync**. Passalibre checks the chosen Android folder and its subfolders, and compares them with your library.
 4. Review **Copy to Android**, **Import into Passalibre**, and **Skip conflicts**, then choose **Apply sync**. Missing catalog EPUBs and PDFs go into the chosen Android folder. New device EPUBs and PDFs become library entries, with EPUB metadata read from the file and PDF titles taken from the filename.
 
@@ -119,13 +119,13 @@ Files are copied directly into the chosen Android folder using the catalog title
 
 ## Sync your library with Booklane
 
-Install **Booklane** from **Settings → Plugins**. Choose **Sync with Booklane…** in the Passalibre toolbar. Pick the current book, the books checked with **Select books**, or **Entire library**. The entire-library preview also discovers EPUBs that exist only in Booklane. Uncheck copies you want to skip, and choose the direction for any reading positions to apply. The two apps keep their existing EPUBs when both have a copy.
+Install **Booklane** from **Plugins** in the library toolbar. Choose **Sync with Booklane…** in the Passalibre toolbar. Pick the current book, the books checked with **Select books**, or **Entire library**. The entire-library preview also discovers EPUBs that exist only in Booklane. Uncheck copies you want to skip, and choose the direction for any reading positions to apply. The two apps keep their existing EPUBs when both have a copy.
 
 Connect the Android device over USB, allow USB debugging, and point Passalibre to the Android SDK Platform-Tools `adb` executable. In a compatible Booklane build, open **Settings → Passalibre USB sync → Allow desktop sync**. Enter its temporary pairing code in Passalibre and choose **Preview sync**, then **Apply sync** from the desktop. The plugin uses the Booklane library directly. See the [USB sync contract](BOOKLANE-SYNC.md) for supported formats, safeguards and limits.
 
 ## Exchange Booklane reading progress
 
-The **Booklane** plugin supports file-based reading progress exchange. After installing the plugin, open **Settings → Plugins → Booklane…**. Booklane for Android needs a build that supports the [progress file format](BOOKLANE-PROGRESS.md). The plugin matches by ISBN first, then title, authors and edition, then exact EPUB bytes.
+The **Booklane** plugin supports file-based reading progress exchange. After installing the plugin, open **Plugins → Booklane…**. Booklane for Android needs a build that supports the [progress file format](BOOKLANE-PROGRESS.md). The plugin matches by ISBN first, then title, authors and edition, then exact EPUB bytes.
 
 - Choose **Export reading progress…** to save the current sections for the active EPUBs you have read in Passalibre.
 - Choose **Open progress file…** to review incoming sections. New positions are selected by default. Select a different existing section explicitly before choosing **Apply selected positions**. Matching sections keep their existing scroll positions.

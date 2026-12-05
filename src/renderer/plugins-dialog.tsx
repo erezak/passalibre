@@ -1,0 +1,93 @@
+import { useState } from 'react'
+import type { DesktopApi } from '../shared/contracts'
+import type { MetadataPluginId } from '../shared/included-plugins'
+import { officialPlugins as catalog, type OfficialPluginId, type OfficialPluginStatus } from '../shared/official-plugins'
+import { WorkspaceDialog } from './workspace-dialog'
+
+const descriptions: Record<OfficialPluginId, string> = {
+  hardcover: 'Look up book metadata in the Hardcover catalog.',
+  'android-folder-sync': 'Copy EPUBs and PDFs between your library and an Android folder over USB.',
+  booklane: 'Sync EPUBs and reading progress with Booklane for Android.',
+}
+
+export function PluginsDialog({
+  api, close, openPlugin, openAndroidSync, openBooklane, officialPlugins, pluginsLoadFailed, refreshPlugins,
+}: {
+  api: DesktopApi
+  close: () => void
+  openPlugin: (id: MetadataPluginId) => void
+  openAndroidSync: () => void
+  openBooklane: () => void
+  officialPlugins: OfficialPluginStatus[] | undefined
+  pluginsLoadFailed: boolean
+  refreshPlugins: () => Promise<void>
+}) {
+  const [pluginsWorking, setPluginsWorking] = useState(false)
+  const [pluginsError, setPluginsError] = useState('')
+
+  async function changePlugins(change?: () => Promise<unknown>) {
+    if (pluginsWorking) return
+    setPluginsWorking(true)
+    setPluginsError('')
+    try {
+      await change?.()
+    } catch (error) {
+      const detail = error && typeof error === 'object' && 'message' in error && typeof error.message === 'string'
+        ? error.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '') : ''
+      setPluginsError(detail || 'Could not change plugin settings.')
+    } finally {
+      await refreshPlugins()
+      setPluginsWorking(false)
+    }
+  }
+
+  const pluginActions = {
+    hardcover: { label: 'Hardcover settings…', open: () => openPlugin('hardcover') },
+    'android-folder-sync': { label: 'Android Folder Sync…', open: openAndroidSync },
+    booklane: { label: 'Booklane…', open: openBooklane },
+  } satisfies Record<OfficialPluginId, { label: string; open: () => void }>
+
+  return <WorkspaceDialog title="Plugins" className="plugins-dialog"
+    description="Official plugins from Booklane Labs. Choose Install to download and enable a plugin."
+    close={pluginsWorking ? undefined : close} actions={<>
+      <button type="button" className="outline" disabled={pluginsWorking || !api.installOfficialPluginFile}
+        onClick={() => void changePlugins(() => api.installOfficialPluginFile())}>Install from file…</button>
+      <button type="button" className="outline" disabled={pluginsWorking} data-dialog-focus onClick={close}>Close</button>
+    </>}>
+    <div className="official-plugins">
+      {pluginsError && <p className="metadata-error" role="alert">{pluginsError}</p>}
+      {pluginsLoadFailed ? <>
+        <p role="alert">Could not load plugin settings.</p>
+        <button type="button" className="outline" disabled={pluginsWorking}
+          onClick={() => void changePlugins()}>Retry</button>
+      </> : !officialPlugins ? <p role="status">Loading plugins…</p> : <>
+        <ul className="official-plugin-list" aria-label="Official plugins">
+          {catalog.map(({ id, name }) => {
+            const { installed, enabled, version } = officialPlugins.find(plugin => plugin.id === id) ?? {}
+            const action = pluginActions[id]
+            return <li className="official-plugin" key={id}>
+              <div className="official-plugin-details">
+                <strong>{name}</strong>
+                <p>{descriptions[id]}</p>
+                <span>{installed ? enabled ? 'Enabled' : 'Disabled' : 'Available to install'}{installed && version ? ` · ${version}` : ''}</span>
+              </div>
+              <div className="official-plugin-actions">
+                {!installed ? <button type="button" className="outline" disabled={pluginsWorking || !api.installOfficialPlugin}
+                  aria-label={`Install ${name}`} onClick={() => void changePlugins(() => api.installOfficialPlugin(id))}>Install</button> : <>
+                  <button type="button" className="outline" disabled={pluginsWorking} aria-label={`${enabled ? 'Disable' : 'Enable'} ${name}`}
+                    onClick={() => void changePlugins(() => api.setOfficialPluginEnabled(id, !enabled))}>{enabled ? 'Disable' : 'Enable'}</button>
+                  <button type="button" className="outline" disabled={pluginsWorking}
+                    aria-label={`Remove ${name}`} onClick={() => void changePlugins(() => api.removeOfficialPlugin(id))}>Remove</button>
+                  {enabled && <button type="button" className="outline" disabled={pluginsWorking} onClick={event => {
+                    event.currentTarget.focus({ preventScroll: true })
+                    action.open()
+                  }}>{action.label}</button>}
+                </>}
+              </div>
+            </li>
+          })}
+        </ul>
+      </>}
+    </div>
+  </WorkspaceDialog>
+}

@@ -12,6 +12,7 @@ import { BulkMetadata } from './bulk-metadata'
 import { BookConversion } from './book-conversion'
 import type { BulkMetadataChange } from '../shared/bulk-metadata'
 import { NetworkSettings } from './network-settings'
+import { PluginsDialog } from './plugins-dialog'
 import { BooklaneSettings } from './booklane-settings'
 import { BooklaneLibrarySync } from './booklane-library-sync'
 import { AndroidSync } from './android-sync'
@@ -403,6 +404,7 @@ function App({ api }: { api: DesktopApi }) {
   const [coverTarget, setCoverTarget] = useState<BookDetails>()
   const [conversionTarget, setConversionTarget] = useState<BookDetails>()
   const [bulkEdit, setBulkEdit] = useState<string[]>()
+  const [pluginsOpen, setPluginsOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [booklaneOpen, setBooklaneOpen] = useState(false)
   const [booklaneSyncOpen, setBooklaneSyncOpen] = useState(false)
@@ -936,6 +938,10 @@ function App({ api }: { api: DesktopApi }) {
             event.currentTarget.focus({ preventScroll: true })
             setSettingsOpen(true)
           }}>Settings</button>
+          <button type="button" className="quiet-control" aria-haspopup="dialog" onClick={event => {
+            event.currentTarget.focus({ preventScroll: true })
+            setPluginsOpen(true)
+          }}>Plugins</button>
         </div>
       </header>
       <div className="workarea">
@@ -1140,7 +1146,8 @@ function App({ api }: { api: DesktopApi }) {
       {filtersOpen && <LibraryFilters filters={filters} initialBrowse={browseFilter} loadOptions={api.bookFilterOptions} apply={applyFilters} close={() => setFiltersOpen(false)} />}
       {savedViewsOpen && <SavedViewsDialog views={savedViews} active={{ query, filters, sort, view }}
         canOpen={hasTabSpace(session)} change={changeSavedViews} open={openSavedView} close={() => setSavedViewsOpen(false)} />}
-      {settingsOpen && <NetworkSettings api={api} close={() => setSettingsOpen(false)} openPlugin={setPluginSettings}
+      {settingsOpen && <NetworkSettings api={api} close={() => setSettingsOpen(false)} />}
+      {pluginsOpen && <PluginsDialog api={api} close={() => setPluginsOpen(false)} openPlugin={setPluginSettings}
         officialPlugins={officialPlugins} pluginsLoadFailed={pluginsLoadFailed} refreshPlugins={loadOfficialPlugins}
         openAndroidSync={() => setAndroidSyncOpen(true)} openBooklane={() => setBooklaneOpen(true)} />}
       {booklaneEnabled && booklaneOpen && <BooklaneSettings api={api} close={() => setBooklaneOpen(false)} />}

@@ -739,7 +739,7 @@ test('download starts with the embedded ISBN and applies selected corrections af
   }
 })
 
-test('official plugin actions appear only after an explicit installation or enablement', async () => {
+test('a separate Plugins dialog lists the three official downloads and preserves opt-in actions', async () => {
   const api = workspaceFixture([
     { id: '1', title: 'Harbor Atlas', authors: ['Ada Grove'], importedAt: '2026-12-04T00:00:00.000Z' },
   ])
@@ -748,6 +748,7 @@ test('official plugin actions appear only after an explicit installation or enab
   const changes = []
   api.getNetworkProxy = async () => ({ mode: 'system' })
   api.officialPlugins = async () => plugins.map(plugin => ({ ...plugin }))
+  api.installOfficialPluginFile = async () => { changes.push(['install-file']); return false }
   api.installOfficialPlugin = async id => {
     changes.push(['install', id])
     Object.assign(plugins.find(plugin => plugin.id === id), { installed: true, enabled: true })
@@ -790,14 +791,23 @@ test('official plugin actions appear only after an explicit installation or enab
     await click('Select books')
     equal(Boolean(button('Send to Android…')), false)
     await click('Settings')
-    await until(() => ok(button('Install Hardcover')))
+    await until(() => ok(query('.network-settings')))
+    equal(Boolean(query('.official-plugin-list')), false)
+    await click('Close')
+    await click('Plugins')
+    await until(() => {
+      const dialog = query('.plugins-dialog')
+      match(dialog?.querySelector('.dialog-heading p')?.textContent ?? '', /Official plugins from Booklane Labs/)
+      deepEqual([...dialog.querySelectorAll('.official-plugin strong')].map(item => item.textContent),
+        ['Hardcover', 'Android Folder Sync', 'Booklane'])
+      ok(dialog.querySelector('.dialog-actions button'))
+    })
     equal(Boolean(button('Hardcover settings…')), false)
     equal(Boolean(button('Android Folder Sync…')), false)
     equal(Boolean(button('Booklane…')), false)
     deepEqual(changes, [])
-    const proxyMode = query('.network-settings select')
-    proxyMode.value = 'direct'
-    proxyMode.dispatchEvent(new window.Event('change', { bubbles: true }))
+    await click('Install from file…')
+    await until(() => deepEqual(changes, [['install-file']]))
 
     await click('Install Booklane')
     await until(() => ok(button('Sync with Booklane…')))
@@ -820,15 +830,14 @@ test('official plugin actions appear only after an explicit installation or enab
     await until(() => equal(Boolean(button('Send to Android…')), false))
     await click('Install Hardcover')
     await until(() => ok(button('Hardcover settings…')))
-    equal(query('.network-settings select').value, 'direct')
     await click('Close')
     await click('Done selecting')
     await metadataSources(['Open Library', 'Hardcover'])
-    await click('Settings')
+    await click('Plugins')
     await click('Disable Hardcover')
     await click('Close')
     await metadataSources(['Open Library'])
-    deepEqual(changes, [['install', 'booklane'], ['enable', 'booklane', false],
+    deepEqual(changes, [['install-file'], ['install', 'booklane'], ['enable', 'booklane', false],
       ['enable', 'booklane', true], ['remove', 'booklane'],
       ['install', 'android-folder-sync'], ['enable', 'android-folder-sync', false],
       ['install', 'hardcover'], ['enable', 'hardcover', false]])
@@ -880,7 +889,7 @@ test('Booklane progress previews conflicts and preserves same-section scroll', a
     control.click()
   }
   try {
-    await click('Settings')
+    await click('Plugins')
     await click('Booklane…')
     await click('Open progress file…')
     await until(() => {
@@ -928,7 +937,7 @@ test('Android Folder Sync requires an explicit preview and reports copy outcomes
     action.click()
   }
   try {
-    await click('Settings')
+    await click('Plugins')
     await click('Android Folder Sync…')
     await until(() => equal(button('Preview sync')?.disabled, true))
     deepEqual(calls, [])
@@ -947,7 +956,7 @@ test('Android Folder Sync requires an explicit preview and reports copy outcomes
     await until(() => equal(window.document.querySelector('.home-nav small')?.textContent, '2'))
     dialog.querySelector('footer button').click()
     await until(() => equal(Boolean(window.document.querySelector('.android-sync')), false))
-    window.document.querySelector('dialog footer button').click()
+    window.document.querySelector('.plugins-dialog footer [data-dialog-focus]').click()
     await until(() => equal(Boolean(window.document.querySelector('.workspace-dialog')), false))
     await click('Select books')
     const tile = await until(() => {
@@ -1170,8 +1179,8 @@ test('Hardcover settings start, cancel, and finish browser sign-in', async () =>
   const window = await bootWorkspace(api)
   const button = name => [...window.document.querySelectorAll('button')].find(item => item.textContent.trim() === name)
   try {
-    await until(() => ok(button('Settings')))
-    button('Settings').click()
+    await until(() => ok(button('Plugins')))
+    button('Plugins').click()
     await until(() => ok(button('Hardcover settings…')))
     button('Hardcover settings…').click()
     await until(() => equal(button('Sign in with Hardcover')?.disabled, false))
