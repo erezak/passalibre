@@ -87,7 +87,7 @@ body:
       label: Screenshots or sanitized diagnostics (optional)
       description: The user guide explains where to find application.log. Do not attach the whole log; share only a small, relevant excerpt after removing personal data and secrets. Attach only material you can redistribute.
       placeholder: |
-        To find application.log, choose Open extensions folder in the sidebar and go up one folder. The log is alongside the library folder.
+        To find application.log, see the application data paths in the user guide: https://github.com/erezak/passalibre/blob/main/docs/USER-GUIDE.md#back-up-or-move-your-library
     validations:
       required: false
   - type: textarea

@@ -1500,6 +1500,8 @@ test('reconciles interrupted copies and loads external themes and commands besid
   const existing = await Catalog.open(library)
   existing.close()
   const extensions = join(library, 'extensions')
+  await rejects(readdir(extensions), { code: 'ENOENT' })
+  await mkdir(extensions)
   const books = join(library, 'books')
   const pending = '02345678-1234-4abc-a123-123456789abc.pending'
   const livePending = `02345678-1234-4abc-a123-123456789abc.${process.pid}.pending`
@@ -1574,6 +1576,7 @@ test('registers declarative multi-contribution plugins and rejects an invalid pa
   const initial = await Catalog.open(library)
   initial.close()
   const extensions = join(library, 'extensions')
+  await mkdir(extensions)
   const example = {
     id: 'tests.shelf', name: 'Test Shelf', apiVersion: 1,
     contributions: [
@@ -1634,7 +1637,7 @@ test('registers declarative multi-contribution plugins and rejects an invalid pa
   }
 })
 
-test('ignores legacy official theme copies and loads enabled official assets', async t => {
+test('registers manually copied themes and reports duplicates when an official theme is enabled', async t => {
   const { library } = await workspace(t)
   const extensions = join(library, 'extensions')
   const lampSource = join(__dirname, '../resources/official-plugins/lamp-lit-library')
@@ -1646,25 +1649,30 @@ test('ignores legacy official theme copies and loads enabled official assets', a
     readFile(join(lampSource, 'lamp-lit.css'), 'utf8'),
     readFile(join(lampSource, 'paper.png')),
   ])
+  const manualCss = css.replace('#aa825b', '#123456')
   await Promise.all([
     copyFile(join(copperSource, 'manifest.json'), join(extensions, 'copper-theme.json')),
     writeFile(join(extensions, 'lamp-lit-library.json'), manifest),
-    writeFile(join(lampAssets, 'lamp-lit.css'), css),
+    writeFile(join(lampAssets, 'lamp-lit.css'), manualCss),
     writeFile(join(lampAssets, 'paper.png'), image),
   ])
 
   const catalog = await Catalog.open(library)
   const lampId = 'examples.lamp-lit.theme'
   try {
-    equal(catalog.workspace().themes.some(theme => theme.id === lampId || theme.id === 'examples.copper'), false)
-    deepEqual(catalog.workspace().commands, [])
+    ok(catalog.workspace().themes.some(theme => theme.id === lampId))
+    ok(catalog.workspace().themes.some(theme => theme.id === 'examples.copper'))
+    deepEqual(catalog.workspace().commands.map(command => command.id), ['examples.lamp-lit.search'])
     equal(catalog.workspace().extensionErrors.length, 0)
-    equal(await catalog.themeResource(lampId, 'paper.png'), null)
+    match(Buffer.from((await catalog.themeResource(lampId)).bytes).toString(), /#123456/)
+    deepEqual(Buffer.from((await catalog.themeResource(lampId, 'paper.png')).bytes), image)
     const official = {
       manifestId: 'examples.lamp-lit',
       files: { 'manifest.json': manifest, 'lamp-lit.css': css, 'paper.png': image.toString('base64') },
     }
     await catalog.setOfficialThemes([official])
+    equal(catalog.workspace().themes.filter(theme => theme.id === lampId).length, 1)
+    deepEqual(catalog.workspace().extensionErrors, ['lamp-lit-library.json: Duplicate extension ID.'])
     const lamp = catalog.workspace().themes.find(theme => theme.id === lampId)
     equal(lamp.colors.bg, '#211c19')
     equal(lamp.hasStylesheet, true)
@@ -1672,10 +1680,20 @@ test('ignores legacy official theme copies and loads enabled official assets', a
     equal(catalog.workspace().themeId, lampId)
     const style = await catalog.themeResource(lampId)
     ok(Buffer.from(style.bytes).toString().includes('passalibre-theme://theme/examples.lamp-lit.theme/assets/paper.png'))
+    match(Buffer.from(style.bytes).toString(), /#aa825b/)
     const paper = await catalog.themeResource(lampId, 'paper.png')
     equal(paper.mime, 'image/png')
     deepEqual(Buffer.from(paper.bytes), image)
     equal(await catalog.themeResource(lampId, '../paper.png'), null)
+    await catalog.setOfficialThemes([])
+    equal(catalog.workspace().themeId, lampId)
+    equal(catalog.workspace().extensionErrors.length, 0)
+    match(Buffer.from((await catalog.themeResource(lampId)).bytes).toString(), /#123456/)
+    equal(await readFile(join(extensions, 'lamp-lit-library.json'), 'utf8'), manifest)
+    await rm(join(extensions, 'lamp-lit-library.json'))
+    await catalog.setOfficialThemes([official])
+    equal(catalog.workspace().themeId, lampId)
+    equal(catalog.workspace().extensionErrors.length, 0)
     await catalog.setOfficialThemes([])
     equal(catalog.workspace().themeId, 'passalibre.light')
     equal(catalog.workspace().themes.some(theme => theme.id === lampId), false)
@@ -1710,6 +1728,7 @@ test('theme stylesheets reject forbidden rules, files and undeclared images', as
   const initial = await Catalog.open(library)
   initial.close()
   const extensions = join(library, 'extensions')
+  await mkdir(extensions)
   const tex = [
     ['remote', '.workspace { background-image: url("https://example.invalid/image.png"); }'],
     ['unknown', '.workspace { background-image: url("not-declared.png"); }'],

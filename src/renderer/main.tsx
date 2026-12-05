@@ -384,6 +384,7 @@ function App({ api }: { api: DesktopApi }) {
   const narrowed = Boolean(query.trim()) || filterCount > 0
   const [total, setTotal] = useState(0)
   const [theme, setTheme] = useState(defaultTheme)
+  const [themeResourceRevision, setThemeResourceRevision] = useState(0)
   const [busy, setBusy] = useState(false)
   const [exporting, setExporting] = useState(false)
   const exportInProgress = useRef(false)
@@ -874,6 +875,7 @@ function App({ api }: { api: DesktopApi }) {
       const result = await api.workspace()
       setWorkspace(result)
       setTheme(result.themes.find(item => item.id === result.themeId) ?? defaultTheme)
+      setThemeResourceRevision(value => value + 1)
     } catch {
       setNotice({ tone: 'error', text: 'Could not refresh the available themes.' })
     }
@@ -921,7 +923,7 @@ function App({ api }: { api: DesktopApi }) {
   } as CSSProperties
   return (
     <div className="app" data-layout={layout} data-theme={theme.appearance} data-theme-id={theme.id} style={workspaceStyle}>
-      {theme.hasStylesheet && <link rel="stylesheet" href={`passalibre-theme://theme/${theme.id}/style.css`} />}
+      {theme.hasStylesheet && <link key={themeResourceRevision} rel="stylesheet" href={`passalibre-theme://theme/${theme.id}/style.css`} />}
       <header className="toolbar">
         <div className="brand"><img src={icon} alt="" /><span>Passalibre</span></div>
         <div className="search">
@@ -982,9 +984,6 @@ function App({ api }: { api: DesktopApi }) {
                 </select>
                 {workspace?.commands.map(command => <button className="text-button" key={command.id}
                   disabled={trashOpen || trashBusy} onClick={() => runCommand(command)}>{command.label}</button>)}
-                <button className="text-button" disabled={!workspace} onClick={() => {
-                  void api.openExtensionsFolder().catch(() => setNotice({ tone: 'error', text: 'Could not open the extensions folder.' }))
-                }}>Open extensions folder</button>
                 {Boolean(workspace?.extensionErrors.length) && <details className="extension-errors">
                   <summary>{workspace!.extensionErrors.length} extension errors</summary>
                   <ul>{workspace!.extensionErrors.map(error => <li key={error}>{error}</li>)}</ul>

@@ -394,5 +394,4 @@ export interface DesktopApi {
   saveBookCopy(id: string, format: BookFormat): Promise<boolean>
   exportBooks(ids: string[], options: BookExportOptions): Promise<BookExportResult | null>
   setTheme(id: string): Promise<void>
-  openExtensionsFolder(): Promise<void>
 }

@@ -17,7 +17,7 @@ for (const [id, filenames] of Object.entries({ ...officialPluginModules, ...offi
     return [name, name.endsWith('.png') ? bytes.toString('base64') : bytes.toString('utf8').replace(/\r\n/g, '\n')]
   }))
   const payload = Buffer.from(JSON.stringify({
-    format: officialPluginFormat, id, version: officialPluginRelease, [isTheme ? 'files' : 'modules']: entries,
+    format: officialPluginFormat, id, version: officialPluginRelease(id), [isTheme ? 'files' : 'modules']: entries,
   }) + '\n')
   if (payload.length > maxOfficialPluginBytes) throw new Error(`Official plugin ${id} exceeds the package size limit.`)
   writeFileSync(join(destination, `${id}.passalibre-plugin.json`), payload)

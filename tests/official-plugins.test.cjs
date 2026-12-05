@@ -29,10 +29,10 @@ test('official packages install on demand, verify before loading and persist exp
   assert.deepEqual(downloads, [])
 
   assert.deepEqual(await store.install('hardcover'), {
-    id: 'hardcover', installed: true, enabled: true, version: officialPluginRelease,
+    id: 'hardcover', installed: true, enabled: true, version: officialPluginRelease('hardcover'),
   })
   assert.deepEqual(downloads, [
-    `https://github.com/erezak/passalibre/releases/download/${officialPluginRelease}/hardcover.passalibre-plugin.json`,
+    `https://github.com/erezak/passalibre/releases/download/${officialPluginRelease('hardcover')}/hardcover.passalibre-plugin.json`,
   ])
   assert.equal(typeof (await store.load('hardcover', 'hardcover.js')).createHardcoverPlugin, 'function')
   await assert.rejects(store.load('hardcover', '../main.js'), /Unknown official plugin module/)
@@ -82,7 +82,7 @@ test('official plugin downloads reject altered and oversized payloads before rep
   download = Buffer.concat([original, Buffer.from('x')])
   await assert.rejects(store.install('hardcover'), /exceeded its expected size/)
   assert.deepEqual((await store.list())[0], {
-    id: 'hardcover', installed: true, enabled: false, version: officialPluginRelease,
+    id: 'hardcover', installed: true, enabled: false, version: officialPluginRelease('hardcover'),
   })
 })
 
@@ -91,7 +91,7 @@ test('official theme downloads install declarative files and respect lifecycle s
   for (const [id, manifestId] of Object.entries(officialThemeManifests)) {
     const bytes = await readFile(packageFile(id))
     const store = createOfficialPluginStore(profile, async url => {
-      assert.ok(url.endsWith(`/${officialPluginRelease}/${id}.passalibre-plugin.json`))
+      assert.ok(url.endsWith(`/${officialPluginRelease(id)}/${id}.passalibre-plugin.json`))
       return new Response(bytes)
     })
     await store.install(id)

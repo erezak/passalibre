@@ -1,6 +1,8 @@
 import type { OfficialPluginId, OfficialThemePluginId } from '../shared/official-plugins.js'
 
-export const officialPluginRelease = 'v0.1.0-preview.5'
+export function officialPluginRelease(id: OfficialPluginId) {
+  return id === 'lamp-lit-library' ? 'v0.1.0-preview.6' : 'v0.1.0-preview.5'
+}
 export const officialPluginFormat = 'passalibre-official-plugin'
 export const maxOfficialPluginBytes = 1024 * 1024
 

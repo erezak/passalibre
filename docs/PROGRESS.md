@@ -2,9 +2,13 @@
 
 This is a historical implementation log. Statements about planned or remaining work describe the project at the time each slice was recorded; they are not current status. For present capabilities and limitations, see the [README](../README.md), [roadmap](ROADMAP.md), and [limitations](LIMITATIONS.md).
 
+## Dark sidebar and community extensions in Preview 6
+
+Manually installed theme files use the community extension loader. If an enabled official theme and a manually installed copy share an ID, Passalibre reports the usual duplicate-extension error. [Remove old copies manually](USER-GUIDE.md#remove-manually-installed-theme-copies) to switch to the official plugin. The sidebar shortcut is gone, and fresh libraries open without an extensions folder. Preview 6 ships the dark sidebar texture in the corrected Lamp-lit Library package and reuses the other four Preview 5 packages.
+
 ## Official themes in Preview 5
 
-Copper & Paper and Lamp-lit Library install through **Plugins** in current source builds. Lamp-lit Library keeps its textured dark palette and **Focus library search** command. The legacy example IDs are reserved, and the loader leaves manually copied files in place. The Preview 5 workflow stages five version-matched plugin packages alongside the desktop installers. See [plugin setup](USER-GUIDE.md#install-optional-plugins).
+Copper & Paper and Lamp-lit Library install through **Plugins** in current source builds. Lamp-lit Library keeps its textured dark palette and **Focus library search** command. The Preview 5 workflow stages five version-matched plugin packages alongside the desktop installers. See [plugin setup](USER-GUIDE.md#install-optional-plugins).
 
 ## Booklane Wi-Fi sync (source builds)
 

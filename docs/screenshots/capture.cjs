@@ -47,7 +47,8 @@ async function prepareProfile(scratch) {
   const assetDirectory = join(extensions, theme.id)
   await mkdir(assetDirectory)
   for (const name of [theme.stylesheet, ...theme.assets]) {
-    await copyFile(join(themeAssets, name), join(assetDirectory, name))
+    const source = name === theme.stylesheet ? join(themeAssets, name) : join(__dirname, 'bookbinder-paper.png')
+    await copyFile(source, join(assetDirectory, name))
   }
   return profile
 }

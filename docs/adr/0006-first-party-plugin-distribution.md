@@ -11,3 +11,7 @@ Each enabled integration is available through its existing desktop controls. Com
 ## Preview 5 themes
 
 Copper & Paper and Lamp-lit Library use the same versioned plugin catalog, size and SHA-256 pins, and cross-platform release verification as the integration modules. Their packages carry validated declarative manifests and local theme assets. The loader reserves the old example IDs so the official packages preserve saved theme selections and provide a single installation path. Existing user extension files stay in place. When the selected official theme is unavailable, the renderer uses Parchment until the selected theme becomes available or the user chooses another theme.
+
+## Preview 6 community manifest handling
+
+The community extension loader applies its usual duplicate-ID behavior to manually installed theme copies that share an ID with an enabled official plugin. Users can remove an older copy themselves. Passalibre reads existing community extension folders. Users create that folder manually when adding community manifests. Preview 6 updates the Lamp-lit Library package and keeps the Preview 5 pins for the other four plugins.

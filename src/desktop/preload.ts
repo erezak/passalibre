@@ -65,7 +65,6 @@ const api: import('../shared/contracts.js').DesktopApi = {
   saveBookCopy: (id, format) => ipcRenderer.invoke('save-book-copy', id, format),
   exportBooks: (ids, options) => ipcRenderer.invoke('export-books', ids, options),
   setTheme: id => ipcRenderer.invoke('set-theme', id),
-  openExtensionsFolder: () => ipcRenderer.invoke('open-extensions'),
 }
 
 contextBridge.exposeInMainWorld('passalibre', api)

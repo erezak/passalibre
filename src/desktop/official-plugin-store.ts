@@ -45,7 +45,7 @@ function verifiedPackage(bytes: Buffer, expectedId?: OfficialPluginId) {
   const isTheme = isOfficialThemePluginId(id)
   const names = isTheme ? officialThemeFiles[id] : officialPluginModules[id]
   const entries = isTheme ? files : modules
-  if (format !== officialPluginFormat || packageId !== id || version !== officialPluginRelease ||
+  if (format !== officialPluginFormat || packageId !== id || version !== officialPluginRelease(id) ||
       (isTheme ? modules : files) !== undefined || !entries || Array.isArray(entries) ||
       typeof entries !== 'object' || Object.keys(entries).length !== names.length ||
       !names.every(name => Object.hasOwn(entries, name) && typeof entries[name] === 'string')) {
@@ -80,7 +80,7 @@ async function readBoundedFile(file: string, limit: number) {
 async function downloadPackage(fetcher: typeof fetch, id: OfficialPluginId) {
   const pin = officialPluginPins[id]
   if (!pin || pin.bytes > maxOfficialPluginBytes) throw new Error('This build has no package for the selected official plugin.')
-  const response = await fetcher(`${releaseBase}/${officialPluginRelease}/${id}.passalibre-plugin.json`, {
+  const response = await fetcher(`${releaseBase}/${officialPluginRelease(id)}/${id}.passalibre-plugin.json`, {
     credentials: 'omit',
     signal: AbortSignal.timeout(30_000),
   })
@@ -155,7 +155,7 @@ export function createOfficialPluginStore(profile: string, fetcher: typeof fetch
 
   const absent = (id: OfficialPluginId): OfficialPluginStatus => ({ id, installed: false, enabled: false })
   const installed = (id: OfficialPluginId, enabled: boolean): OfficialPluginStatus =>
-    ({ id, installed: true, enabled, version: officialPluginRelease })
+    ({ id, installed: true, enabled, version: officialPluginRelease(id) })
 
   async function status(id: OfficialPluginId): Promise<OfficialPluginStatus> {
     try {
