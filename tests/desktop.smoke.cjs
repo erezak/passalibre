@@ -420,6 +420,13 @@ test('desktop imports, edits, reopens and replaces an EPUB', { timeout: 90_000 }
       await image.decode()
       return image.naturalWidth
     }, imageUrl), 64)
+    const sidebar = await page.locator('.sidebar').screenshot({ scale: 'css' })
+    const pixel = await app.evaluate(({ nativeImage }, png) => {
+      const bitmap = nativeImage.createFromBuffer(Buffer.from(png, 'base64')).toBitmap()
+      return [...bitmap.subarray(0, 3)]
+    }, sidebar.toString('base64'))
+    ok(pixel.length === 3 && pixel.every(channel => channel < 80), `Expected a dark sidebar background, got ${pixel}`)
+    equal(await page.getByRole('button', { name: 'Open extensions folder' }).count(), 0)
     await page.getByRole('button', { name: 'Plugins', exact: true }).click()
     await pluginSettings.getByRole('button', { name: 'Disable Lamp-lit Library', exact: true }).click()
     await pluginSettings.getByRole('button', { name: 'Enable Lamp-lit Library', exact: true }).waitFor()

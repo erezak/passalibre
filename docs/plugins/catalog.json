@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "release": "v0.1.0-preview.5",
+  "release": "v0.1.0-preview.6",
   "plugins": [
     {
       "id": "hardcover",
@@ -30,7 +30,7 @@
       "id": "lamp-lit-library",
       "name": "Lamp-lit Library",
       "description": "A textured dark theme with the Focus library search command.",
-      "download": "https://github.com/erezak/passalibre/releases/download/v0.1.0-preview.5/lamp-lit-library.passalibre-plugin.json"
+      "download": "https://github.com/erezak/passalibre/releases/download/v0.1.0-preview.6/lamp-lit-library.passalibre-plugin.json"
     }
   ]
 }

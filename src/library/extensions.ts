@@ -86,14 +86,9 @@ async function parseManifest(value: unknown, resources: (id: string) => ReadThem
   return { id, items }
 }
 
-function reservedOfficialId(id: string) {
-  return officialRoots.some(root => id === root || id.startsWith(root + '.'))
-}
-
-function registerManifest(registered: Contribution[], ids: Set<string>, manifest: Awaited<ReturnType<typeof parseManifest>>, manual = false) {
+function registerManifest(registered: Contribution[], ids: Set<string>, manifest: Awaited<ReturnType<typeof parseManifest>>) {
   const contributionIds = manifest.items.map(item => item.id)
   const claims = new Set([manifest.id, ...contributionIds])
-  if (manual && [...claims].some(reservedOfficialId)) throw new Error('Reserved official extension ID.')
   if (new Set(contributionIds).size !== contributionIds.length || [...claims].some(id => ids.has(id))) {
     throw new Error('Duplicate extension ID.')
   }
@@ -120,28 +115,6 @@ function registry(registered: Contribution[], errors: string[]) {
   return { themes, commands, formats, themeResources, errors }
 }
 
-export async function loadExtensions(folder: string) {
-  const registered = [...builtIns]
-  const ids = new Set(builtIns.map(item => item.id))
-  const errors: string[] = []
-  const entries = await readdir(folder, { withFileTypes: true })
-  for (const entry of entries.sort((left, right) => left.name.localeCompare(right.name))) {
-    if (!entry.isFile() || !entry.name.endsWith('.json')) continue
-    const file = join(folder, entry.name)
-    try {
-      if ((await stat(file)).size > 16_384) throw new Error('Manifest exceeds 16 KiB.')
-      const data = record(JSON.parse(await readFile(file, 'utf8')))
-      if (officialRoots.some(root => root === data.id)) continue
-      const manifest = await parseManifest(data, id => (name, limit) => readThemeFile(join(folder, id), name, limit))
-      registerManifest(registered, ids, manifest, true)
-    } catch (error) {
-      const reason = error instanceof SyntaxError ? 'Invalid JSON.' : (error as Error).message
-      errors.push(`${entry.name}: ${reason}`)
-    }
-  }
-  return registry(registered, errors)
-}
-
 function bundledFiles(source: Record<string, unknown>): ReadThemeFile {
   const files = { ...source }
   const validated = new Map<string, Buffer>()
@@ -163,12 +136,12 @@ function bundledFiles(source: Record<string, unknown>): ReadThemeFile {
   }
 }
 
-export async function withOfficialThemes(base: ReturnType<typeof registry>, packages: OfficialThemePackage[]) {
+export async function loadExtensions(folder: string, packages: OfficialThemePackage[] = []) {
   if (!Array.isArray(packages) || packages.length > officialRoots.length) {
     throw new Error('Invalid official theme list.')
   }
-  const registered: Contribution[] = []
-  const ids = new Set<string>()
+  const registered = [...builtIns]
+  const ids = new Set(builtIns.map(item => item.id))
   for (const { manifestId, files } of packages) {
     if (!officialRoots.some(id => id === manifestId)) throw new Error('Unknown official theme manifest.')
     const fileContents = record(files)
@@ -181,11 +154,23 @@ export async function withOfficialThemes(base: ReturnType<typeof registry>, pack
     const readFiles = bundledFiles(fileContents)
     registerManifest(registered, ids, await parseManifest(data, () => readFiles))
   }
-  const official = registry(registered, [])
-  return {
-    ...base,
-    themes: [...base.themes, ...official.themes],
-    commands: [...base.commands, ...official.commands],
-    themeResources: new Map([...base.themeResources, ...official.themeResources]),
+  const errors: string[] = []
+  const entries = await readdir(folder, { withFileTypes: true }).catch(error => {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []
+    throw error
+  })
+  for (const entry of entries.sort((left, right) => left.name.localeCompare(right.name))) {
+    if (!entry.isFile() || !entry.name.endsWith('.json')) continue
+    const file = join(folder, entry.name)
+    try {
+      if ((await stat(file)).size > 16_384) throw new Error('Manifest exceeds 16 KiB.')
+      const data = JSON.parse(await readFile(file, 'utf8'))
+      const manifest = await parseManifest(data, id => (name, limit) => readThemeFile(join(folder, id), name, limit))
+      registerManifest(registered, ids, manifest)
+    } catch (error) {
+      const reason = error instanceof SyntaxError ? 'Invalid JSON.' : (error as Error).message
+      errors.push(`${entry.name}: ${reason}`)
+    }
   }
+  return registry(registered, errors)
 }

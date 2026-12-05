@@ -54,3 +54,7 @@ The Preview 2 release uses the same package, audit, and secret-scanning checks. 
 ### Preview 5 theme downloads
 
 Preview 5 adds Copper & Paper and Lamp-lit Library to the versioned plugin catalog. The publisher requires exactly five plugin packages for each platform, verifies their IDs and release version, and checks that the corresponding packages are byte-for-byte identical across the three platform builds. It adds all five plugin files to the published release checksums.
+
+### Preview 6 plugin compatibility
+
+Preview 6 publishes the corrected Lamp-lit Library package with the desktop installers and includes its SHA-256 checksum. The publisher checks all three platform builds for identical plugin packages and compares the other four packages against their Preview 5 release digests.

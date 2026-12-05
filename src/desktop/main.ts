@@ -561,10 +561,6 @@ function registerHandlers(client: LibraryClient) {
       return exportSelectedBooks(client, request.ids, request.options, folder, libraryFolder)
     })
   })
-  handle('open-extensions', async () => {
-    const error = await shell.openPath(join(libraryFolder, 'extensions'))
-    if (error) throw new Error('Could not open the extensions folder.')
-  })
   protocol.handle(themeScheme, serveTheme((id, asset) => client.call('themeResource', id, asset)))
   protocol.handle('passalibre-cover', async request => {
     const url = new URL(request.url)
