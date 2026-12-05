@@ -2,10 +2,10 @@ const { test } = require('node:test')
 const { deepEqual, equal, rejects } = require('node:assert/strict')
 const { createHash, randomBytes, X509Certificate } = require('node:crypto')
 const { execFileSync } = require('node:child_process')
+const { createSocket } = require('node:dgram')
 const { mkdtemp, readFile, rm } = require('node:fs/promises')
 const { createServer } = require('node:https')
-const os = require('node:os')
-const { tmpdir } = os
+const { tmpdir } = require('node:os')
 const { join } = require('node:path')
 const { beginWifiPair, pollWifiPair, cancelWifiPair, createBooklanePeer } = require('../dist/desktop/desktop/plugins/booklane-transport.js')
 const { discoverBooklane } = require('../dist/desktop/desktop/plugins/booklane-discovery.js')
@@ -14,15 +14,18 @@ const mdns = require('multicast-dns')
 const hash = (role, nonce) => createHash('sha256').update('booklane-pair-v1-' + role).update(nonce).digest('hex')
 
 test('discovers a Booklane service and its IPv4 address', { timeout: 5000 }, async t => {
-  try { os.networkInterfaces() } catch {
-    const loopback = { address: '127.0.0.1', family: 'IPv4', internal: true }
-    t.mock.method(os, 'networkInterfaces', () => ({ lo: [loopback] }))
-  }
-  const responder = mdns()
+  // Exercise real DNS packets without relying on multicast routing in hosted CI.
+  const socket = createSocket('udp4')
+  await new Promise((resolve, reject) => {
+    socket.once('error', reject)
+    socket.bind(0, '127.0.0.1', resolve)
+  })
+  const port = socket.address().port
+  const responder = mdns({ socket, multicast: false, bind: false })
   t.after(() => responder.destroy())
   responder.on('warning', () => {})
   responder.on('error', () => {})
-  responder.on('query', query => {
+  responder.on('query', (query, remote) => {
     if (!query.questions.some(question => question.name.toLowerCase().replace(/\.$/u, '') === '_booklane-sync._tcp.local')) return
     responder.respond({
       answers: [{ name: '_booklane-sync._tcp.local', type: 'PTR', data: 'Test Phone._booklane-sync._tcp.local', ttl: 30 }],
@@ -30,13 +33,9 @@ test('discovers a Booklane service and its IPv4 address', { timeout: 5000 }, asy
         { name: 'Test Phone._booklane-sync._tcp.local', type: 'SRV', data: { port: 43210, target: 'test-phone.local' }, ttl: 30 },
         { name: 'test-phone.local', type: 'A', data: '192.168.10.5', ttl: 30 },
       ],
-    })
+    }, remote)
   })
-  await new Promise((resolve, reject) => {
-    responder.once('ready', resolve)
-    responder.once('error', reject)
-  })
-  const found = await discoverBooklane(1500)
+  const found = await discoverBooklane(1500, () => mdns({ ip: '127.0.0.1', port, multicast: false, bind: false }))
   equal(found.some(phone => phone.host === '192.168.10.5' && phone.port === 43210), true)
 })
 

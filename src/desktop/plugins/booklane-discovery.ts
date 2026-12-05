@@ -5,10 +5,15 @@ import { networkInterfaces } from 'node:os'
 export type DiscoveredBooklane = { name: string; host: string; port: number }
 const service = '_booklane-sync._tcp.local'
 
-export function discoverBooklane(timeoutMs = 4000): Promise<DiscoveredBooklane[]> {
-  try { networkInterfaces() } catch { return Promise.resolve([]) }
+function openMulticastSocket() {
+  try { networkInterfaces() } catch { return undefined }
+  return mdns()
+}
+
+export function discoverBooklane(timeoutMs = 4000, openSocket = openMulticastSocket): Promise<DiscoveredBooklane[]> {
+  const dns = openSocket()
+  if (!dns) return Promise.resolve([])
   return new Promise(resolve => {
-    const dns = mdns()
     const instances = new Set<string>()
     const targets = new Map<string, { target: string; port: number }>()
     const addresses = new Map<string, string>()
