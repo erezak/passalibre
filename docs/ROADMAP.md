@@ -14,6 +14,7 @@ The current MVP provides a working local collection and desktop workspace:
 - **Read and manage files:** Read EPUB text offline with section navigation, saved reading position, and a view of publisher-declared accessibility information, or open managed EPUB/PDF files in the system's chosen application. Attach or replace EPUB and PDF files, create a text-only PDF from an EPUB, export files and catalog sidecars, and restore books or formats from Trash.
 - **Customize the workspace:** Switch between Catalog sidebar and Cover-first, with a separate Covers or List view per tab. Use bundled themes or install declarative community theme and command manifests. The host supports constrained palettes, stylesheets, local raster images, and a small set of predefined library commands; it does not execute community code.
 - **Copy books to and from Android:** The included Android Folder Sync plugin previews and copies missing EPUB/PDF files between the library and a chosen Android folder over USB. See [setup and limits](USER-GUIDE.md#sync-an-android-folder).
+- **Sync with Booklane over USB:** The [Booklane plugin](BOOKLANE-SYNC.md) is implemented on the desktop side in source builds. A compatible Android build and physical-device testing are needed for the full workflow.
 - **Build and verify:** The project provides source and local packaging workflows for macOS, Windows, and Linux, plus CI smoke and package checks. The first [installable preview](PREVIEW-INSTALL.md) covers macOS on Apple silicon and x64 Windows and Linux. Updates are manual.
 
 These are complete workflows within stated boundaries, not claims of broad format support or a finished commercial product. See [Limitations](LIMITATIONS.md) for what those boundaries mean in practice.
@@ -65,9 +66,8 @@ If user needs, maintenance capacity, and architecture support them, future explo
 - Server or remote-access workflows.
 - Declarative community layout themes that could arrange app-provided panels and actions. A future contract would preserve keyboard access, readable controls, and a built-in fallback. Existing themes would continue to work with either workspace layout.
 - More capable extension APIs and, only after a separate enforceable trust and maintenance design, an ecosystem for community plugins.
-- Booklane library transfer and pairing, building on the [desktop reading progress plugin](BOOKLANE-PROGRESS.md). Progress exchange needs a compatible Booklane Android build.
 
-These are opportunities, not approved implementation commitments. Executable community plugins, a marketplace, and automatic Booklane library sync are future possibilities.
+These are opportunities, not approved implementation commitments. Executable community plugins, a marketplace, and background Booklane library sync are future possibilities.
 
 ## Historical implementation record
 

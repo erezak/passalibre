@@ -1,3 +1,4 @@
+import type { BooklaneSyncPreview, BooklaneSyncProgressChoice, BooklaneSyncResult, BooklaneSyncSavedPosition } from './booklane-sync.js'
 import type { BooklanePosition, BooklanePreview } from './booklane-progress.js'
 import type { AndroidSyncDevice, AndroidSyncPreview, AndroidSyncResult } from './android-sync.js'
 import type { MetadataPluginId } from './included-plugins.js'
@@ -333,6 +334,9 @@ export interface CoverSearch {
 }
 
 export interface DesktopApi {
+  previewBooklaneSync(serial: string, code: string, ids: string[] | undefined, positions: BooklaneSyncSavedPosition[]): Promise<BooklaneSyncPreview>
+  applyBooklaneSync(token: string, choices: BooklaneSyncProgressChoice[], copies: number[]): Promise<BooklaneSyncResult>
+  discardBooklaneSync(token: string): Promise<void>
   openBooklaneProgress(): Promise<BooklanePreview | null>
   recheckBooklaneProgress(positions: BooklanePosition[]): Promise<BooklanePreview>
   exportBooklaneProgress(positions: BooklanePosition[]): Promise<{ saved: number; skipped: number } | null>

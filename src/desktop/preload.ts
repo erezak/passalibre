@@ -2,6 +2,9 @@
 const { contextBridge, ipcRenderer } = require('electron') as typeof import('electron')
 
 const api: import('../shared/contracts.js').DesktopApi = {
+  previewBooklaneSync: (serial, code, ids, positions) => ipcRenderer.invoke('preview-booklane-sync', serial, code, ids, positions),
+  applyBooklaneSync: (token, choices, copies) => ipcRenderer.invoke('apply-booklane-sync', token, choices, copies),
+  discardBooklaneSync: token => ipcRenderer.invoke('discard-booklane-sync', token),
   openBooklaneProgress: () => ipcRenderer.invoke('open-booklane-progress'),
   recheckBooklaneProgress: positions => ipcRenderer.invoke('recheck-booklane-progress', positions),
   exportBooklaneProgress: positions => ipcRenderer.invoke('export-booklane-progress', positions),

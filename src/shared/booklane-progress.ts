@@ -58,7 +58,7 @@ export function canonicalBooklaneIsbn(value: string) {
   return stem + ((10 - sum % 10) % 10)
 }
 
-function parseIdentity(value: unknown): BooklaneBookIdentity | undefined {
+export function parseBooklaneIdentity(value: unknown): BooklaneBookIdentity | undefined {
   if (value === undefined) return undefined
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid Booklane book identity.')
   const { title, authors, isbn, edition, publisher, publicationYear } = value as Record<string, unknown>
@@ -94,7 +94,7 @@ export function parseBooklaneProgress(value: unknown): BooklanePosition[] {
     return {
       sha256, section,
       ...(sectionSha256 === undefined ? {} : { sectionSha256 }),
-      ...(book === undefined ? {} : { book: parseIdentity(book) }),
+      ...(book === undefined ? {} : { book: parseBooklaneIdentity(book) }),
     }
   })
 }

@@ -7,6 +7,7 @@ import { fetchCoverRedirect } from './cover-download.js'
 import { LibraryClient } from './library-client.js'
 import { matchBooklaneProgress, previewBooklaneProgress, writeBooklaneProgress } from './plugins/booklane-progress.js'
 import { booklaneProgressExtension, booklaneProgressFormat, booklaneProgressVersion, parseBooklaneProgress } from '../shared/booklane-progress.js'
+import { createBooklaneLibrarySync } from './plugins/booklane-library-sync.js'
 import { createAndroidFolderSync } from './plugins/android-folder-sync.js'
 import { createHardcoverCredentialStore } from './plugins/hardcover-credentials.js'
 import { hardcoverOAuthScheme } from './plugins/hardcover-oauth.js'
@@ -108,6 +109,7 @@ function registerHandlers(client: LibraryClient) {
   const clientId = process.env.PASSALIBRE_HARDCOVER_CLIENT_ID?.trim() || 'ec2ecdb3-c3b7-4f93-afdd-5420eee08b57'
   const profile = app.getPath('userData')
   const folderSync = createAndroidFolderSync(client)
+  const booklaneSync = createBooklaneLibrarySync(client, folderSync.selectedTool)
   const encrypt = async (plaintext: string) => requireSecureCredentialCiphertext(await safeStorage.encryptStringAsync(plaintext))
   const store = createHardcoverCredentialStore(profile, {
     encrypt,
@@ -210,6 +212,14 @@ function registerHandlers(client: LibraryClient) {
     return result
   }
   const booklaneProgressFilters = [{ name: 'Booklane reading progress', extensions: [booklaneProgressExtension] }]
+  handle('preview-booklane-sync', (serial, code, ids, positions) => {
+    if (typeof serial !== 'string' || typeof code !== 'string') throw new Error('Choose an Android device and enter its pairing code.')
+    return booklaneSync.preview(serial, code, ids === undefined ? undefined : parseTrashIds(ids), positions)
+  })
+  handle('apply-booklane-sync', (token, choices, copies) => booklaneSync.apply(token, choices, copies))
+  handle('discard-booklane-sync', token => {
+    if (typeof token === 'string') booklaneSync.discard(token)
+  })
   handle('open-booklane-progress', () => withFilePicker(async owner => {
     const { canceled, filePaths: [file] } = await dialog.showOpenDialog(owner, {
       title: 'Open Booklane reading progress', filters: booklaneProgressFilters, properties: ['openFile'],

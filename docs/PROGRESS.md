@@ -2,6 +2,10 @@
 
 This is a historical implementation log. Statements about planned or remaining work describe the project at the time each slice was recorded; they are not current status. For present capabilities and limitations, see the [README](../README.md), [roadmap](ROADMAP.md), and [limitations](LIMITATIONS.md).
 
+## Sync the Booklane library over USB
+
+The desktop previews EPUB copies in both directions and progress changes for the focused book, checked books or the entire library. A temporary ADB forward talks to Booklane’s authenticated loopback session. File imports use Passalibre’s managed library workflow. A simulated Android peer exercises transfer and progress through the HTTP protocol. A compatible Booklane Android build and a physical USB round trip are pending. See the [protocol and workflow](BOOKLANE-SYNC.md).
+
 ## Jump by percentage in the EPUB reader
 
 The reader estimates a book-wide position by measuring readable text across sections on demand. It skips sections without text when estimating intermediate positions, validates that the active EPUB is still the same, and saves the destination through the existing reading-position workflow. See the [user guide](USER-GUIDE.md#browse-and-read).

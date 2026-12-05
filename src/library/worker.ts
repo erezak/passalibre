@@ -1,7 +1,7 @@
 import { parentPort, workerData } from 'node:worker_threads'
 import { Catalog } from './catalog.js'
 
-export type Calls = Pick<Catalog, 'workspace' | 'bookPage' | 'bookFilterOptions' | 'bookDetails' | 'editBook' | 'editBooks' | 'createBook' | 'attachBookFile' | 'replaceBookFile' | 'importBooks' | 'resolveImportDuplicate' | 'discardImportDuplicates' | 'importDeviceBook' | 'deviceTrashFingerprints' | 'importFolder' | 'original' | 'cover' | 'setBookCover' | 'applyDownloadedCover' | 'readEpubChapter' | 'readEpubAtPercentage' | 'matchBooklaneProgress' | 'epubExportSource' | 'preparePdfConversion' | 'attachConvertedPdf' | 'setTheme' | 'themeResource' | 'trashPage' | 'moveBooksToTrash' | 'restoreBooks' | 'moveBookFormatsToTrash' | 'restoreBookFormats'>
+export type Calls = Pick<Catalog, 'workspace' | 'bookPage' | 'bookFilterOptions' | 'bookDetails' | 'editBook' | 'editBooks' | 'createBook' | 'attachBookFile' | 'replaceBookFile' | 'importBooks' | 'resolveImportDuplicate' | 'discardImportDuplicates' | 'importDeviceBook' | 'deviceTrashFingerprints' | 'importFolder' | 'original' | 'cover' | 'setBookCover' | 'applyDownloadedCover' | 'readEpubChapter' | 'readEpubAtPercentage' | 'matchBooklaneProgress' | 'booklaneSyncInventory' | 'booklaneSyncLocation' | 'importBooklaneSyncEpub' | 'epubExportSource' | 'preparePdfConversion' | 'attachConvertedPdf' | 'setTheme' | 'themeResource' | 'trashPage' | 'moveBooksToTrash' | 'restoreBooks' | 'moveBookFormatsToTrash' | 'restoreBookFormats'>
 type Request = { [Key in keyof Calls]: { id: number; method: Key; args: Parameters<Calls[Key]> } }[keyof Calls]
 
 const port = parentPort
@@ -31,6 +31,8 @@ port.on('message', async (request: Request) => {
       case 'themeResource': result = await service.themeResource(...request.args); break
       case 'setBookCover': result = await service.setBookCover(...request.args); break
       case 'applyDownloadedCover': result = service.applyDownloadedCover(...request.args); break
+      case 'booklaneSyncInventory': result = service.booklaneSyncInventory(...request.args); break
+      case 'booklaneSyncLocation': result = await service.booklaneSyncLocation(...request.args); break
       case 'matchBooklaneProgress': result = await service.matchBooklaneProgress(...request.args); break
       case 'readEpubAtPercentage': result = await service.readEpubAtPercentage(...request.args); break
       case 'readEpubChapter': result = await service.readEpubChapter(...request.args); break
@@ -43,6 +45,7 @@ port.on('message', async (request: Request) => {
       case 'discardImportDuplicates':
       case 'importBooks':
       case 'importDeviceBook':
+      case 'importBooklaneSyncEpub':
       case 'attachBookFile':
       case 'replaceBookFile':
       case 'importFolder': {
@@ -51,6 +54,7 @@ port.on('message', async (request: Request) => {
             case 'resolveImportDuplicate': return service.resolveImportDuplicate(...request.args)
             case 'discardImportDuplicates': return service.discardImportDuplicates()
             case 'importBooks': return service.importBooks(...request.args)
+            case 'importBooklaneSyncEpub': return service.importBooklaneSyncEpub(...request.args)
             case 'importDeviceBook': return service.importDeviceBook(...request.args)
             case 'importFolder': return service.importFolder(...request.args)
             case 'attachBookFile': return service.attachBookFile(...request.args)

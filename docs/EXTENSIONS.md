@@ -10,7 +10,7 @@ Separate downloads make sense for community extensions, specialist integrations,
 
 Android Folder Sync is an included device plugin. It runs on request and compares and transfers EPUB/PDF files between the library and a chosen Android folder. It can also send selected catalog books directly to Android. [Set up Android Folder Sync](USER-GUIDE.md#sync-an-android-folder).
 
-The included Booklane plugin supports previewing and exporting [versioned EPUB reading progress](BOOKLANE-PROGRESS.md) on the desktop. A compatible Booklane Android build is required for exchange.
+The included Booklane plugin has desktop support for [USB library sync](BOOKLANE-SYNC.md) and supports previewing and exporting [versioned EPUB reading progress](BOOKLANE-PROGRESS.md) on the desktop. A compatible Booklane Android build is required for exchange.
 
 ## Community extension manifests
 

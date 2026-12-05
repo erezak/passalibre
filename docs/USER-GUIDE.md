@@ -111,6 +111,12 @@ Choose **Select books** in the library, select one or more books, then choose **
 
 Files are copied directly into the chosen Android folder using the catalog title and record number in the filename. If the title changes, a later send can create a separate copy with the new name. Identical files are skipped and a differing file at the destination is a conflict. Both transfer modes preserve the original file bytes.
 
+## Sync your library with Booklane
+
+Choose **Sync with Booklane…** in the Passalibre toolbar. Pick the current book, the books checked with **Select books**, or **Entire library**. The entire-library preview also discovers EPUBs that exist only in Booklane. Uncheck copies you want to skip, and choose the direction for any reading positions to apply. The two apps keep their existing EPUBs when both have a copy.
+
+Connect the Android device over USB, allow USB debugging, and point Passalibre to the Android SDK Platform-Tools `adb` executable. In a compatible Booklane build, open **Settings → Passalibre USB sync → Allow desktop sync**. Enter its temporary pairing code in Passalibre and choose **Preview sync**, then **Apply sync** from the desktop. The plugin uses the Booklane library directly. See the [USB sync contract](BOOKLANE-SYNC.md) for supported formats, safeguards and limits.
+
 ## Exchange Booklane reading progress
 
 The included **Booklane** plugin prepares the desktop side of a file-based reading progress exchange. Open **Settings → Included plugins → Booklane…** in a source build. Booklane for Android needs a build that supports the [progress file format](BOOKLANE-PROGRESS.md). The plugin matches by ISBN first, then title, authors and edition, then exact EPUB bytes.
