@@ -5,12 +5,14 @@ import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, safeStorage, sessi
 import { CoverCache } from './cover-cache.js'
 import { fetchCoverRedirect } from './cover-download.js'
 import { LibraryClient } from './library-client.js'
-import { matchBooklaneProgress, previewBooklaneProgress, writeBooklaneProgress } from './plugins/booklane-progress.js'
+import type * as BooklaneProgress from './plugins/booklane-progress.js'
 import { booklaneProgressExtension, booklaneProgressFormat, booklaneProgressVersion, parseBooklaneProgress } from '../shared/booklane-progress.js'
-import { createBooklaneLibrarySync } from './plugins/booklane-library-sync.js'
-import { createAndroidFolderSync } from './plugins/android-folder-sync.js'
-import { createHardcoverCredentialStore } from './plugins/hardcover-credentials.js'
-import { hardcoverOAuthScheme } from './plugins/hardcover-oauth.js'
+import type { createBooklaneLibrarySync } from './plugins/booklane-library-sync.js'
+import type { createAndroidFolderSync } from './plugins/android-folder-sync.js'
+import { hardcoverOAuthScheme } from '../shared/included-plugins.js'
+import type { OfficialPluginId } from '../shared/official-plugins.js'
+import { createOfficialPluginStore } from './official-plugin-store.js'
+import { resolveAdbTool, usbDevice } from './android-tools.js'
 import { createMetadataNetwork } from './network-settings.js'
 import { convertBookToPdf } from './pdf-conversion.js'
 import { saveBookCopy, saveUpdatedEpub } from './save-book-copy.js'
@@ -108,36 +110,94 @@ function registerHandlers(client: LibraryClient) {
   const providerSession = session.fromPartition('passalibre-metadata', { cache: false })
   const clientId = process.env.PASSALIBRE_HARDCOVER_CLIENT_ID?.trim() || 'ec2ecdb3-c3b7-4f93-afdd-5420eee08b57'
   const profile = app.getPath('userData')
-  const folderSync = createAndroidFolderSync(client)
-  const booklaneSync = createBooklaneLibrarySync(client, folderSync.selectedTool)
+  const pluginStore = createOfficialPluginStore(profile, (input, init) => providerSession.fetch(String(input), {
+    ...init, bypassCustomProtocolHandlers: true, referrerPolicy: 'no-referrer',
+  }))
+  let enabledPlugins = new Set<OfficialPluginId>()
+  let pluginOperations = 0
+  let changingPlugins = false
+  let adbTool: string | undefined
+  let folderSync: ReturnType<typeof createAndroidFolderSync> | undefined
+  let booklaneSync: ReturnType<typeof createBooklaneLibrarySync> | undefined
+
+  function pluginId(value: unknown): OfficialPluginId {
+    if (value === 'hardcover' || value === 'android-folder-sync' || value === 'booklane') return value
+    throw new Error('Unknown official plugin.')
+  }
+  function requirePlugin(id: OfficialPluginId) {
+    if (!enabledPlugins.has(id)) throw new Error('Install and enable this plugin in Settings.')
+  }
+  function selectedAdbTool() {
+    if (!adbTool) throw new Error('Choose the Android Platform-Tools adb executable first.')
+    return adbTool
+  }
+  async function getFolderSync() {
+    const module = await pluginStore.load<{ createAndroidFolderSync: typeof createAndroidFolderSync }>(
+      'android-folder-sync', 'android-folder-sync.js')
+    return folderSync ??= module.createAndroidFolderSync(client, selectedAdbTool)
+  }
+  async function getBooklaneSync() {
+    const module = await pluginStore.load<{ createBooklaneLibrarySync: typeof createBooklaneLibrarySync }>(
+      'booklane', 'booklane-library-sync.js')
+    return booklaneSync ??= module.createBooklaneLibrarySync(client, selectedAdbTool)
+  }
+  const getBooklaneProgress = () => pluginStore.load<typeof BooklaneProgress>('booklane', 'booklane-progress.js')
   const encrypt = async (plaintext: string) => requireSecureCredentialCiphertext(await safeStorage.encryptStringAsync(plaintext))
-  const store = createHardcoverCredentialStore(profile, {
-    encrypt,
-    async decrypt(bytes) {
-      const decrypted = await safeStorage.decryptStringAsync(requireSecureCredentialCiphertext(bytes))
-      return decrypted.result
-    },
-  })
   const network = createMetadataNetwork(profile, providerSession, undefined, {
     sessions: [workspaceSession],
     setRuntimeProxy: config => app.setProxy(config),
-    hardcoverOAuth: clientId && /^[a-zA-Z0-9._~-]{1,128}$/.test(clientId) ? {
-      clientId,
-      openExternal: url => shell.openExternal(url),
-      useCustomCallback: useHardcoverCustomCallback,
-      store,
-      async checkStorage() {
-        try {
-          await encrypt('Passalibre credential storage check')
-        } catch {
-          throw new Error(process.platform === 'linux'
-            ? 'Configure and unlock a desktop keyring before signing in to Hardcover.'
-            : 'Unlock your system credential store before signing in to Hardcover.')
-        }
-      },
-    } : undefined,
+    async hardcover(fetcher) {
+      if (!/^[a-zA-Z0-9._~-]{1,128}$/.test(clientId)) throw new Error('Hardcover browser sign-in is unavailable.')
+      const [{ createHardcoverCredentialStore }, { createHardcoverOAuth }, { createHardcoverPlugin }] = await Promise.all([
+        pluginStore.load<typeof import('./plugins/hardcover-credentials.js')>('hardcover', 'hardcover-credentials.js'),
+        pluginStore.load<typeof import('./plugins/hardcover-oauth.js')>('hardcover', 'hardcover-oauth.js'),
+        pluginStore.load<typeof import('./plugins/hardcover.js')>('hardcover', 'hardcover.js'),
+      ])
+      const store = createHardcoverCredentialStore(profile, {
+        encrypt,
+        async decrypt(bytes) {
+          const decrypted = await safeStorage.decryptStringAsync(requireSecureCredentialCiphertext(bytes))
+          return decrypted.result
+        },
+      })
+      return {
+        oauth: createHardcoverOAuth({ clientId, fetcher, openExternal: url => shell.openExternal(url), store }),
+        lookup: createHardcoverPlugin(fetcher),
+        useCustomCallback: useHardcoverCustomCallback,
+        async checkStorage() {
+          try {
+            await encrypt('Passalibre credential storage check')
+          } catch {
+            throw new Error(process.platform === 'linux'
+              ? 'Configure and unlock a desktop keyring before signing in to Hardcover.'
+              : 'Unlock your system credential store before signing in to Hardcover.')
+          }
+        },
+      }
+    },
     fetchCoverRedirect: (url, init) => fetchCoverRedirect(providerSession, url, init),
   })
+  async function refreshPlugins() {
+    const states = await pluginStore.list()
+    enabledPlugins = new Set(states.filter(state => state.enabled).map(state => state.id))
+    return states
+  }
+  async function changePlugins(change: () => Promise<unknown>) {
+    if (changingPlugins || pluginOperations) throw new Error('Wait for the current plugin action to finish.')
+    changingPlugins = true
+    try {
+      await change()
+      await refreshPlugins()
+      if (!enabledPlugins.has('hardcover')) network.resetHardcover()
+      if (!enabledPlugins.has('android-folder-sync')) folderSync = undefined
+      if (!enabledPlugins.has('booklane')) {
+        booklaneSync?.discard()
+        booklaneSync = undefined
+      }
+    } finally {
+      changingPlugins = false
+    }
+  }
   acceptHardcoverCallback = network.acceptHardcoverCallback
   const remoteRequests = { urls: ['http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*'] }
   for (const target of [workspaceSession, providerSession]) {
@@ -153,6 +213,43 @@ function registerHandlers(client: LibraryClient) {
       return action(...args)
     })
   }
+  function handlePlugin(channel: string, ids: OfficialPluginId | OfficialPluginId[],
+    action: (...args: unknown[]) => unknown) {
+    handle(channel, async (...args) => {
+      if (changingPlugins) throw new Error('Wait for the plugin settings change to finish.')
+      if (Array.isArray(ids)) {
+        if (!ids.some(id => enabledPlugins.has(id))) throw new Error('Install and enable a device plugin in Settings.')
+      } else requirePlugin(ids)
+      pluginOperations++
+      try {
+        return await action(...args)
+      } finally {
+        pluginOperations--
+      }
+    })
+  }
+  handle('official-plugins', () => pluginStore.list())
+  handle('install-official-plugin', id => changePlugins(async () => {
+    if (!network.isConfigured()) throw new Error('Check and save your proxy settings before downloading plugins.')
+    await pluginStore.install(pluginId(id))
+  }))
+  handle('set-official-plugin-enabled', (id, enabled) => {
+    if (typeof enabled !== 'boolean') throw new Error('Invalid plugin setting.')
+    return changePlugins(() => pluginStore.setEnabled(pluginId(id), enabled))
+  })
+  handle('remove-official-plugin', id => changePlugins(() => pluginStore.remove(pluginId(id))))
+  handle('install-official-plugin-file', async () => {
+    let installed = false
+    await changePlugins(() => withFilePicker(async owner => {
+      const { canceled, filePaths: [file] } = await dialog.showOpenDialog(owner, {
+        title: 'Install official plugin', properties: ['openFile'], filters: [{ name: 'Passalibre plugins', extensions: ['json'] }],
+      })
+      if (canceled || !file) return
+      await pluginStore.installFile(file)
+      installed = true
+    }))
+    return installed
+  })
   handle('workspace', () => client.call('workspace'))
   handle('book-page', (query, offset, sort, filters) => {
     const request = parseBookPageRequest(query, offset, sort)
@@ -183,11 +280,11 @@ function registerHandlers(client: LibraryClient) {
   })
   handle('edit-books', (ids, change) => client.call('editBooks', parseTrashIds(ids), parseBulkMetadataChange(change)))
   handle('lookup-book-metadata', request => network.lookupBookMetadata(parseMetadataLookupRequest(request)))
-  handle('is-metadata-plugin-connected', id => network.isMetadataPluginConnected(id))
-  handle('connect-metadata-plugin-with-browser', id => network.connectMetadataPluginWithBrowser(id))
-  handle('cancel-metadata-plugin-sign-in', id => network.cancelMetadataPluginSignIn(id))
-  handle('disconnect-metadata-plugin', id => network.disconnectMetadataPlugin(id))
-  handle('lookup-plugin-metadata', (id, request) => network.lookupPluginMetadata(id, parseMetadataLookupRequest(request)))
+  handlePlugin('is-metadata-plugin-connected', 'hardcover', id => network.isMetadataPluginConnected(id))
+  handlePlugin('connect-metadata-plugin-with-browser', 'hardcover', id => network.connectMetadataPluginWithBrowser(id))
+  handlePlugin('cancel-metadata-plugin-sign-in', 'hardcover', id => network.cancelMetadataPluginSignIn(id))
+  handlePlugin('disconnect-metadata-plugin', 'hardcover', id => network.disconnectMetadataPlugin(id))
+  handlePlugin('lookup-plugin-metadata', 'hardcover', (id, request) => network.lookupPluginMetadata(id, parseMetadataLookupRequest(request)))
   handle('load-metadata-match', id => network.loadMetadataMatch(parseOpenLibraryId(id)))
   handle('get-network-proxy', () => network.getNetworkProxy())
   handle('set-network-proxy', value => network.setNetworkProxy(value))
@@ -212,25 +309,26 @@ function registerHandlers(client: LibraryClient) {
     return result
   }
   const booklaneProgressFilters = [{ name: 'Booklane reading progress', extensions: [booklaneProgressExtension] }]
-  handle('preview-booklane-sync', (serial, code, ids, positions) => {
+  handlePlugin('preview-booklane-sync', 'booklane', async (serial, code, ids, positions) => {
     if (typeof serial !== 'string' || typeof code !== 'string') throw new Error('Choose an Android device and enter its pairing code.')
-    return booklaneSync.preview(serial, code, ids === undefined ? undefined : parseTrashIds(ids), positions)
+    return (await getBooklaneSync()).preview(serial, code, ids === undefined ? undefined : parseTrashIds(ids), positions)
   })
-  handle('apply-booklane-sync', (token, choices, copies) => booklaneSync.apply(token, choices, copies))
-  handle('discard-booklane-sync', token => {
-    if (typeof token === 'string') booklaneSync.discard(token)
+  handlePlugin('apply-booklane-sync', 'booklane', async (token, choices, copies) => (await getBooklaneSync()).apply(token, choices, copies))
+  handlePlugin('discard-booklane-sync', 'booklane', token => {
+    if (typeof token === 'string') booklaneSync?.discard(token)
   })
-  handle('open-booklane-progress', () => withFilePicker(async owner => {
+  handlePlugin('open-booklane-progress', 'booklane', () => withFilePicker(async owner => {
     const { canceled, filePaths: [file] } = await dialog.showOpenDialog(owner, {
       title: 'Open Booklane reading progress', filters: booklaneProgressFilters, properties: ['openFile'],
     })
-    return canceled || !file ? null : previewBooklaneProgress(client, file)
+    return canceled || !file ? null : (await getBooklaneProgress()).previewBooklaneProgress(client, file)
   }))
   const parseProgressPositions = (positions: unknown, version = booklaneProgressVersion) =>
     parseBooklaneProgress({ format: booklaneProgressFormat, version, positions })
-  handle('recheck-booklane-progress', positions => matchBooklaneProgress(client, parseProgressPositions(positions)))
-  handle('export-booklane-progress', positions => withFilePicker(async owner => {
+  handlePlugin('recheck-booklane-progress', 'booklane', async positions => (await getBooklaneProgress()).matchBooklaneProgress(client, parseProgressPositions(positions)))
+  handlePlugin('export-booklane-progress', 'booklane', positions => withFilePicker(async owner => {
     const parsed = parseProgressPositions(positions, 1)
+    const { matchBooklaneProgress, writeBooklaneProgress } = await getBooklaneProgress()
     const { matches, unmatched } = await matchBooklaneProgress(client, parsed, true)
     if (!matches.length) return { saved: 0, skipped: unmatched }
     const { canceled, filePath } = await dialog.showSaveDialog(owner, {
@@ -244,18 +342,29 @@ function registerHandlers(client: LibraryClient) {
     await writeBooklaneProgress(matches.map(({ source }) => source), filePath, libraryFolder)
     return { saved: matches.length, skipped: unmatched }
   }))
-  handle('choose-android-sync-tool', () => withFilePicker(async owner => {
+  handlePlugin('choose-android-sync-tool', ['android-folder-sync', 'booklane'], () => withFilePicker(async owner => {
     const { canceled, filePaths: [file] } = await dialog.showOpenDialog(owner, {
       title: 'Choose adb from Android SDK Platform-Tools',
       properties: ['openFile'],
       ...(process.platform === 'win32' ? { filters: [{ name: 'Executables', extensions: ['exe'] }] } : {}),
     })
-    return canceled || !file ? null : folderSync.selectTool(file)
+    if (canceled || !file) return null
+    if (pluginOperations !== 1) throw new Error('Wait for current plugin actions before changing Android Platform-Tools.')
+    const executable = await resolveAdbTool(file)
+    if (pluginOperations !== 1) throw new Error('Wait for current plugin actions before changing Android Platform-Tools.')
+    adbTool = executable
+    folderSync = undefined
+    booklaneSync?.discard()
+    return file
   }))
-  handle('android-sync-devices', () => folderSync.devices())
-  handle('preview-android-sync', (serial, folder, ids) =>
-    folderSync.preview(serial, folder, ids === undefined ? undefined : parseTrashIds(ids)))
-  handle('apply-android-sync', token => folderSync.apply(token))
+  handlePlugin('android-sync-devices', ['android-folder-sync', 'booklane'], async () => {
+    if (enabledPlugins.has('android-folder-sync')) return (await getFolderSync()).devices()
+    const device = await usbDevice(selectedAdbTool())
+    return device ? [{ serial: device.serial, label: device.label }] : []
+  })
+  handlePlugin('preview-android-sync', 'android-folder-sync', async (serial, folder, ids) =>
+    (await getFolderSync()).preview(serial, folder, ids === undefined ? undefined : parseTrashIds(ids)))
+  handlePlugin('apply-android-sync', 'android-folder-sync', async token => (await getFolderSync()).apply(token))
   handle('import-books', async () => (await withFilePicker(async owner => {
     const { canceled, filePaths } = await dialog.showOpenDialog(owner, {
       title: 'Import EPUB books',
@@ -463,7 +572,7 @@ function registerHandlers(client: LibraryClient) {
       return new Response(null, { status: 503 })
     }
   })
-  return network.ready
+  return Promise.all([network.ready, refreshPlugins()])
 }
 
 const customProfile = app.commandLine.getSwitchValue('user-data-dir')

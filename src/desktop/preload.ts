@@ -2,6 +2,11 @@
 const { contextBridge, ipcRenderer } = require('electron') as typeof import('electron')
 
 const api: import('../shared/contracts.js').DesktopApi = {
+  officialPlugins: () => ipcRenderer.invoke('official-plugins'),
+  installOfficialPlugin: id => ipcRenderer.invoke('install-official-plugin', id),
+  installOfficialPluginFile: () => ipcRenderer.invoke('install-official-plugin-file'),
+  setOfficialPluginEnabled: (id, enabled) => ipcRenderer.invoke('set-official-plugin-enabled', id, enabled),
+  removeOfficialPlugin: id => ipcRenderer.invoke('remove-official-plugin', id),
   previewBooklaneSync: (serial, code, ids, positions) => ipcRenderer.invoke('preview-booklane-sync', serial, code, ids, positions),
   applyBooklaneSync: (token, choices, copies) => ipcRenderer.invoke('apply-booklane-sync', token, choices, copies),
   discardBooklaneSync: token => ipcRenderer.invoke('discard-booklane-sync', token),

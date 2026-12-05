@@ -560,15 +560,19 @@ test('Hardcover restores browser sign-in on restart and uses the saved proxy', a
       return Response.json({ data: { search: { ids: [] } } })
     },
   }, undefined, {
-    hardcoverOAuth: {
-      clientId: 'test-public-client',
-      async openExternal(url) { browser.resolve(new URL(url)) },
-      useCustomCallback: () => true,
-      store: {
-        async write(value) { stored = value },
-        async read() { return stored },
-        async clear() { stored = undefined },
-      },
+    async hardcover(fetcher) {
+      const { createHardcoverOAuth } = require('../dist/desktop/desktop/plugins/hardcover-oauth.js')
+      const { createHardcoverPlugin } = require('../dist/desktop/desktop/plugins/hardcover.js')
+      return { oauth: createHardcoverOAuth({
+        fetcher,
+        clientId: 'test-public-client',
+        async openExternal(url) { browser.resolve(new URL(url)) },
+        store: {
+          async write(value) { stored = value },
+          async read() { return stored },
+          async clear() { stored = undefined },
+        },
+      }), lookup: createHardcoverPlugin(fetcher), useCustomCallback: () => true }
     },
   })
   await writeFile(join(profile, 'network-proxy.json'), '{malformed')
@@ -576,7 +580,7 @@ test('Hardcover restores browser sign-in on restart and uses the saved proxy', a
   const request = { kind: 'title', title: 'A book' }
   await rejects(network.connectMetadataPluginWithBrowser('hardcover'), /proxy settings/)
   await network.setNetworkProxy({ mode: 'custom', url: 'http://127.0.0.1:9051' })
-  await rejects(network.lookupPluginMetadata('unknown', request), /Unknown included plugin/)
+  await rejects(network.lookupPluginMetadata('unknown', request), /Unknown metadata plugin/)
   await rejects(network.lookupPluginMetadata('hardcover', request), /Sign in to Hardcover/)
   deepEqual(calls, [])
   const signIn = network.connectMetadataPluginWithBrowser('hardcover')

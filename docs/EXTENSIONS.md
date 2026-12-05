@@ -1,16 +1,16 @@
 # Extensions
 
-## Included plugins
+## First-party plugins
 
-Passalibre can ship first-party plugins in the application. Bundled plugins keep their own code, settings, and credentials and are versioned and tested with the app. Users can opt into integrations that contact external services.
+Preview 2 offers three opt-in first-party integrations in **Settings → Plugins**. Each integration has a version-matched `.passalibre-plugin.json` download. Passalibre checks the file against the catalog built into that app version before enabling the integration. The [public plugin catalog](https://erezak.github.io/passalibre/#plugins) links to the release files.
 
-Hardcover is the first included metadata plugin. It performs read-only catalog lookups when you connect or explicitly search. See [Connect Hardcover](USER-GUIDE.md#connect-hardcover).
+| Plugin | Capabilities |
+| --- | --- |
+| [Hardcover](USER-GUIDE.md#connect-hardcover) | Read-only catalog metadata lookup on request, with optional browser sign-in |
+| [Android Folder Sync](USER-GUIDE.md#sync-an-android-folder) | Preview and transfer EPUB/PDF files between the library and a chosen Android folder, or send selected books directly |
+| [Booklane](USER-GUIDE.md#sync-your-library-with-booklane) | Preview and exchange EPUB files and reading progress over USB with a compatible Booklane Android build, and exchange versioned EPUB reading progress files |
 
-Separate downloads make sense for community extensions, specialist integrations, and plugins with their own release cadence. Today, separately installed community extensions use declarative manifests for themes and commands. Executable community plugins would require source verification, limited permissions, and version compatibility checks before distribution.
-
-Android Folder Sync is an included device plugin. It runs on request and compares and transfers EPUB/PDF files between the library and a chosen Android folder. It can also send selected catalog books directly to Android. [Set up Android Folder Sync](USER-GUIDE.md#sync-an-android-folder).
-
-The included Booklane plugin has desktop support for [USB library sync](BOOKLANE-SYNC.md) and supports previewing and exporting [versioned EPUB reading progress](BOOKLANE-PROGRESS.md) on the desktop. A compatible Booklane Android build is required for exchange.
+First-party plugin files contain executable modules built and tested with Passalibre. The app checks their size and SHA-256 against pins generated at build time, including for files installed offline. Community extensions can contribute themes and commands using the manifest contract below.
 
 ## Community extension manifests
 

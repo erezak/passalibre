@@ -1,7 +1,8 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { createServer, type Server, type ServerResponse } from 'node:http'
 
-export const hardcoverOAuthScheme = 'dev.booklane.passalibre'
+import { hardcoverOAuthScheme } from '../../shared/included-plugins.js'
+export { hardcoverOAuthScheme }
 
 const issuer = 'https://api.hardcover.app'
 const authorizeEndpoint = 'https://hardcover.app/oauth2/authorize'

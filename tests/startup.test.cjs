@@ -28,6 +28,11 @@ test('the compiled preload exposes the IPC bridge without Node module globals', 
     },
   })
   await api.workspace()
+  await api.officialPlugins()
+  await api.installOfficialPlugin('hardcover')
+  await api.installOfficialPluginFile()
+  await api.setOfficialPluginEnabled('android-folder-sync', false)
+  await api.removeOfficialPlugin('booklane')
   await api.bookPage('Ada Grove', 200, 'title-desc')
   await api.bookPage('', 0, 'title-asc', { series: 'Field Notes' })
   await api.bookFilterOptions('author', 'grove')
@@ -80,7 +85,9 @@ test('the compiled preload exposes the IPC bridge without Node module globals', 
   await api.previewBooklaneSync('USB1', pairingCode, ['one'], positions)
   await api.applyBooklaneSync('booklane-token', choices, [2])
   await api.discardBooklaneSync('unused-token')
-  deepEqual(calls, [['workspace'], ['book-page', 'Ada Grove', 200, 'title-desc'],
+  deepEqual(calls, [['workspace'], ['official-plugins'], ['install-official-plugin', 'hardcover'],
+    ['install-official-plugin-file'], ['set-official-plugin-enabled', 'android-folder-sync', false],
+    ['remove-official-plugin', 'booklane'], ['book-page', 'Ada Grove', 200, 'title-desc'],
     ['book-page', '', 0, 'title-asc', { series: 'Field Notes' }], ['book-filter-options', 'author', 'grove'], ['trash-page', 100],
     ['move-books-to-trash', ['one', 'two']], ['restore-books', ['two']], ['book-details', 'one'],
     ['edit-book', 'one', metadata], ['lookup-book-metadata', lookup],
@@ -732,6 +739,104 @@ test('download starts with the embedded ISBN and applies selected corrections af
   }
 })
 
+test('official plugin actions appear only after an explicit installation or enablement', async () => {
+  const api = workspaceFixture([
+    { id: '1', title: 'Harbor Atlas', authors: ['Ada Grove'], importedAt: '2026-12-04T00:00:00.000Z' },
+  ])
+  const plugins = ['booklane', 'android-folder-sync', 'hardcover']
+    .map(id => ({ id, installed: false, enabled: false }))
+  const changes = []
+  api.getNetworkProxy = async () => ({ mode: 'system' })
+  api.officialPlugins = async () => plugins.map(plugin => ({ ...plugin }))
+  api.installOfficialPlugin = async id => {
+    changes.push(['install', id])
+    Object.assign(plugins.find(plugin => plugin.id === id), { installed: true, enabled: true })
+  }
+  api.setOfficialPluginEnabled = async (id, enabled) => {
+    changes.push(['enable', id, enabled])
+    plugins.find(plugin => plugin.id === id).enabled = enabled
+  }
+  api.removeOfficialPlugin = async id => {
+    changes.push(['remove', id])
+    Object.assign(plugins.find(plugin => plugin.id === id), { installed: false, enabled: false })
+  }
+  const window = await bootWorkspace(api)
+  const query = selector => window.document.querySelector(selector)
+  const button = name => [...window.document.querySelectorAll('button')]
+    .find(item => (item.getAttribute('aria-label') ?? item.textContent.trim()) === name)
+  async function click(name) {
+    const control = await until(() => {
+      const control = button(name)
+      equal(control?.disabled, false)
+      return control
+    })
+    control.click()
+  }
+  async function metadataSources(expected) {
+    const tile = await until(() => {
+      const item = query('.book-tile')
+      ok(item)
+      return item
+    })
+    tile.click()
+    await click('Download metadata…')
+    await until(() => deepEqual(
+      [...window.document.querySelectorAll('.lookup-source option')].map(option => option.textContent), expected))
+    await click('Cancel')
+  }
+  try {
+    await metadataSources(['Open Library'])
+    equal(Boolean(button('Sync with Booklane…')), false)
+    await click('Select books')
+    equal(Boolean(button('Send to Android…')), false)
+    await click('Settings')
+    await until(() => ok(button('Install Hardcover')))
+    equal(Boolean(button('Hardcover settings…')), false)
+    equal(Boolean(button('Android Folder Sync…')), false)
+    equal(Boolean(button('Booklane…')), false)
+    deepEqual(changes, [])
+    const proxyMode = query('.network-settings select')
+    proxyMode.value = 'direct'
+    proxyMode.dispatchEvent(new window.Event('change', { bubbles: true }))
+
+    await click('Install Booklane')
+    await until(() => ok(button('Sync with Booklane…')))
+    await click('Disable Booklane')
+    await until(() => {
+      ok(button('Enable Booklane'))
+      equal(Boolean(button('Sync with Booklane…')), false)
+    })
+    await click('Enable Booklane')
+    await until(() => ok(button('Sync with Booklane…')))
+    await click('Remove Booklane')
+    await until(() => {
+      ok(button('Install Booklane'))
+      equal(Boolean(button('Sync with Booklane…')), false)
+    })
+
+    await click('Install Android Folder Sync')
+    await until(() => ok(button('Send to Android…')))
+    await click('Disable Android Folder Sync')
+    await until(() => equal(Boolean(button('Send to Android…')), false))
+    await click('Install Hardcover')
+    await until(() => ok(button('Hardcover settings…')))
+    equal(query('.network-settings select').value, 'direct')
+    await click('Close')
+    await click('Done selecting')
+    await metadataSources(['Open Library', 'Hardcover'])
+    await click('Settings')
+    await click('Disable Hardcover')
+    await click('Close')
+    await metadataSources(['Open Library'])
+    deepEqual(changes, [['install', 'booklane'], ['enable', 'booklane', false],
+      ['enable', 'booklane', true], ['remove', 'booklane'],
+      ['install', 'android-folder-sync'], ['enable', 'android-folder-sync', false],
+      ['install', 'hardcover'], ['enable', 'hardcover', false]])
+  } finally {
+    window.close()
+  }
+})
+
 test('Booklane progress previews conflicts and preserves same-section scroll', async () => {
   const first = '00000000-0000-4000-8000-000000000001'
   const second = '00000000-0000-4000-8000-000000000002'
@@ -746,6 +851,7 @@ test('Booklane progress previews conflicts and preserves same-section scroll', a
   ]
   const storage = new Map([[savedKey, JSON.stringify(saved)]])
   const api = workspaceFixture()
+  api.officialPlugins = async () => [{ id: 'booklane', installed: true, enabled: true }]
   api.getNetworkProxy = async () => ({ mode: 'system' })
   const matches = [
     { id: first, title: 'Existing Position', sha256: key, section: 4 },
@@ -797,6 +903,7 @@ test('Android Folder Sync requires an explicit preview and reports copy outcomes
   const api = workspaceFixture([
     { id: '1', title: 'Harbor Atlas', authors: ['Ada Grove'], importedAt: '2026-12-04T00:00:00.000Z' },
   ])
+  api.officialPlugins = async () => [{ id: 'android-folder-sync', installed: true, enabled: true }]
   const calls = []
   api.getNetworkProxy = async () => ({ mode: 'system' })
   api.chooseAndroidSyncTool = async () => '/platform-tools/adb'
@@ -876,6 +983,7 @@ test('Booklane USB sync previews each scope and only applies explicitly chosen p
     { id: first, title: 'Atlas', authors: [], importedAt: '2026-12-04T00:00:00.000Z' },
     { id: second, title: 'Island', authors: [], importedAt: '2026-12-04T00:00:00.000Z' },
   ])
+  api.officialPlugins = async () => [{ id: 'booklane', installed: true, enabled: true }]
   const previews = [], applied = [], discarded = []
   api.androidSyncDevices = async () => [{ serial: 'USB1', label: 'Test phone' }]
   api.previewBooklaneSync = async (serial, code, ids, positions) => {
@@ -979,11 +1087,12 @@ test('Booklane USB sync previews each scope and only applies explicitly chosen p
   }
 })
 
-test('the included Hardcover plugin connects explicitly and reuses metadata review', async () => {
+test('the enabled Hardcover plugin connects explicitly and reuses metadata review', async () => {
   const comments = '<p><b>A Hardcover description.</b><img src="https://example.invalid/cover"></p>'
   const book = { id: '1', title: 'The Folio', authors: ['Ada Grove'], importedAt: '2026-01-01',
     additional: { comments, commentsFormat: 'text' } }
   const api = workspaceFixture([book])
+  api.officialPlugins = async () => [{ id: 'hardcover', installed: true, enabled: true }]
   const calls = []
   const storage = new Map()
   let connected = false
@@ -1045,6 +1154,7 @@ test('the included Hardcover plugin connects explicitly and reuses metadata revi
 
 test('Hardcover settings start, cancel, and finish browser sign-in', async () => {
   const api = workspaceFixture()
+  api.officialPlugins = async () => [{ id: 'hardcover', installed: true, enabled: true }]
   api.getNetworkProxy = async () => ({ mode: 'system' })
   api.isMetadataPluginConnected = async () => false
   let pending

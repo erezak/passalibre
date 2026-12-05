@@ -48,7 +48,7 @@ export function PluginSettings({ api, plugin, close }: {
     void api.cancelMetadataPluginSignIn(plugin.id).catch(() => setError('Could not cancel browser sign-in.'))
   }
 
-  return <WorkspaceDialog title={plugin.name} description="Included metadata plugin" close={working ? undefined : close} actions={
+  return <WorkspaceDialog title={plugin.name} description="Official metadata plugin" close={working ? undefined : close} actions={
     <button type="button" className="outline" disabled={Boolean(working)} onClick={close}>Close</button>
   }>
     <div className="metadata-editor network-settings">

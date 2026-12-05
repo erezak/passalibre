@@ -17,6 +17,7 @@ import { BooklaneLibrarySync } from './booklane-library-sync'
 import { AndroidSync } from './android-sync'
 import { PluginSettings } from './plugin-settings'
 import { includedMetadataPlugins, type MetadataPluginId } from '../shared/included-plugins'
+import type { OfficialPluginId, OfficialPluginStatus } from '../shared/official-plugins'
 import { ImportReview } from './import-review'
 import { WorkspaceDialog } from './workspace-dialog'
 import { VirtualBookGrid } from './virtual-book-grid'
@@ -408,7 +409,23 @@ function App({ api }: { api: DesktopApi }) {
   const [androidSyncOpen, setAndroidSyncOpen] = useState(false)
   const [androidSendIds, setAndroidSendIds] = useState<string[]>()
   const [pluginSettings, setPluginSettings] = useState<MetadataPluginId>()
-  const selectedPlugin = includedMetadataPlugins.find(plugin => plugin.id === pluginSettings)
+  const [officialPlugins, setOfficialPlugins] = useState<OfficialPluginStatus[]>()
+  const [pluginsLoadFailed, setPluginsLoadFailed] = useState(false)
+  const loadOfficialPlugins = useCallback(async () => {
+    try {
+      setOfficialPlugins(await (api.officialPlugins?.() ?? []))
+      setPluginsLoadFailed(false)
+    } catch {
+      setOfficialPlugins(undefined)
+      setPluginsLoadFailed(true)
+    }
+  }, [api])
+  const pluginEnabled = (id: OfficialPluginId) =>
+    officialPlugins?.some(plugin => plugin.id === id && plugin.installed && plugin.enabled) ?? false
+  const hardcoverEnabled = pluginEnabled('hardcover')
+  const androidSyncEnabled = pluginEnabled('android-folder-sync')
+  const booklaneEnabled = pluginEnabled('booklane')
+  const selectedPlugin = hardcoverEnabled ? includedMetadataPlugins.find(plugin => plugin.id === pluginSettings) : undefined
   const [filtersOpen, setFiltersOpen] = useState(false)
   const [browseFilter, setBrowseFilter] = useState<BookFilterField>()
   const [layout, setLayout] = useState(loadWorkspaceLayout)
@@ -426,6 +443,10 @@ function App({ api }: { api: DesktopApi }) {
   const book = selection?.id === selected ? selection : null
   const details = selection?.id === detailsId ? selection : null
   const loadPage = useCallback((offset: number) => api.bookPage(query, offset, sort, filters), [api, query, sort, filters])
+
+  useEffect(() => {
+    void loadOfficialPlugins()
+  }, [loadOfficialPlugins])
 
   useEffect(() => {
     let active = true
@@ -973,8 +994,8 @@ function App({ api }: { api: DesktopApi }) {
                 <p>{narrowed ? `${page?.total ?? 0} of ${total} ${words}` : `${total} ${words}`}</p>
               </div>
               <div className="view-buttons">
-                <button type="button" className="outline" disabled={!workspace || busy || trashBusy}
-                  onClick={() => setBooklaneSyncOpen(true)}>Sync with Booklane…</button>
+                {booklaneEnabled && <button type="button" className="outline" disabled={!workspace || busy || trashBusy}
+                  onClick={() => setBooklaneSyncOpen(true)}>Sync with Booklane…</button>}
                 <button className="outline" aria-pressed={!!checked} disabled={!workspace || busy || trashBusy || (!checked && !page?.total)}
                   onClick={() => setChecked(checked ? undefined : new Set())}>{checked ? 'Done selecting' : 'Select books'}</button>
                 <div className="view-mode" role="group" aria-label="Library view">
@@ -1009,12 +1030,12 @@ function App({ api }: { api: DesktopApi }) {
                 onClick={() => void changeTrash([...checked], false)}>Move to Trash</button>
               <button className="outline" disabled={!checked.size || busy || exporting || trashBusy}
                 onClick={() => setBulkEdit([...checked])}>Edit selected metadata…</button>
-              <button className="outline" disabled={!checked.size || busy || exporting || trashBusy}
+              {androidSyncEnabled && <button className="outline" disabled={!checked.size || busy || exporting || trashBusy}
                 onClick={event => {
                   event.currentTarget.focus({ preventScroll: true })
                   setAndroidSendIds([...checked])
                   setAndroidSyncOpen(true)
-                }}>Send to Android…</button>
+                }}>Send to Android…</button>}
               <ExportSelection disabled={!checked.size || busy || exporting || trashBusy}
                 start={options => void exportBooks([...checked], options)} />
             </div>}
@@ -1113,20 +1134,22 @@ function App({ api }: { api: DesktopApi }) {
         apply={(token, index) => applyCover(coverTarget.id, token, index)} close={() => setCoverTarget(undefined)} />}
       {downloadTarget && <MetadataDownload key={downloadTarget.id} book={downloadTarget} lookup={api.lookupBookMetadata}
         loadMatch={api.loadMetadataMatch} lookupPlugin={api.lookupPluginMetadata} openPlugin={setPluginSettings}
+        hardcoverEnabled={hardcoverEnabled}
         save={metadata => saveBook(downloadTarget.id, metadata)} close={() => setDownloadTarget(undefined)}
         openSettings={() => setSettingsOpen(true)} />}
       {filtersOpen && <LibraryFilters filters={filters} initialBrowse={browseFilter} loadOptions={api.bookFilterOptions} apply={applyFilters} close={() => setFiltersOpen(false)} />}
       {savedViewsOpen && <SavedViewsDialog views={savedViews} active={{ query, filters, sort, view }}
         canOpen={hasTabSpace(session)} change={changeSavedViews} open={openSavedView} close={() => setSavedViewsOpen(false)} />}
       {settingsOpen && <NetworkSettings api={api} close={() => setSettingsOpen(false)} openPlugin={setPluginSettings}
+        officialPlugins={officialPlugins} pluginsLoadFailed={pluginsLoadFailed} refreshPlugins={loadOfficialPlugins}
         openAndroidSync={() => setAndroidSyncOpen(true)} openBooklane={() => setBooklaneOpen(true)} />}
-      {booklaneOpen && <BooklaneSettings api={api} close={() => setBooklaneOpen(false)} />}
-      {booklaneSyncOpen && <BooklaneLibrarySync api={api} currentId={selected} currentTitle={book?.title}
+      {booklaneEnabled && booklaneOpen && <BooklaneSettings api={api} close={() => setBooklaneOpen(false)} />}
+      {booklaneEnabled && booklaneSyncOpen && <BooklaneLibrarySync api={api} currentId={selected} currentTitle={book?.title}
         selectedIds={checked ? [...checked] : []} onFilesChanged={received => {
           if (received) setTotal(total => total + received)
           setRefresh(value => value + 1)
         }} close={() => setBooklaneSyncOpen(false)} />}
-      <AndroidSync api={api} open={androidSyncOpen} ids={androidSendIds} onImported={count => {
+      <AndroidSync api={api} open={androidSyncEnabled && androidSyncOpen} ids={androidSendIds} onImported={count => {
         setTotal(total => total + count)
         setRefresh(value => value + 1)
       }} close={() => {

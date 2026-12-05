@@ -81,8 +81,9 @@ function mergeMetadata(book: BookDetails, match: MetadataMatch, chosen: Readonly
   })
 }
 
-export function MetadataDownload({ book, lookup, loadMatch, lookupPlugin, save, close, openSettings, openPlugin }: {
+export function MetadataDownload({ book, lookup, loadMatch, lookupPlugin, save, close, openSettings, openPlugin, hardcoverEnabled }: {
   book: BookDetails
+  hardcoverEnabled: boolean
   lookup: DesktopApi['lookupBookMetadata']
   loadMatch: DesktopApi['loadMetadataMatch']
   lookupPlugin: DesktopApi['lookupPluginMetadata']
@@ -101,7 +102,8 @@ export function MetadataDownload({ book, lookup, loadMatch, lookupPlugin, save, 
   const [chosen, setChosen] = useState<ReadonlySet<DownloadField>>(new Set())
   const [searching, setSearching] = useState(false)
   const [pluginId, selectPlugin] = useState<MetadataPluginId>()
-  const plugin = includedMetadataPlugins.find(item => item.id === pluginId)
+  const metadataPlugins = hardcoverEnabled ? includedMetadataPlugins : []
+  const plugin = metadataPlugins.find(item => item.id === pluginId)
   const source = plugin?.name ?? 'Open Library'
   const [loadingMatch, setLoadingMatch] = useState(false)
   const [detailsFailed, setDetailsFailed] = useState(false)
@@ -195,13 +197,13 @@ export function MetadataDownload({ book, lookup, loadMatch, lookupPlugin, save, 
       <form className="metadata-editor" onSubmit={search}>
         <fieldset disabled={unavailable}>
           <div className="lookup-names lookup-source">
-            <label>Metadata source<select value={pluginId ?? ''} onChange={event => {
+            <label>Metadata source<select value={plugin?.id ?? ''} onChange={event => {
               const value = event.target.value
-              selectPlugin(includedMetadataPlugins.find(item => item.id === value)?.id)
+              selectPlugin(metadataPlugins.find(item => item.id === value)?.id)
               clearMatches()
             }}>
               <option value="">Open Library</option>
-              {includedMetadataPlugins.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+              {metadataPlugins.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
             </select></label>
             {plugin && <button type="button" className="outline" onClick={() => openPlugin(plugin.id)}>
               {plugin.name} settings…

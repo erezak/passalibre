@@ -1,3 +1,4 @@
+import type { OfficialPluginId, OfficialPluginStatus } from './official-plugins.js'
 import type { BooklaneSyncPreview, BooklaneSyncProgressChoice, BooklaneSyncResult, BooklaneSyncSavedPosition } from './booklane-sync.js'
 import type { BooklanePosition, BooklanePreview } from './booklane-progress.js'
 import type { AndroidSyncDevice, AndroidSyncPreview, AndroidSyncResult } from './android-sync.js'
@@ -334,6 +335,11 @@ export interface CoverSearch {
 }
 
 export interface DesktopApi {
+  officialPlugins(): Promise<OfficialPluginStatus[]>
+  installOfficialPlugin(id: OfficialPluginId): Promise<void>
+  installOfficialPluginFile(): Promise<boolean>
+  setOfficialPluginEnabled(id: OfficialPluginId, enabled: boolean): Promise<void>
+  removeOfficialPlugin(id: OfficialPluginId): Promise<void>
   previewBooklaneSync(serial: string, code: string, ids: string[] | undefined, positions: BooklaneSyncSavedPosition[]): Promise<BooklaneSyncPreview>
   applyBooklaneSync(token: string, choices: BooklaneSyncProgressChoice[], copies: number[]): Promise<BooklaneSyncResult>
   discardBooklaneSync(token: string): Promise<void>

@@ -29,6 +29,20 @@ async function launchDesktop(profile) {
   return app
 }
 
+async function installOfficialPlugin(app, settings, id, name) {
+  const path = join(root, 'release', 'plugins', id + '.passalibre-plugin.json')
+  await app.evaluate(({ dialog }, file) => {
+    const original = dialog.showOpenDialog
+    dialog.showOpenDialog = async (owner, options) => {
+      if (options.title !== 'Install official plugin') return original(owner, options)
+      dialog.showOpenDialog = original
+      return { canceled: false, filePaths: [file] }
+    }
+  }, path)
+  await settings.getByRole('button', { name: 'Install from file…' }).click()
+  await settings.getByRole('button', { name: 'Disable ' + name, exact: true }).waitFor()
+}
+
 async function openCompactBookActions(view) {
   const options = view.locator('.compact-more')
   const summary = options.locator(':scope > summary')
@@ -98,6 +112,8 @@ test('metadata lookup fits a zoomed window and its saved proxy handles the conne
     await settings.getByRole('button', { name: 'Test connection' }).click()
     await settings.getByRole('alert').waitFor()
     ok(attempts.some(attempt => /^CONNECT openlibrary\.org:443 HTTP\/1\.[01]$/i.test(attempt)))
+    equal(await settings.getByRole('button', { name: 'Hardcover settings…' }).count(), 0)
+    await installOfficialPlugin(app, settings, 'hardcover', 'Hardcover')
     await settings.getByRole('button', { name: 'Hardcover settings…' }).click()
     const plugin = page.getByRole('dialog', { name: 'Hardcover', exact: true })
     await plugin.getByRole('button', { name: 'Sign in with Hardcover', exact: true }).waitFor()
@@ -356,6 +372,12 @@ test('desktop imports, edits, reopens and replaces an EPUB', { timeout: 90_000 }
     await jump.waitFor({ state: 'detached' })
     await reader.getByText('The library door opened.', { exact: true }).waitFor()
     await reader.getByRole('button', { name: 'Close reader' }).click()
+    equal(await page.getByRole('button', { name: 'Sync with Booklane…' }).count(), 0)
+    await page.getByRole('button', { name: 'Settings', exact: true }).click()
+    const pluginSettings = page.getByRole('dialog', { name: 'Settings', exact: true })
+    await installOfficialPlugin(app, pluginSettings, 'booklane', 'Booklane')
+    await installOfficialPlugin(app, pluginSettings, 'android-folder-sync', 'Android Folder Sync')
+    await pluginSettings.getByRole('button', { name: 'Close', exact: true }).click()
     await page.getByRole('button', { name: 'Sync with Booklane…' }).click()
     const booklane = page.getByRole('dialog', { name: 'Sync with Booklane' })
     const scope = booklane.getByRole('combobox', { name: 'Books to sync' })
