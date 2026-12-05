@@ -189,6 +189,10 @@ function workspaceFixture(books = []) {
       const book = books.find(book => book.id === id)
       return book ? { additional: {}, lastModified: book.importedAt, recordId: 1, formatSizes: {}, ...withFormats(book) } : null
     },
+    async discoverBooklane() {
+      return []
+    },
+    async endBooklaneWifi() {},
   }
 }
 
@@ -1028,8 +1032,14 @@ test('Booklane USB sync previews each scope and only applies explicitly chosen p
   }
   async function preview(scope, requestedScope = scope) {
     await click('Sync with Booklane…')
+    const connectionControl = await until(() => {
+      const control = dialog()?.querySelector('label select')
+      equal(control?.value === 'wifi' || control?.value === 'usb', true)
+      return control
+    })
+    if (connectionControl.value !== 'usb') select(connectionControl, 'usb')
     const scopeControl = await until(() => {
-      const control = dialog()?.querySelector('select')
+      const control = dialog()?.querySelector('select[data-dialog-focus]')
       equal(control?.value, scope)
       return control
     })

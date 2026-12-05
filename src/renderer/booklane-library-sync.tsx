@@ -68,9 +68,12 @@ export function BooklaneLibrarySync({ api, currentId, currentTitle, selectedIds,
   const [copies, setCopies] = useState(new Set<number>())
   const [result, setResult] = useState<{ transfer: BooklaneSyncResult; positionsSaved: number; positionsChanged: number }>()
 
+  const discoverBooklane = typeof api.discoverBooklane === 'function' ? api.discoverBooklane.bind(api) : undefined
+
   useEffect(() => {
+    if (!discoverBooklane) { setNearby([]); return }
     let active = true
-    void api.discoverBooklane().then(found => {
+    void discoverBooklane().then(found => {
       if (!active) return
       setNearby(found)
       if (found.length === 1) {
@@ -79,7 +82,7 @@ export function BooklaneLibrarySync({ api, currentId, currentTitle, selectedIds,
       }
     }).catch(() => { if (active) setNearby([]) })
     return () => { active = false }
-  }, [api])
+  }, [discoverBooklane])
 
   useEffect(() => {
     if (!pairing) return
@@ -226,8 +229,9 @@ export function BooklaneLibrarySync({ api, currentId, currentTitle, selectedIds,
   }
 
   function refreshPhones() {
+    if (!discoverBooklane) return
     return run('Looking for Booklane…', 'Could not discover phones. Enter the address manually.', async () => {
-      const found = await api.discoverBooklane()
+      const found = await discoverBooklane()
       setNearby(found)
       if (found.length === 1) {
         setHost(found[0].host)
