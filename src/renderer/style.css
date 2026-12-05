@@ -202,6 +202,10 @@ button:focus-visible, input:focus-visible, select:focus-visible, .divider:focus-
 .cover-results small { grid-column: 2; color: var(--muted); }
 .reader-dialog { width: min(57rem, calc(100vw - 2rem)); height: min(850px, calc(100dvh - 2rem)); }
 .reader-dialog .dialog-actions { justify-content: center; }
+.epub-accessibility { display: grid; gap: 1rem; margin: 0; overflow-wrap: anywhere; }
+.epub-accessibility dt { font-weight: 650; }
+.epub-accessibility dd { margin: .25rem 0 0; white-space: pre-wrap; }
+.epub-accessibility ul { margin: 0; padding-inline-start: 1.5rem; }
 .reader-position { display: flex; align-items: center; gap: 6px; }
 .reader-position select { border: 1px solid var(--border); background: var(--panel); color: var(--ink); }
 .reader-chapter { max-width: 64ch; margin-inline: auto; font: 18px/1.65 Georgia, serif; overflow-wrap: anywhere; }

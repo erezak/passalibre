@@ -310,7 +310,8 @@ test('book details, cover previews and EPUB reading are reached from the selecte
   api.readEpubChapter = async (id, index) => {
     reads.push([id, index])
     return { index, total: 2, title: 'Chapter ' + (index + 1),
-      blocks: [index ? 'The end.' : '<script>written as text</script>'], truncated: false }
+      blocks: [index ? 'The end.' : '<script>written as text</script>'], truncated: false,
+      accessibility: index ? undefined : { accessibilitysummary: ['<img src="https://example.invalid/hazard">'], accessibilityhazard: ['none'] } }
   }
   const window = await bootWorkspace(api)
   const key = (target, key, options = {}) => target.dispatchEvent(new window.KeyboardEvent('keydown', { bubbles: true, key, ...options }))
@@ -344,8 +345,24 @@ test('book details, cover previews and EPUB reading are reached from the selecte
     key(window.document.body, 'v')
     await until(() => equal(query('.reader-chapter p')?.textContent, '<script>written as text</script>'))
     equal(query('.reader-chapter script'), null)
+    const readerBody = query('.reader-dialog .dialog-body')
+    readerBody.scrollTop = 75
+    const accessibility = button('.reader-dialog', 'Accessibility information')
+    accessibility.click()
+    await until(() => match(query('.epub-accessibility')?.textContent, /<img src=/))
+    equal(Boolean(query('.epub-accessibility img')), false)
+    const back = await until(() => {
+      const control = button('.workspace-dialog', 'Back to reader')
+      ok(control)
+      return control
+    })
+    back.click()
+    await until(() => equal(window.document.activeElement === accessibility, true))
+    equal(readerBody.scrollTop, 75)
     button('.reader-dialog', 'Next').click()
     await until(() => equal(query('.reader-chapter p')?.textContent, 'The end.'))
+    button('.reader-dialog', 'Accessibility information').click()
+    await until(() => match(window.document.body.textContent, /This EPUB does not declare accessibility information/))
     deepEqual(reads, [['1', 0], ['1', 1]])
   } finally {
     window.close()

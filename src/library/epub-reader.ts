@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { XMLParser, XMLValidator } from 'fast-xml-parser'
-import { maxEpubChapters, parseEpubChapterIndex, type EpubChapter } from '../shared/epub-reader.js'
+import { epubAccessibilityLabels, maxEpubChapters, parseEpubChapterIndex,
+  type EpubAccessibility, type EpubAccessibilityField, type EpubChapter } from '../shared/epub-reader.js'
 import { withEpubPackage } from './epub.js'
 
 const chapterBytes = 1024 * 1024
@@ -104,7 +105,33 @@ function readText(bytes: Buffer) {
   return { title, blocks, truncated }
 }
 
-function withChapters<T>(file: string, use: (chapters: string[], read: (path: string, limit: number) => Promise<Buffer>) => Promise<T>, strict = false) {
+function accessibilityMetadata(metadata: Record<string, unknown> | undefined, prefix: string) {
+  const aliases = new Map([['schema', 'schema'], ['dcterms', 'dcterms']])
+  for (const [, name, uri] of prefix.matchAll(/([a-z][\w.-]*):\s+(\S+)/gi)) {
+    if (/^https?:\/\/schema\.org\/$/.test(uri)) aliases.set(name, 'schema')
+    if (uri === 'http://purl.org/dc/terms/') aliases.set(name, 'dcterms')
+  }
+  const fields: EpubAccessibility = {}
+  for (const item of list(metadata?.meta)) {
+    if (attr(item, 'refines')) continue
+    const property = attr(item, 'property')
+    const [name, field, ...rest] = (property || attr(item, 'name')).split(':')
+    if (rest.length || !field) continue
+    const key = field.toLowerCase() as EpubAccessibilityField
+    const vocabulary = key === 'conformsto' ? 'dcterms' : 'schema'
+    if (!Object.hasOwn(epubAccessibilityLabels, key) || aliases.get(name) !== vocabulary) continue
+    const raw = property ? (item as XmlNode)['#text'] : attr(item, 'content')
+    if (typeof raw !== 'string') continue
+    const value = sliceText(raw.trim(), key === 'accessibilitysummary' ? 2_000 : 300)
+    const values = fields[key] ?? []
+    if (!value || values.includes(value) || values.length >= (key === 'accessibilitysummary' ? 3 : 20)) continue
+    fields[key] = [...values, value]
+  }
+  return Object.keys(fields).length ? fields : undefined
+}
+
+function withChapters<T>(file: string, use: (chapters: string[], read: (path: string, limit: number) => Promise<Buffer>,
+  accessibility: () => EpubAccessibility | undefined) => Promise<T>, strict = false) {
   return withEpubPackage(file, async ({ book, resolve, read }) => {
     const spine = list(book.spine?.itemref)
     if (spine.length > maxEpubChapters) throw new Error('EPUB contains too many spine entries.')
@@ -123,15 +150,19 @@ function withChapters<T>(file: string, use: (chapters: string[], read: (path: st
       else if (strict) throw new Error('This EPUB contains an unsupported reading section.')
     }
     if (!chapters.length) throw new Error('This EPUB has no readable text chapters.')
-    return use(chapters, read)
+    return use(chapters, read, () => accessibilityMetadata(book.metadata, attr(book, 'prefix')))
   }, true)
 }
 
 export async function readEpubChapter(file: string, chapterIndex: number): Promise<EpubChapter> {
   const index = parseEpubChapterIndex(chapterIndex)
-  return withChapters(file, async (chapters, read) => {
+  return withChapters(file, async (chapters, read, accessibility) => {
     if (index >= chapters.length) throw new Error('The requested EPUB chapter is unavailable.')
-    return { index, total: chapters.length, ...readText(await read(chapters[index], chapterBytes)) }
+    const fields = accessibility()
+    return {
+      index, total: chapters.length, ...readText(await read(chapters[index], chapterBytes)),
+      ...(fields ? { accessibility: fields } : {}),
+    }
   })
 }
 
