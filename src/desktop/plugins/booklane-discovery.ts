@@ -1,10 +1,12 @@
 import mdns = require('multicast-dns')
 import { isIP } from 'node:net'
+import { networkInterfaces } from 'node:os'
 
 export type DiscoveredBooklane = { name: string; host: string; port: number }
 const service = '_booklane-sync._tcp.local'
 
 export function discoverBooklane(timeoutMs = 4000): Promise<DiscoveredBooklane[]> {
+  try { networkInterfaces() } catch { return Promise.resolve([]) }
   return new Promise(resolve => {
     const dns = mdns()
     const instances = new Set<string>()
@@ -16,6 +18,7 @@ export function discoverBooklane(timeoutMs = 4000): Promise<DiscoveredBooklane[]
       if (done) return
       done = true
       clearInterval(query)
+      clearTimeout(timeout)
       dns.destroy()
       const results: DiscoveredBooklane[] = []
       for (const name of instances) {
@@ -53,6 +56,6 @@ export function discoverBooklane(timeoutMs = 4000): Promise<DiscoveredBooklane[]
     const browse = () => dns.query(service, 'PTR')
     dns.on('ready', browse)
     const query = setInterval(browse, 1000)
-    setTimeout(finish, timeoutMs)
+    const timeout = setTimeout(finish, timeoutMs)
   })
 }

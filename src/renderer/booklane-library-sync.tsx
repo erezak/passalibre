@@ -57,6 +57,7 @@ export function BooklaneLibrarySync({ api, currentId, currentTitle, selectedIds,
   const [host, setHost] = useState('')
   const [port, setPort] = useState('')
   const [pairing, setPairing] = useState<{ handle: string; code: string }>()
+  const [confirmedOnPhone, setConfirmedOnPhone] = useState(false)
   const [wifiHandle, setWifiHandle] = useState('')
   const [devices, setDevices] = useState<AndroidSyncDevice[]>()
   const [serial, setSerial] = useState('')
@@ -68,24 +69,19 @@ export function BooklaneLibrarySync({ api, currentId, currentTitle, selectedIds,
   const [copies, setCopies] = useState(new Set<number>())
   const [result, setResult] = useState<{ transfer: BooklaneSyncResult; positionsSaved: number; positionsChanged: number }>()
 
-  const discoverBooklane = typeof api.discoverBooklane === 'function' ? api.discoverBooklane.bind(api) : undefined
-
   useEffect(() => {
-    if (!discoverBooklane) { setNearby([]); return }
+    if (mode !== 'wifi') return
+    if (typeof api.discoverBooklane !== 'function') { setNearby([]); return }
     let active = true
-    void discoverBooklane().then(found => {
+    void api.discoverBooklane().then(found => {
       if (!active) return
       setNearby(found)
-      if (found.length === 1) {
-        setHost(found[0].host)
-        setPort(String(found[0].port))
-      }
     }).catch(() => { if (active) setNearby([]) })
     return () => { active = false }
-  }, [discoverBooklane])
+  }, [api, mode])
 
   useEffect(() => {
-    if (!pairing) return
+    if (!pairing || !confirmedOnPhone) return
     let active = true
     let timer: ReturnType<typeof setTimeout>
     const poll = async () => {
@@ -105,7 +101,7 @@ export function BooklaneLibrarySync({ api, currentId, currentTitle, selectedIds,
     }
     void poll()
     return () => { active = false; clearTimeout(timer) }
-  }, [api, pairing])
+  }, [api, pairing, confirmedOnPhone])
 
   function clearReview(discard = true) {
     if (discard && review) void api.discardBooklaneSync(review.preview.token).catch(() => {})
@@ -174,7 +170,7 @@ export function BooklaneLibrarySync({ api, currentId, currentTitle, selectedIds,
   function applySync() {
     if (!review) return
     const { preview, snapshot } = review
-    return run('Syncing with Booklane…', 'Could not complete the sync. Check the USB connection and preview again.', async () => {
+    return run('Syncing with Booklane…', 'Could not complete the sync. Check the connection and preview again.', async () => {
       const outgoing = preview.progress.flatMap(({ id, desktopBookId }) =>
         desktopBookId && choices[id] === 'booklane' && copyAllowsProgress(id) ? [desktopBookId] : [])
       if (!snapshot.unchangedIds(outgoing)) {
@@ -224,19 +220,15 @@ export function BooklaneLibrarySync({ api, currentId, currentTitle, selectedIds,
     return run('Connecting to Booklane…', 'Could not connect to Booklane.', async () => {
       clearReview()
       setWifiHandle('')
+      setConfirmedOnPhone(false)
       setPairing(await api.beginBooklaneWifi(host.trim(), Number(port)))
     })
   }
 
   function refreshPhones() {
-    if (!discoverBooklane) return
+    if (typeof api.discoverBooklane !== 'function') return
     return run('Looking for Booklane…', 'Could not discover phones. Enter the address manually.', async () => {
-      const found = await discoverBooklane()
-      setNearby(found)
-      if (found.length === 1) {
-        setHost(found[0].host)
-        setPort(String(found[0].port))
-      }
+      setNearby(await api.discoverBooklane())
     })
   }
 
@@ -274,9 +266,9 @@ export function BooklaneLibrarySync({ api, currentId, currentTitle, selectedIds,
           : 'Sync only the chosen books, including any missing EPUBs Booklane can supply for them.'}</p>
         {mode === 'wifi' ? <>
           <p>Keep both devices on the same local network. No USB cable or developer settings are needed.</p>
-          <button type="button" className="outline" onClick={() => void refreshPhones()}>Find phones again</button>
+          <button type="button" className="outline" disabled={Boolean(pairing || wifiHandle)} onClick={() => void refreshPhones()}>Find phones again</button>
           {nearby === undefined ? <p role="status">Looking for Booklane…</p> : nearby.length > 0
-            ? <label>Discovered phones<select value={`${host}:${port}`} onChange={event => {
+            ? <label>Discovered phones<select disabled={Boolean(pairing || wifiHandle)} value={`${host}:${port}`} onChange={event => {
               const phone = nearby.find(item => `${item.host}:${item.port}` === event.target.value)
               if (phone) { setHost(phone.host); setPort(String(phone.port)); setWifiHandle('') }
             }}>
@@ -286,10 +278,13 @@ export function BooklaneLibrarySync({ api, currentId, currentTitle, selectedIds,
               </option>)}
             </select></label>
             : <p>No phone found automatically. Enter the address shown in Booklane.</p>}
-          <label>Phone IPv4 address<input value={host} onChange={event => { setHost(event.target.value); setWifiHandle('') }} /></label>
-          <label>Port<input inputMode="numeric" value={port} onChange={event => { setPort(event.target.value); setWifiHandle('') }} /></label>
-          {!wifiHandle && !pairing && <button type="button" onClick={() => void pairWifi()}>Pair with phone</button>}
-          {pairing && <p role="status">Enter this code on your phone: <strong>{pairing.code}</strong></p>}
+          <label>Phone IPv4 address<input disabled={Boolean(pairing || wifiHandle)} value={host} onChange={event => setHost(event.target.value)} /></label>
+          <label>Port<input disabled={Boolean(pairing || wifiHandle)} inputMode="numeric" value={port} onChange={event => setPort(event.target.value)} /></label>
+          {!wifiHandle && !pairing && <button type="button" disabled={!host.trim() || !port.trim()} onClick={() => void pairWifi()}>Pair with phone</button>}
+          {pairing && <>
+            <p role="status">Enter this code on your phone: <strong>{pairing.code}</strong></p>
+            <button type="button" disabled={confirmedOnPhone} onClick={() => setConfirmedOnPhone(true)}>I confirmed on my phone</button>
+          </>}
           {wifiHandle && <p role="status">Phone paired for this session.</p>}
           {(pairing || wifiHandle) && <button type="button" className="outline" onClick={() => {
             clearReview()

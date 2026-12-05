@@ -980,6 +980,57 @@ test('Android Folder Sync requires an explicit preview and reports copy outcomes
   }
 })
 
+test('Booklane Wi-Fi waits for confirmation and keeps the paired address fixed', async () => {
+  const api = workspaceFixture([])
+  api.officialPlugins = async () => [{ id: 'booklane', installed: true, enabled: true }]
+  let scans = 0
+  let polls = 0
+  api.discoverBooklane = async () => {
+    scans++
+    return [{ name: 'Test phone', host: '192.168.1.5', port: 54321 }]
+  }
+  api.beginBooklaneWifi = async (host, port) => {
+    deepEqual([host, port], ['192.168.1.5', 54321])
+    return { handle: 'test-session', code: '123456' }
+  }
+  api.pollBooklaneWifi = async handle => {
+    equal(handle, 'test-session')
+    polls++
+    return true
+  }
+
+  const window = await bootWorkspace(api)
+  const button = name => [...window.document.querySelectorAll('button')].find(item => item.textContent.trim() === name)
+  try {
+    const open = await until(() => {
+      const control = button('Sync with Booklane…')
+      ok(control)
+      return control
+    })
+    open.click()
+    const phones = await until(() => {
+      const control = [...window.document.querySelectorAll('select')].find(select => select.options[1]?.value === '192.168.1.5:54321')
+      ok(control)
+      return control
+    })
+    phones.value = '192.168.1.5:54321'
+    phones.dispatchEvent(new window.Event('change', { bubbles: true }))
+    await until(() => equal(button('Pair with phone')?.disabled, false))
+    button('Pair with phone').click()
+    await until(() => ok(button('I confirmed on my phone')))
+    equal(scans, 1)
+    equal(polls, 0)
+    equal(phones.disabled, true)
+    equal(button('Preview sync').disabled, true)
+    button('I confirmed on my phone').click()
+    await until(() => equal(button('Preview sync')?.disabled, false))
+    equal(polls, 1)
+    equal(phones.disabled, true)
+  } finally {
+    window.close()
+  }
+})
+
 test('Booklane USB sync previews each scope and only applies explicitly chosen positions', async () => {
   const first = '00000000-0000-4000-8000-000000000001'
   const second = '00000000-0000-4000-8000-000000000002'

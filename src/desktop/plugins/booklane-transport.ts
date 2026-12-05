@@ -34,15 +34,18 @@ export interface WifiConnection { host: string; port: number; pin: string; token
 export interface WifiPairing { host: string; port: number; pin: string; id: string; code: string }
 
 function validateWifiAddress(host: string, port: number) {
-  if (typeof host !== 'string' || isIP(host) !== 4 || !Number.isInteger(port) || port < 1 || port > 65535) {
+  if (typeof host !== 'string' || isIP(host) !== 4 || Number(host.split('.')[0]) >= 224 ||
+      host.startsWith('0.') || !Number.isInteger(port) || port < 1 || port > 65535) {
     throw new Error('Enter the IPv4 address and port shown by Booklane.')
   }
 }
 
 function localAddressFor(host: string) {
+  let interfaces: ReturnType<typeof networkInterfaces>
+  try { interfaces = networkInterfaces() } catch { return undefined }
   const number = (address: string) => address.split('.').reduce((value, part) => (value * 256 + Number(part)) >>> 0, 0)
   const target = number(host)
-  return Object.values(networkInterfaces()).flatMap(items => items ?? [])
+  return Object.values(interfaces).flatMap(items => items ?? [])
     .filter(item => item.family === 'IPv4' && !item.internal &&
       (number(item.address) & number(item.netmask)) === (target & number(item.netmask)))
     .sort((a, b) => number(b.netmask) - number(a.netmask))[0]?.address

@@ -4,7 +4,8 @@ const { createHash, randomBytes, X509Certificate } = require('node:crypto')
 const { execFileSync } = require('node:child_process')
 const { mkdtemp, readFile, rm } = require('node:fs/promises')
 const { createServer } = require('node:https')
-const { tmpdir } = require('node:os')
+const os = require('node:os')
+const { tmpdir } = os
 const { join } = require('node:path')
 const { beginWifiPair, pollWifiPair, cancelWifiPair, createBooklanePeer } = require('../dist/desktop/desktop/plugins/booklane-transport.js')
 const { discoverBooklane } = require('../dist/desktop/desktop/plugins/booklane-discovery.js')
@@ -12,7 +13,11 @@ const mdns = require('multicast-dns')
 
 const hash = (role, nonce) => createHash('sha256').update('booklane-pair-v1-' + role).update(nonce).digest('hex')
 
-test('discovers a Booklane service and its IPv4 address', async t => {
+test('discovers a Booklane service and its IPv4 address', { timeout: 5000 }, async t => {
+  try { os.networkInterfaces() } catch {
+    const loopback = { address: '127.0.0.1', family: 'IPv4', internal: true }
+    t.mock.method(os, 'networkInterfaces', () => ({ lo: [loopback] }))
+  }
   const responder = mdns()
   t.after(() => responder.destroy())
   responder.on('warning', () => {})
@@ -27,7 +32,10 @@ test('discovers a Booklane service and its IPv4 address', async t => {
       ],
     })
   })
-  await new Promise(resolve => responder.once('ready', resolve))
+  await new Promise((resolve, reject) => {
+    responder.once('ready', resolve)
+    responder.once('error', reject)
+  })
   const found = await discoverBooklane(1500)
   equal(found.some(phone => phone.host === '192.168.10.5' && phone.port === 43210), true)
 })

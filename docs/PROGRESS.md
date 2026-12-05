@@ -13,6 +13,12 @@ transfer with an isolated desktop profile and a non-debuggable, debug-key-signed
 Android release variant. Published builds remain unverified. See
 [Booklane sync](BOOKLANE-SYNC.md).
 
+Desktop review fixed repeated discovery on rerenders and added an explicit
+confirmation before polling the phone for approval. The selected address stays
+fixed through pairing and sync. The renderer regression test covers these
+checks, and the transport test verifies that a certificate mismatch prevents
+the desktop from sending a bearer token.
+
 ## Dedicated plugin dialog
 
 **Plugins** now sits beside **Settings** in the library toolbar. The dialog lists the three Booklane Labs integrations and offers a separate **Install from file…** action. Preview 3 accepts the existing Preview 2 plugin packages.
