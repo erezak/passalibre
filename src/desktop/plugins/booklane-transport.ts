@@ -8,7 +8,7 @@ import {
   isBooklaneSyncDigest, isBooklaneSyncSection, maxBooklaneSyncEpubBytes, maxBooklaneSyncSnapshotBytes,
   type BooklaneSyncProgress,
 } from '../../shared/booklane-sync.js'
-import { adb, usbDevice } from './android-folder-sync.js'
+import { adb, usbDevice } from '../android-tools.js'
 
 const androidPort = 39483
 const utf8 = new TextDecoder('utf-8', { fatal: true })

@@ -1,9 +1,9 @@
-import { execFile } from 'node:child_process'
+import { adb, resolveAdbTool, usbDevice } from '../android-tools.js'
 import { randomUUID } from 'node:crypto'
-import { mkdtemp, realpath, rm, stat } from 'node:fs/promises'
+import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
-import { promisify, TextDecoder } from 'node:util'
+import { TextDecoder } from 'node:util'
 import { bookPageSize } from '../../shared/contracts.js'
 import { bookExportStem } from '../../library/book-storage.js'
 import type { LibraryClient } from '../library-client.js'
@@ -11,11 +11,9 @@ import type { AndroidSyncDevice } from '../../shared/android-sync.js'
 import { applyFolderCopies, fileDigest, isPortablePath, maxSyncBooks,
   planFolderSync, syncKey, type SyncBook } from './folder-sync.js'
 
-const exec = promisify(execFile)
 const androidStorage = '/storage/emulated/0'
 const previewLifetime = 30 * 60 * 1000
 const utf8 = new TextDecoder('utf-8', { fatal: true })
-const serialPattern = /^[a-zA-Z0-9._-]{1,128}$/
 const digestPattern = /^[0-9a-f]{64}$/
 const temporaryPrefix = '.passalibre-sync-'
 const verifyDirectory = 'test -d "$1" && test "$(realpath "$1")" = "$1"'
@@ -31,42 +29,6 @@ function parseDeviceFolder(value: unknown) {
     throw new Error('Enter a shared storage folder such as Books or Documents/My Library.')
   }
   return androidStorage + '/' + value
-}
-
-export async function adb(tool: string, args: string[], message: string, timeout = 30_000) {
-  const env = { ...process.env }
-  delete env.ADB_SERVER_SOCKET
-  delete env.ANDROID_ADB_SERVER_ADDRESS
-  delete env.ANDROID_ADB_SERVER_PORT
-  try {
-    return (await exec(tool, args, { encoding: 'buffer', env, windowsHide: true, maxBuffer: 4 * 1024 * 1024, timeout })).stdout
-  } catch {
-    throw new Error(message)
-  }
-}
-
-export async function usbDevice(tool: string) {
-  const list = await adb(tool, ['devices', '-l'], 'Could not run Android Platform-Tools. Select the official adb executable.')
-  const serial = (await adb(tool, ['-d', 'get-serialno'],
-    'Connect one authorized Android device over USB, unlock it, and accept the USB debugging prompt.')).toString().trim()
-  if (!serialPattern.test(serial) || serial === 'unknown' || serial.startsWith('emulator-')) return undefined
-  for (const line of list.toString().split(/\r?\n/u)) {
-    const [id, state, ...fields] = line.trim().split(/\s+/u)
-    if (id !== serial || state !== 'device') continue
-    const transport = fields.find(field => /^transport_id:[1-9]\d*$/u.test(field))?.slice('transport_id:'.length)
-    if (!transport) continue
-    const label = fields.find(field => /^model:[\w.-]{1,100}$/u.test(field))?.slice(6).replaceAll('_', ' ') || 'Android device'
-    return { serial, label, transport }
-  }
-}
-
-export async function resolveAdbTool(path: string) {
-  const name = process.platform === 'win32' ? 'adb.exe' : 'adb'
-  const target = await realpath(path)
-  if (basename(path).toLowerCase() !== name || !(await stat(target)).isFile()) {
-    throw new Error('Choose the adb executable from the installed Android SDK Platform-Tools.')
-  }
-  return target
 }
 
 function androidFiles(tool: string, transport: string, root: string) {
@@ -156,7 +118,7 @@ async function catalogInventory(client: Pick<LibraryClient, 'call'>, selected?: 
   return { files, unavailable }
 }
 
-export function createAndroidFolderSync(catalog: Pick<LibraryClient, 'call'>) {
+export function createAndroidFolderSync(catalog: Pick<LibraryClient, 'call'>, selectedTool?: () => string) {
   let executable: string | undefined
   let inProgress = false
   let pending: { token: string; expires: number; ids?: string[]; device: string; transport: string;
@@ -169,6 +131,7 @@ export function createAndroidFolderSync(catalog: Pick<LibraryClient, 'call'>) {
   }
 
   function requireTool() {
+    if (selectedTool) return selectedTool()
     if (!executable) throw new Error('Choose the Android Platform-Tools adb executable first.')
     return executable
   }

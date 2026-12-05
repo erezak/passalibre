@@ -2,6 +2,10 @@
 
 This is a historical implementation log. Statements about planned or remaining work describe the project at the time each slice was recorded; they are not current status. For present capabilities and limitations, see the [README](../README.md), [roadmap](ROADMAP.md), and [limitations](LIMITATIONS.md).
 
+## Optional plugins in Preview 2
+
+Hardcover, Android Folder Sync and Booklane install separately through **Settings → Plugins**. Preview 2 stages their version-matched downloads alongside the three desktop packages and includes the plugin files in the release checksums. The app checks downloads against its built-in catalog. See [plugin setup](USER-GUIDE.md#install-optional-plugins).
+
 ## Sync the Booklane library over USB
 
 The desktop previews EPUB copies in both directions and progress changes for the focused book, checked books or the entire library. A temporary ADB forward talks to Booklane’s authenticated loopback session. File imports use Passalibre’s managed library workflow. A simulated Android peer exercises transfer and progress through the HTTP protocol. A compatible Booklane Android build and a physical USB round trip are pending. See the [protocol and workflow](BOOKLANE-SYNC.md).

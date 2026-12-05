@@ -222,8 +222,11 @@ button:focus-visible, input:focus-visible, select:focus-visible, .divider:focus-
 .lookup-error, .connection-test { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
 .network-settings p { margin: 0; color: var(--muted); }
 .network-settings .metadata-error { color: var(--error); }
-.included-plugins { margin-top: 20px; border-top: 1px solid var(--border); padding-top: 14px; }
-.included-plugins h3 { margin: 0 0 8px; font-size: 1rem; }
+.official-plugins { margin-top: 20px; border-top: 1px solid var(--border); padding-top: 14px; }
+.official-plugins h3 { margin: 0 0 8px; font-size: 1rem; }
+.official-plugin { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; }
+.official-plugin span { margin-left: 5px; color: var(--muted); }
+.official-plugin-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .android-sync p { margin: 0; }
 .booklane-review { display: grid; gap: 6px; min-width: 0; }
 .booklane-check { display: flex; align-items: baseline; gap: 8px; overflow-wrap: anywhere; }

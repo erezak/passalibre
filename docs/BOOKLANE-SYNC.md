@@ -4,7 +4,7 @@ Passalibre drives the preview and apply workflow. Booklane for Android exposes a
 
 ## Desktop workflow
 
-Choose **Sync with Booklane…** in the library toolbar. Choose the focused book, the books checked using **Select books**, or **Entire library**. A scoped run can send a missing EPUB to Booklane or attach a matching EPUB to a scoped desktop record with no EPUB. **Entire library** also finds Booklane-only books. Uncheck any proposed file copies to sync fewer books. Choose the direction explicitly for each reading position to apply.
+Install **Booklane** from [Settings → Plugins](USER-GUIDE.md#install-optional-plugins), then choose **Sync with Booklane…** in the library toolbar. Choose the focused book, the books checked using **Select books**, or **Entire library**. A scoped run can send a missing EPUB to Booklane or attach a matching EPUB to a scoped desktop record with no EPUB. **Entire library** also finds Booklane-only books. Uncheck any proposed file copies to sync fewer books. Choose the direction explicitly for each reading position to apply.
 
 All matches are EPUB editions. Use valid ISBN first, then normalized title and authors with edition label or publisher and year, then SHA-256. Lower tiers may narrow ambiguity in a higher tier. Passalibre considers unselected desktop entries during matching. It skips ambiguous matches and EPUBs retained in desktop Trash. A matched book with a different EPUB on each side keeps both files. It can still exchange progress by a unique section fingerprint. New EPUBs enter the local app through its ordinary importer. Sync neither deletes books nor replaces active EPUB files.
 

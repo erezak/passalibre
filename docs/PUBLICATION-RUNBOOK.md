@@ -45,3 +45,8 @@ Source publication does **not** publish or endorse application installers. No of
 The maintainer separately authorized the `v0.1.0-preview.1` prerelease and website download links. The release workflow runs on the approved release-notes change to `main`. It builds and smoke-tests the three exact platform packages, audits the locked dependencies, and scans for secrets before staging release assets. Only this workflow stages binaries as short-lived Actions artifacts. It checks the uploaded asset digests and resolves the version tag to the build commit before making the prerelease public.
 
 The preview uses unsigned Windows and non-notarized macOS builds. The [installation guide](PREVIEW-INSTALL.md) documents platform coverage and the distinction between checksum verification and publisher authentication. Installer smoke tests provide automated evidence. Manual acceptance on physical devices, screen-reader coverage, and signed distributions remain open for a stable release.
+
+
+### Preview 2 plugin downloads
+
+The Preview 2 release uses the same package, audit, and secret-scanning checks. Each platform build stages its three first-party plugin files, and the publisher requires byte-for-byte agreement across Linux, macOS, and Windows before adding them to the release checksums. The public site and catalog reference the versioned release URLs.

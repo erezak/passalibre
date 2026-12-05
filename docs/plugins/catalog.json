@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "release": "v0.1.0-preview.2",
+  "plugins": [
+    {
+      "id": "hardcover",
+      "name": "Hardcover",
+      "description": "Look up book metadata in Hardcover’s catalog.",
+      "download": "https://github.com/erezak/passalibre/releases/download/v0.1.0-preview.2/hardcover.passalibre-plugin.json"
+    },
+    {
+      "id": "android-folder-sync",
+      "name": "Android Folder Sync",
+      "description": "Copy EPUBs and PDFs between your library and an Android folder over USB.",
+      "download": "https://github.com/erezak/passalibre/releases/download/v0.1.0-preview.2/android-folder-sync.passalibre-plugin.json"
+    },
+    {
+      "id": "booklane",
+      "name": "Booklane",
+      "description": "Preview and sync EPUBs and reading progress with a compatible Booklane Android build.",
+      "download": "https://github.com/erezak/passalibre/releases/download/v0.1.0-preview.2/booklane.passalibre-plugin.json"
+    }
+  ]
+}
