@@ -2,6 +2,17 @@
 
 This is a historical implementation log. Statements about planned or remaining work describe the project at the time each slice was recorded; they are not current status. For present capabilities and limitations, see the [README](../README.md), [roadmap](ROADMAP.md), and [limitations](LIMITATIONS.md).
 
+## Booklane Wi-Fi sync (source builds)
+
+Source builds add local service discovery, manual address fallback, six-digit
+phone confirmation and pinned HTTPS transfers without ADB. Automated desktop
+and Android checks cover the handshake; an isolated physical-phone harness
+confirmed discovery, pairing and real Passalibre preview and EPUB apply. The
+user also reported a successful unplugged manual UI pairing and synthetic EPUB
+transfer with an isolated desktop profile and a non-debuggable, debug-key-signed
+Android release variant. Published builds remain unverified. See
+[Booklane sync](BOOKLANE-SYNC.md).
+
 ## Dedicated plugin dialog
 
 **Plugins** now sits beside **Settings** in the library toolbar. The dialog lists the three Booklane Labs integrations and offers a separate **Install from file…** action. Preview 3 accepts the existing Preview 2 plugin packages.

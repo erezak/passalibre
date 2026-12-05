@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { AndroidSyncDevice } from '../shared/android-sync'
 import type { BooklaneSyncPreview, BooklaneSyncProgressChoice, BooklaneSyncResult } from '../shared/booklane-sync'
 import type { DesktopApi } from '../shared/contracts'
@@ -52,6 +52,12 @@ export function BooklaneLibrarySync({ api, currentId, currentTitle, selectedIds,
 }) {
   const [scope, setScope] = useState<Scope>(selectedIds.length ? 'selected' : currentId ? 'current' : 'library')
   const [adb, setAdb] = useState('')
+  const [mode, setMode] = useState<'wifi' | 'usb'>('wifi')
+  const [nearby, setNearby] = useState<{ name: string; host: string; port: number }[]>()
+  const [host, setHost] = useState('')
+  const [port, setPort] = useState('')
+  const [pairing, setPairing] = useState<{ handle: string; code: string }>()
+  const [wifiHandle, setWifiHandle] = useState('')
   const [devices, setDevices] = useState<AndroidSyncDevice[]>()
   const [serial, setSerial] = useState('')
   const [code, setCode] = useState('')
@@ -61,6 +67,42 @@ export function BooklaneLibrarySync({ api, currentId, currentTitle, selectedIds,
   const [choices, setChoices] = useState<Record<number, Direction | undefined>>({})
   const [copies, setCopies] = useState(new Set<number>())
   const [result, setResult] = useState<{ transfer: BooklaneSyncResult; positionsSaved: number; positionsChanged: number }>()
+
+  useEffect(() => {
+    let active = true
+    void api.discoverBooklane().then(found => {
+      if (!active) return
+      setNearby(found)
+      if (found.length === 1) {
+        setHost(found[0].host)
+        setPort(String(found[0].port))
+      }
+    }).catch(() => { if (active) setNearby([]) })
+    return () => { active = false }
+  }, [api])
+
+  useEffect(() => {
+    if (!pairing) return
+    let active = true
+    let timer: ReturnType<typeof setTimeout>
+    const poll = async () => {
+      try {
+        const approved = await api.pollBooklaneWifi(pairing.handle)
+        if (!active) return
+        if (approved) {
+          setWifiHandle(pairing.handle)
+          setPairing(undefined)
+        } else timer = setTimeout(poll, 1000)
+      } catch {
+        if (active) {
+          setPairing(undefined)
+          setError('Pairing was denied, expired, or disconnected. Start a new session in Booklane.')
+        }
+      }
+    }
+    void poll()
+    return () => { active = false; clearTimeout(timer) }
+  }, [api, pairing])
 
   function clearReview(discard = true) {
     if (discard && review) void api.discardBooklaneSync(review.preview.token).catch(() => {})
@@ -111,15 +153,15 @@ export function BooklaneLibrarySync({ api, currentId, currentTitle, selectedIds,
   }
 
   function previewSync() {
-    return run('Checking books and reading positions…', 'Could not preview the sync. Check the USB connection and pairing code.', async () => {
+    return run('Checking books and reading positions…', 'Could not preview the sync. Check the connection.', async () => {
       clearReview()
       const pairingCode = code.trim()
-      if (!pairingCodePattern.test(pairingCode)) throw new Error('Enter the 32-character pairing code shown in Booklane.')
+      if (mode === 'usb' && !pairingCodePattern.test(pairingCode)) throw new Error('Enter the 32-character pairing code shown in Booklane.')
       const ids = scope === 'library' ? undefined : scope === 'selected' ? selectedIds : currentId ? [currentId] : []
       if (ids?.length === 0) throw new Error('Select at least one book before previewing.')
       const snapshot = snapshotReaderPositions()
       const positions = ids ? snapshot.positions.filter(({ id }) => ids.includes(id)) : snapshot.positions
-      const preview = await api.previewBooklaneSync(serial, pairingCode, ids, positions)
+      const preview = await api.previewBooklaneSync(mode === 'wifi' ? 'wifi:' + wifiHandle : serial, pairingCode, ids, positions)
       setCode('')
       setCopies(new Set([...preview.toDesktop, ...preview.toBooklane].map(({ id }) => id)))
       setReview({ preview, snapshot })
@@ -171,20 +213,50 @@ export function BooklaneLibrarySync({ api, currentId, currentTitle, selectedIds,
   }
   function dismiss() {
     clearReview()
+    void api.endBooklaneWifi().catch(() => {})
     close()
+  }
+
+  function pairWifi() {
+    return run('Connecting to Booklane…', 'Could not connect to Booklane.', async () => {
+      clearReview()
+      setWifiHandle('')
+      setPairing(await api.beginBooklaneWifi(host.trim(), Number(port)))
+    })
+  }
+
+  function refreshPhones() {
+    return run('Looking for Booklane…', 'Could not discover phones. Enter the address manually.', async () => {
+      const found = await api.discoverBooklane()
+      setNearby(found)
+      if (found.length === 1) {
+        setHost(found[0].host)
+        setPort(String(found[0].port))
+      }
+    })
   }
 
   return <WorkspaceDialog title="Sync with Booklane" className="android-sync booklane-library-sync"
     close={busy ? undefined : dismiss} actions={<>
       <button type="button" className="outline" disabled={busy} onClick={dismiss}>Close</button>
-      <button type="button" className={preview ? 'outline' : 'primary'} disabled={busy || !serial || !code.trim()}
+      <button type="button" className={preview ? 'outline' : 'primary'} disabled={busy || (mode === 'wifi' ? !wifiHandle : !serial || !code.trim())}
         onClick={() => void previewSync()}>Preview sync</button>
       {preview && <button type="button" className="primary" disabled={busy || !hasChanges}
         onClick={() => void applySync()}>Apply sync</button>}
     </>}>
     <div className="metadata-editor">
-      <p>Connect Android with a USB data cable and allow USB debugging for this computer. In Booklane, open Settings, then Passalibre USB sync, and choose Allow desktop sync.</p>
+      <p>On your phone, open Booklane → Settings → Passalibre sync, then allow desktop sync.</p>
       <fieldset disabled={busy}>
+        <label>Connection<select value={mode} onChange={event => {
+          clearReview()
+          void api.endBooklaneWifi().catch(() => {})
+          setPairing(undefined)
+          setWifiHandle('')
+          setMode(event.target.value === 'usb' ? 'usb' : 'wifi')
+        }}>
+          <option value="wifi">Wi-Fi</option>
+          <option value="usb">Advanced: USB via ADB</option>
+        </select></label>
         <label>Books to sync<select value={scope} data-dialog-focus onChange={event => {
           clearReview()
           setScope(event.target.value as Scope)
@@ -196,6 +268,33 @@ export function BooklaneLibrarySync({ api, currentId, currentTitle, selectedIds,
         <p>{scope === 'library'
           ? 'Include every book in Passalibre and discover new books from Booklane.'
           : 'Sync only the chosen books, including any missing EPUBs Booklane can supply for them.'}</p>
+        {mode === 'wifi' ? <>
+          <p>Keep both devices on the same local network. No USB cable or developer settings are needed.</p>
+          <button type="button" className="outline" onClick={() => void refreshPhones()}>Find phones again</button>
+          {nearby === undefined ? <p role="status">Looking for Booklane…</p> : nearby.length > 0
+            ? <label>Discovered phones<select value={`${host}:${port}`} onChange={event => {
+              const phone = nearby.find(item => `${item.host}:${item.port}` === event.target.value)
+              if (phone) { setHost(phone.host); setPort(String(phone.port)); setWifiHandle('') }
+            }}>
+              <option value="">Select a phone</option>
+              {nearby.map(phone => <option key={`${phone.host}:${phone.port}`} value={`${phone.host}:${phone.port}`}>
+                {phone.name} · {phone.host}:{phone.port}
+              </option>)}
+            </select></label>
+            : <p>No phone found automatically. Enter the address shown in Booklane.</p>}
+          <label>Phone IPv4 address<input value={host} onChange={event => { setHost(event.target.value); setWifiHandle('') }} /></label>
+          <label>Port<input inputMode="numeric" value={port} onChange={event => { setPort(event.target.value); setWifiHandle('') }} /></label>
+          {!wifiHandle && !pairing && <button type="button" onClick={() => void pairWifi()}>Pair with phone</button>}
+          {pairing && <p role="status">Enter this code on your phone: <strong>{pairing.code}</strong></p>}
+          {wifiHandle && <p role="status">Phone paired for this session.</p>}
+          {(pairing || wifiHandle) && <button type="button" className="outline" onClick={() => {
+            clearReview()
+            void api.endBooklaneWifi().catch(() => {})
+            setPairing(undefined)
+            setWifiHandle('')
+          }}>Disconnect</button>}
+        </> : <>
+        <p>Connect Android with a USB data cable and allow USB debugging for this computer.</p>
         <div className="android-sync-picker">
           <button type="button" className="outline" onClick={() => void chooseAdb()}>Choose ADB…</button>
           <span dir="auto">{adb || 'Choose the adb executable from Android SDK Platform-Tools.'}</span>
@@ -216,6 +315,7 @@ export function BooklaneLibrarySync({ api, currentId, currentTitle, selectedIds,
             clearReview()
             setCode(event.target.value)
           }} /></label>
+        </>}
       </fieldset>
       {work && <p role="status">{work}</p>}
       {error && <p className="metadata-error" role="alert">{error}</p>}

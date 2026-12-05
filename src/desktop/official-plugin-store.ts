@@ -9,7 +9,7 @@ import { maxOfficialPluginBytes, officialPluginFormat, officialPluginModules, of
 const releaseBase = 'https://github.com/erezak/passalibre/releases/download'
 const builtins = new Set([
   'node:crypto', 'node:fs', 'node:fs/promises', 'node:http', 'node:os',
-  'node:path', 'node:stream', 'node:stream/promises', 'node:util',
+  'node:path', 'node:stream', 'node:stream/promises', 'node:util', 'node:net', 'node:tls',
 ])
 
 // Keys match the imports relative to the desktop plugin source files.
@@ -114,6 +114,7 @@ function evaluatePluginModule(modules: Map<string, string>, filename: string): u
       if (specifier.startsWith('./') && modules.has(specifier.slice(2))) return evaluate(specifier.slice(2))
       const hostModule = hostModules.get(specifier)
       if (hostModule) return require(hostModule)
+      if (specifier === 'multicast-dns') return require(specifier)
       if (builtins.has(specifier)) return require(specifier)
       throw new Error(`Unsupported official plugin dependency: ${specifier}`)
     }

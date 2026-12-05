@@ -309,6 +309,16 @@ function registerHandlers(client: LibraryClient) {
     return result
   }
   const booklaneProgressFilters = [{ name: 'Booklane reading progress', extensions: [booklaneProgressExtension] }]
+  handlePlugin('discover-booklane', 'booklane', async () => (await getBooklaneSync()).discover())
+  handlePlugin('begin-booklane-wifi', 'booklane', async (host, port) => {
+    if (typeof host !== 'string' || typeof port !== 'number') throw new Error('Enter the phone address and port.')
+    return (await getBooklaneSync()).beginWifi(host, port)
+  })
+  handlePlugin('poll-booklane-wifi', 'booklane', async handle => {
+    if (typeof handle !== 'string' || handle.length > 64) throw new Error('Start Wi-Fi pairing again.')
+    return (await getBooklaneSync()).pollWifi(handle)
+  })
+  handlePlugin('end-booklane-wifi', 'booklane', async () => { await booklaneSync?.endWifi() })
   handlePlugin('preview-booklane-sync', 'booklane', async (serial, code, ids, positions) => {
     if (typeof serial !== 'string' || typeof code !== 'string') throw new Error('Choose an Android device and enter its pairing code.')
     return (await getBooklaneSync()).preview(serial, code, ids === undefined ? undefined : parseTrashIds(ids), positions)

@@ -1,4 +1,4 @@
-# Booklane USB library sync
+# Booklane library sync
 
 Passalibre drives the preview and apply workflow. Booklane for Android exposes a temporary local session after the user chooses **Allow desktop sync**. The Android app supplies its own EPUB catalog, serves EPUB bytes and reads or writes progress through its native library. It does not ask the user to choose a folder. The existing [progress file exchange](BOOKLANE-PROGRESS.md) remains available.
 
@@ -9,6 +9,23 @@ Install **Booklane** from [Plugins in the library toolbar](USER-GUIDE.md#install
 All matches are EPUB editions. Use valid ISBN first, then normalized title and authors with edition label or publisher and year, then SHA-256. Lower tiers may narrow ambiguity in a higher tier. Passalibre considers unselected desktop entries during matching. It skips ambiguous matches and EPUBs retained in desktop Trash. A matched book with a different EPUB on each side keeps both files. It can still exchange progress by a unique section fingerprint. New EPUBs enter the local app through its ordinary importer. Sync neither deletes books nor replaces active EPUB files.
 
 Passalibre limits a desktop catalog scan to 50,000 active records, Booklane’s advertised library to 5,000 EPUBs, and a preview to 5,000 file copies. The current multi-select limit is 500. A single EPUB may be up to 512 MiB. Apply rechecks both sides, skips failed items and reports partial results. Create a fresh preview before retrying.
+
+## Wi-Fi session (source builds)
+
+In Booklane choose **Settings → Passalibre sync → Wi-Fi → Allow desktop
+sync**. Passalibre searches the local network for Booklane automatically.
+Select the phone, or enter the displayed IPv4 address and port if discovery
+fails. Choose **Pair with phone**, then enter the six digits displayed on the
+desktop into the confirmation dialog on the phone. Only approve a connection
+you initiated. Preview and apply as usual. This requires neither ADB nor
+developer options.
+
+Discovery advertises the service and port, not credentials. The six digits
+authenticate the HTTPS connection via a two-nonce commitment and explicit
+phone confirmation; they are not the bearer token. The token stays in memory,
+and each later connection checks the pinned certificate before sending it.
+Sessions expire after 15 minutes. Published Preview 3 does not include Wi-Fi;
+this workflow currently requires source builds of both apps.
 
 ## USB session
 

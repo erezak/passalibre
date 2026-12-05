@@ -7,7 +7,7 @@ export const maxOfficialPluginBytes = 1024 * 1024
 export const officialPluginModules: Record<OfficialPluginId, readonly string[]> = {
   hardcover: ['hardcover.js', 'hardcover-oauth.js', 'hardcover-credentials.js'],
   'android-folder-sync': ['android-folder-sync.js', 'folder-sync.js'],
-  booklane: ['booklane-library-sync.js', 'booklane-transport.js', 'booklane-progress.js'],
+  booklane: ['booklane-library-sync.js', 'booklane-transport.js', 'booklane-progress.js', 'booklane-discovery.js'],
 }
 
 interface OfficialPluginPin {

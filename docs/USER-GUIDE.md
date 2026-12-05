@@ -121,7 +121,9 @@ Files are copied directly into the chosen Android folder using the catalog title
 
 Install **Booklane** from **Plugins** in the library toolbar. Choose **Sync with Booklane…** in the Passalibre toolbar. Pick the current book, the books checked with **Select books**, or **Entire library**. The entire-library preview also discovers EPUBs that exist only in Booklane. Uncheck copies you want to skip, and choose the direction for any reading positions to apply. The two apps keep their existing EPUBs when both have a copy.
 
-Connect the Android device over USB, allow USB debugging, and point Passalibre to the Android SDK Platform-Tools `adb` executable. In a compatible Booklane build, open **Settings → Passalibre USB sync → Allow desktop sync**. Enter its temporary pairing code in Passalibre and choose **Preview sync**, then **Apply sync** from the desktop. The plugin uses the Booklane library directly. See the [USB sync contract](BOOKLANE-SYNC.md) for supported formats, safeguards and limits.
+In source builds, open **Settings → Passalibre sync → Wi-Fi → Allow desktop sync** on the phone. Passalibre finds the phone on the local network or accepts the address and port displayed by Booklane. Select **Pair with phone**, then enter the desktop's six-digit code on the phone. Choose **Preview sync**, then **Apply sync**. Wi-Fi does not require ADB or developer options. This is not yet available in the Preview 3 download.
+
+For USB, select **Advanced → USB via ADB**, connect a USB data cable, allow USB debugging, and select the Android SDK Platform-Tools `adb` executable in Passalibre. Enter Booklane's USB pairing code. See the [sync contract](BOOKLANE-SYNC.md) for formats, safeguards and limits.
 
 ## Exchange Booklane reading progress
 
