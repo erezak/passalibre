@@ -193,10 +193,6 @@ function workspaceFixture(books = []) {
       const book = books.find(book => book.id === id)
       return book ? { additional: {}, lastModified: book.importedAt, recordId: 1, formatSizes: {}, ...withFormats(book) } : null
     },
-    async discoverBooklane() {
-      return []
-    },
-    async endBooklaneWifi() {},
   }
 }
 
