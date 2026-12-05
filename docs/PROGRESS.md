@@ -2,6 +2,10 @@
 
 This is a historical implementation log. Statements about planned or remaining work describe the project at the time each slice was recorded; they are not current status. For present capabilities and limitations, see the [README](../README.md), [roadmap](ROADMAP.md), and [limitations](LIMITATIONS.md).
 
+## EPUB accessibility information
+
+The offline EPUB reader displays publisher-declared accessibility metadata without modifying the library or reading position. It reads supported declarations from the package document in existing and newly imported EPUBs. The release announcement and the [official 9.20 notes](https://calibre-ebook.com/whats-new) informed the related reader, import, and conversion items on the [roadmap](ROADMAP.md#reader-import-and-conversion-priorities).
+
 ## Booklane reading progress
 
 The included desktop plugin imports and exports a bounded versioned JSON file, matches by ISBN, title/author/edition, or EPUB hash in that order, and previews changes before updating the local reader. Sections with existing different positions are opt-in. Positions on the same section keep their local scroll offsets. Remapping across different EPUB files requires a unique matching section fingerprint. The [wire contract](BOOKLANE-PROGRESS.md) documents the Android implementation and book fixture. Android integration and library transfer remain separate work.

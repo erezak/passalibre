@@ -17,6 +17,7 @@ Choose **Filters…** to narrow the current tab by exact author, series, or tag.
 Single-click a book to select it. Open **Book details** by double-clicking the book, pressing `e` with the book selected, or choosing **Book details…** from the details pane or the selection bar.
 
 - For the built-in reader, select a book with an active EPUB and press `v`, or choose **Read EPUB** in **Book details**. The reader works offline and displays text in the EPUB's reading order. Use **Previous**, **Next**, or the **Section** menu to navigate. Reopening the same EPUB resumes the saved section and scroll position. When the EPUB contents change, reading starts at the beginning.
+- Choose **Accessibility information** in the reader to see any access modes, accessibility features, hazards, summaries, and conformance declared in the EPUB. These are publisher declarations about the book. The panel reports when the EPUB provides none and works offline with books already in your library.
 - To use your system's default app for a format, set its file association in your operating system. In **Book details**, choose **Open EPUB in default app** for an EPUB. Use **Open in reader** in the details pane when the book has one active format, or **Open EPUB** or **Open PDF** when it has both. The system app opens the managed file and can display the original EPUB layout and images or read a PDF.
 
 ## Workspace layouts

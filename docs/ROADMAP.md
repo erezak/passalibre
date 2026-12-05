@@ -11,7 +11,7 @@ The current MVP provides a working local collection and desktop workspace:
 - **Import and organize:** Import EPUB 2/3 books individually or from folders, optionally including subfolders. Passalibre preserves the source and stores a managed copy, recognizes exact duplicate bytes, and groups files in per-book folders.
 - **Browse a collection:** Use a cover grid or compact list, search catalog text, discover and filter by author, series, or tag, and sort by title or date added. Open named saved views or independent workspace tabs with saved searches, selections, layouts, and scroll positions.
 - **Curate catalog details:** Edit book information and covers, look up metadata and cover candidates online, and choose which metadata suggestions to apply. Bulk editing currently supports publisher, series, and tags.
-- **Read and manage files:** Read EPUB text offline with section navigation and saved reading position, or open managed EPUB/PDF files in the system's chosen application. Attach or replace EPUB and PDF files, create a text-only PDF from an EPUB, export files and catalog sidecars, and restore books or formats from Trash.
+- **Read and manage files:** Read EPUB text offline with section navigation, saved reading position, and a view of publisher-declared accessibility information, or open managed EPUB/PDF files in the system's chosen application. Attach or replace EPUB and PDF files, create a text-only PDF from an EPUB, export files and catalog sidecars, and restore books or formats from Trash.
 - **Customize the workspace:** Switch between Catalog sidebar and Cover-first, with a separate Covers or List view per tab. Use bundled themes or install declarative community theme and command manifests. The host supports constrained palettes, stylesheets, local raster images, and a small set of predefined library commands; it does not execute community code.
 - **Copy books to and from Android:** The included Android Folder Sync plugin previews and copies missing EPUB/PDF files between the library and a chosen Android folder over USB. See [setup and limits](USER-GUIDE.md#sync-an-android-folder).
 - **Build and verify:** The project provides source and local packaging workflows for macOS, Windows, and Linux, plus CI smoke and package checks. The first [installable preview](PREVIEW-INSTALL.md) covers macOS on Apple silicon and x64 Windows and Linux. Updates are manual.
@@ -29,6 +29,20 @@ The following progression is a proposed way to make the app more useful to a bro
 5. **Polish the complete desktop experience.** Continue accessibility and native interaction work, validate supported platforms and package installation, and make distribution and update expectations clear. This work supports every other capability and must be measured on real target platforms rather than inferred from a successful build alone.
 
 This ordering favors frequent user value, existing architecture, and data safety. Broader formats, editing, service integration, and extension growth have dependencies on those foundations and should not be treated as automatic next steps.
+
+### Reader, import, and conversion priorities
+
+| Priority | Feature | Scope |
+| --- | --- | --- |
+| High | EPUB accessibility information | Shipped in the source build. Show declared access modes, accessibility features, hazards, summary, and conformance in the offline reader. |
+| High | Resolve duplicates during import | Let readers explicitly attach or replace a format on an existing entry. Reuse managed-file checks and preserve the original incoming file. |
+| High | Navigate by percentage | Add a direct jump through the book using a position model that accounts for sections of different lengths. |
+| Medium | Reading preferences and bookmarks | Add reusable reading profiles with last-profile restoration. Support sorting bookmarks by reading position and date. |
+| Medium | Read-aloud sleep timer | Add a timer when local text-to-speech is available. |
+| Medium | Wide tables and page-turn effects | Make tables readable in a separate full-width view once structured EPUB rendering is available. Offer subtle, optional effects after paged mode, with reduced-motion support. |
+| Medium | Searchable and scanned PDF conversion | Preserve embedded OCR text from searchable PDFs. Offer an explicit page-image output path for scans without useful text. |
+| Later | DOCX export and EPUB cleanup | Preserve native footnotes and endnotes when DOCX output is supported. Add EPUB cleanup as a reversible operation with a reviewable report. |
+| Later | Device and confirmation preferences | Remember device-list sorting and surface transfer progress. Allow individual confirmation prompts to be restored if suppression is introduced. |
 
 ### Contribution opportunities
 

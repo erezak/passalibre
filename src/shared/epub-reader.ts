@@ -1,5 +1,17 @@
 export const maxEpubChapters = 10_000
 
+export const epubAccessibilityLabels = {
+  accessibilitysummary: 'Summary',
+  accessibilityhazard: 'Potential hazards',
+  accessmode: 'Access modes',
+  accessmodesufficient: 'Sufficient access modes',
+  accessibilityfeature: 'Accessibility features',
+  conformsto: 'Declared conformance',
+} as const
+
+export type EpubAccessibilityField = keyof typeof epubAccessibilityLabels
+export type EpubAccessibility = Partial<Record<EpubAccessibilityField, string[]>>
+
 export interface EpubChapter {
   index: number
   total: number
@@ -7,6 +19,7 @@ export interface EpubChapter {
   title?: string
   blocks: string[]
   truncated: boolean
+  accessibility?: EpubAccessibility
 }
 
 export function parseEpubChapterIndex(value: unknown): number {

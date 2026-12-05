@@ -1649,6 +1649,43 @@ test('reads EPUB chapter text in spine order without loading external resources 
   await rejects(readEpubChapter(file, -1), /Invalid EPUB chapter index/)
 })
 
+test('reads bounded publication-wide accessibility declarations from EPUB 3 and EPUB 2', async t => {
+  const { folder } = await workspace(t)
+  const epub3 = join(folder, 'accessible.epub')
+  await makeEpub(epub3, {
+    metadata: `<meta property="schema:accessMode">textual</meta>
+      <meta property="schema:accessMode">visual</meta>
+      <meta property="schema:accessMode">visual</meta>
+      <meta property="schema:accessModeSufficient">textual,visual</meta>
+      <meta property="schema:accessModeSufficient">textual</meta>
+      <meta property="schema:accessibilityFeature">alternativeText</meta>
+      <meta property="schema:accessibilityFeature" refines="#cover">captions</meta>
+      <meta property="schema:accessibilityHazard">none</meta>
+      <meta property="schema:accessibilitySummary">Includes &lt;img&gt; descriptions.</meta>
+      <meta property="dcterms:conformsTo">EPUB Accessibility 1.1 - WCAG 2.2 Level AA</meta>
+      <link rel="a11y:certifierReport" href="https://example.invalid/report"/>`,
+  })
+  deepEqual((await readEpubChapter(epub3, 0)).accessibility, {
+    accessmode: ['textual', 'visual'],
+    accessmodesufficient: ['textual,visual', 'textual'],
+    accessibilityfeature: ['alternativeText'],
+    accessibilityhazard: ['none'],
+    accessibilitysummary: ['Includes <img> descriptions.'],
+    conformsto: ['EPUB Accessibility 1.1 - WCAG 2.2 Level AA'],
+  })
+  const epub2 = join(folder, 'legacy-accessible.epub')
+  await makeEpub(epub2, {
+    version: 2,
+    metadata: `<meta name="schema:accessibilityHazard" content="unknown"/>
+      <meta name="schema:accessibilitySummary" content="  "/>
+      <meta name="dcterms:conformsTo" content="http://www.idpf.org/epub/a11y/accessibility-20170105.html#wcag-aa"/>`,
+  })
+  deepEqual((await readEpubChapter(epub2, 0)).accessibility, {
+    accessibilityhazard: ['unknown'],
+    conformsto: ['http://www.idpf.org/epub/a11y/accessibility-20170105.html#wcag-aa'],
+  })
+})
+
 test('limits chapter input and output and rejects entity declarations', async t => {
   const { folder } = await workspace(t)
   const file = join(folder, 'bounded-reader.epub')
