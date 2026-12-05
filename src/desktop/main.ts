@@ -17,7 +17,7 @@ import { exportSelectedBooks } from './book-export.js'
 import { bookCopyFilename } from '../library/book-storage.js'
 import { bookIdPattern, isBookFormat, parseBookEditRequest, parseBookExportRequest, parseBookFilterOptionRequest, parseBookFilters, parseBookFormatSelection, parseBookMetadata, parseBookPageRequest, parseTrashIds, type ImportResult } from '../shared/contracts.js'
 import { parseMetadataLookupRequest, parseOpenLibraryId } from '../shared/metadata-lookup.js'
-import { parseEpubChapterIndex } from '../shared/epub-reader.js'
+import { parseEpubChapterIndex, parseEpubPercentage } from '../shared/epub-reader.js'
 import { parseBulkMetadataChange } from '../shared/bulk-metadata.js'
 import { rendererScheme, rendererUrl, serveRenderer } from './renderer-protocol.js'
 import { serveTheme, themeScheme } from './theme-protocol.js'
@@ -351,6 +351,19 @@ function registerHandlers(client: LibraryClient) {
   handle('read-epub-chapter', (id, index) => {
     if (typeof id !== 'string' || !bookIdPattern.test(id)) throw new Error('Invalid book ID.')
     return client.call('readEpubChapter', id, parseEpubChapterIndex(index))
+  })
+  let jumpingToPercentage = false
+  handle('read-epub-at-percentage', async (id, percentage, sourceKey) => {
+    if (typeof id !== 'string' || !bookIdPattern.test(id)) throw new Error('Invalid book ID.')
+    if (typeof sourceKey !== 'string' || !/^[a-f0-9]{64}$/.test(sourceKey)) throw new Error('Invalid EPUB source key.')
+    const percent = parseEpubPercentage(percentage)
+    if (jumpingToPercentage) throw new Error('A percentage jump is already in progress.')
+    jumpingToPercentage = true
+    try {
+      return await client.call('readEpubAtPercentage', id, percent, sourceKey)
+    } finally {
+      jumpingToPercentage = false
+    }
   })
   let converting = false
   handle('convert-book-to-pdf', async id => {

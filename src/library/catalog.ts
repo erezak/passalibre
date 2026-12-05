@@ -8,7 +8,7 @@ import { parseBulkMetadataChange, type BulkMetadataChange } from '../shared/bulk
 import { bookFilterOptionLimit, bookIdPattern, bookPageSize, isBookFormat, legacyLibraryMessage, maxBookAuthors, maxBookMetadataLength, parseBookEditRequest, parseBookFilterOptionRequest, parseBookFilters, parseBookFormatSelection, parseBookMetadata, parseBookPageRequest, parseTrashIds, type Book, type BookDetails, type BookFilterField, type BookFilterOption, type BookFilters, type BookFormat, type BookMetadata, type BookPage, type BookSort, type ImportDuplicate, type ImportDuplicateAction, type ImportResult, type TrashMutation, type Workspace } from '../shared/contracts.js'
 import { bookStoragePath, isStoppedProcess, managedBookPath, reconcilePendingCopies, removeEmptyBookFolder, removeInterruptedBook, removeUnindexedFile, requireDirectory, stagedBookPath } from './book-storage.js'
 import { inspectEpub, readCoverImage, validateCoverImage, type Cover } from './epub.js'
-import { booklaneSection, readEpubChapter, readEpubForPrint } from './epub-reader.js'
+import { booklaneSection, readEpubAtPercentage, readEpubChapter, readEpubForPrint } from './epub-reader.js'
 import { loadExtensions } from './extensions.js'
 import { readThemeImage } from './theme-styles.js'
 import { isBookIsbn } from '../shared/metadata-lookup.js'
@@ -558,6 +558,13 @@ export class Catalog {
     const chapter = await readEpubChapter(await this.original(id, 'epub'), index)
     this.requireEpubKey(id, sourceKey)
     return { ...chapter, sourceKey }
+  }
+
+  async readEpubAtPercentage(id: string, percentage: number, sourceKey: string) {
+    this.requireEpubKey(id, sourceKey)
+    const target = await readEpubAtPercentage(await this.original(id, 'epub'), percentage)
+    this.requireEpubKey(id, sourceKey)
+    return { ...target, chapter: { ...target.chapter, sourceKey } }
   }
 
   private *booklaneEditions(positions: BooklanePosition[]): Generator<BooklaneEdition> {

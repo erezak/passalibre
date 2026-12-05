@@ -2,6 +2,10 @@
 
 This is a historical implementation log. Statements about planned or remaining work describe the project at the time each slice was recorded; they are not current status. For present capabilities and limitations, see the [README](../README.md), [roadmap](ROADMAP.md), and [limitations](LIMITATIONS.md).
 
+## Jump by percentage in the EPUB reader
+
+The reader estimates a book-wide position by measuring readable text across sections on demand. It skips sections without text when estimating intermediate positions, validates that the active EPUB is still the same, and saves the destination through the existing reading-position workflow. See the [user guide](USER-GUIDE.md#browse-and-read).
+
 ## Review duplicate EPUBs during import
 
 Manual file and folder imports still reuse byte-identical active EPUBs. When different bytes match an existing title and author set, readers can choose an entry and attach or replace its EPUB, keep a separate entry, or skip the file. Replacements retain the previous file. Passalibre rechecks the source and the selected format before applying the decision. See the [user guide](USER-GUIDE.md#import-books).

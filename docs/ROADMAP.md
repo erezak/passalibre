@@ -36,7 +36,7 @@ This ordering favors frequent user value, existing architecture, and data safety
 | --- | --- | --- |
 | High | EPUB accessibility information | Shipped in the source build. Show declared access modes, accessibility features, hazards, summary, and conformance in the offline reader. |
 | High | Resolve duplicates during import | Shipped in the source build. Review matching EPUBs during file and folder import. Attach or replace an EPUB on an existing entry, keep a separate record, or skip the file. |
-| High | Navigate by percentage | Add a direct jump through the book using a position model that accounts for sections of different lengths. |
+| High | Navigate by percentage | Shipped in the source build. Jump to an approximate percentage of readable text, weighted by section length. |
 | Medium | Reading preferences and bookmarks | Add reusable reading profiles with last-profile restoration. Support sorting bookmarks by reading position and date. |
 | Medium | Read-aloud sleep timer | Add a timer when local text-to-speech is available. |
 | Medium | Wide tables and page-turn effects | Make tables readable in a separate full-width view once structured EPUB rendering is available. Offer subtle, optional effects after paged mode, with reduced-motion support. |
