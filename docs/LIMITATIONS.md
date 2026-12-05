@@ -1,6 +1,6 @@
 # Current capabilities and limitations
 
-Passalibre is an early v0.1 desktop MVP. This page describes current, verified behavior and its practical implications; it is not a list of defects. Product direction is in the [roadmap](ROADMAP.md), and everyday workflows are in the [user guide](USER-GUIDE.md).
+Passalibre is an early public preview (v0.1) of the desktop app. This page describes current, verified behavior and its practical implications; it is not a list of defects. Product direction is in the [roadmap](ROADMAP.md), and everyday workflows are in the [user guide](USER-GUIDE.md).
 
 ## Availability and platforms
 
