@@ -21,6 +21,7 @@ import { includedMetadataPlugins, type MetadataPluginId } from '../shared/includ
 import type { OfficialPluginId, OfficialPluginStatus } from '../shared/official-plugins'
 import { ImportReview } from './import-review'
 import { WorkspaceDialog } from './workspace-dialog'
+import { SeriesOrder } from './series-order'
 import { VirtualBookGrid } from './virtual-book-grid'
 import { LibraryFilters } from './library-filters'
 import { loadSavedViews, saveSavedViews, type SavedLibraryView } from './saved-library-views'
@@ -406,6 +407,7 @@ function App({ api }: { api: DesktopApi }) {
   const [downloadTarget, setDownloadTarget] = useState<BookDetails>()
   const [coverTarget, setCoverTarget] = useState<BookDetails>()
   const [conversionTarget, setConversionTarget] = useState<BookDetails>()
+  const [seriesToEdit, setSeriesToEdit] = useState<string>()
   const [bulkEdit, setBulkEdit] = useState<string[]>()
   const [pluginsOpen, setPluginsOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
@@ -1068,7 +1070,7 @@ function App({ api }: { api: DesktopApi }) {
             {workspace && page && page.total > 0 ? (
               <VirtualBookGrid key={`${activeTab.id}:${view}:${refresh}:${pageKey}`} view={view} minTileWidth={coverFirst ? 174 : undefined} firstPage={page} container={panel.current}
                 restoreScroll={scroll.current[activeTab.id] ?? 0} onRestored={() => { restoredTab.current = activeTab.id }}
-                loadPage={loadPage} renderBook={item => {
+                loadPage={loadPage} editSeries={checked ? undefined : setSeriesToEdit} renderBook={item => {
                   const pressed = checked ? checked.has(item.id) : selected === item.id
                   return <button className={`${view === 'list' ? 'book-row' : 'book-tile'}${pressed ? ' selected' : ''}${checked ? ' bulk-choice' : ''}`}
                     aria-pressed={pressed} disabled={!!checked && (trashBusy || (!pressed && checked.size === maxTrashBatch))}
@@ -1154,6 +1156,12 @@ function App({ api }: { api: DesktopApi }) {
       {reader && <EpubReader key={reader.id} {...reader} read={api.readEpubChapter} readPercentage={api.readEpubAtPercentage} close={() => setReader(undefined)} />}
       {conversionTarget && <BookConversion title={conversionTarget.title} convert={() => convertBook(conversionTarget.id)}
         close={() => setConversionTarget(undefined)} />}
+      {seriesToEdit && <SeriesOrder key={seriesToEdit} name={seriesToEdit} load={api.seriesOrder}
+        save={async entries => {
+          const updated = await api.saveSeriesOrder(seriesToEdit, entries)
+          if (updated) setRefresh(value => value + 1)
+          setNotice({ tone: 'normal', text: 'Series order saved.' })
+        }} close={() => setSeriesToEdit(undefined)} />}
       {bulkEdit && <BulkMetadata count={bulkEdit.length} save={change => saveBulkMetadata(bulkEdit, change)}
         close={() => setBulkEdit(undefined)} />}
       {coverTarget && <CoverDownload key={coverTarget.id} book={coverTarget} api={api}

@@ -192,6 +192,56 @@ test('groups normalized series across pages and counts only books matching the s
   }
 })
 
+test('loads the full active series and saves numeric changes atomically against its previous order', async t => {
+  const { library } = await workspace(t)
+  const catalog = await Catalog.open(library)
+  try {
+    const first = catalog.createBook({
+      title: 'Prequel', authors: ['Ada Grove'],
+      additional: { series: 'Café', seriesIndex: 0.5, publisher: 'Press', tags: ['Fiction'] },
+    })
+    const second = catalog.createBook({
+      title: 'Sequel', authors: ['Élan'], additional: { series: 'CAFE\u0301' },
+    })
+    const trashed = catalog.createBook({
+      title: 'Discarded', authors: [], additional: { series: 'Café', seriesIndex: 3 },
+    })
+    catalog.moveBooksToTrash([trashed.id])
+    const unrelated = catalog.createBook({
+      title: 'Other series', authors: [], additional: { series: 'Café Stories', seriesIndex: 1 },
+    })
+    deepEqual(catalog.seriesOrder('  CAFÉ '), [
+      { id: first.id, title: 'Prequel', authors: ['Ada Grove'], index: 0.5 },
+      { id: second.id, title: 'Sequel', authors: ['Élan'] },
+    ])
+    const change = [
+      { id: first.id, previousIndex: 0.5 },
+      { id: second.id, index: 2.5 },
+    ]
+    throws(() => catalog.saveSeriesOrder('Café', [change[0]]), /series changed/i)
+    throws(() => catalog.saveSeriesOrder('Café', [change[0], { id: unrelated.id, index: 1 }]), /series changed/i)
+    throws(() => catalog.saveSeriesOrder('Café', [change[0], change[0]]), /duplicate/i)
+    throws(() => catalog.saveSeriesOrder('Café', [change[0], { ...change[1], index: Infinity }]), /valid series index/i)
+    equal(catalog.bookDetails(first.id).additional.seriesIndex, 0.5)
+    equal(catalog.bookDetails(second.id).additional.seriesIndex, undefined)
+
+    equal(catalog.saveSeriesOrder('café', change), 2)
+    deepEqual(catalog.bookDetails(first.id).additional, { series: 'Café', publisher: 'Press', tags: ['Fiction'] })
+    equal(catalog.bookDetails(second.id).additional.seriesIndex, 2.5)
+    deepEqual(catalog.bookPage('', 0, 'series').books.slice(0, 2).map(({ id }) => id), [second.id, first.id])
+    throws(() => catalog.saveSeriesOrder('Café', change), /series changed/i)
+    equal(catalog.bookDetails(second.id).additional.seriesIndex, 2.5)
+
+    const unchanged = catalog.seriesOrder('café').map(({ id, index }) => ({ id, previousIndex: index, index }))
+    equal(catalog.saveSeriesOrder('café', unchanged), 0)
+    catalog.restoreBooks([trashed.id])
+    throws(() => catalog.saveSeriesOrder('café', unchanged), /series changed/i)
+    equal(catalog.bookDetails(trashed.id).additional.seriesIndex, 3)
+  } finally {
+    catalog.close()
+  }
+})
+
 test('validates structured book filters and omits blank values', () => {
   deepEqual(parseBookFilters(), {})
   deepEqual(parseBookFilters({ author: ' Élan ', series: '   ', tag: 'Fiction' }), {

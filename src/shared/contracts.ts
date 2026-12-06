@@ -238,6 +238,42 @@ export interface BookPage {
   groups?: { name: string | null; count: number }[]
 }
 
+export interface SeriesOrderBook extends Pick<Book, 'id' | 'title' | 'authors'> {
+  index?: number
+}
+
+export interface SeriesOrderEntry {
+  id: string
+  previousIndex?: number
+  index?: number
+}
+
+export function parseSeriesOrderName(value: unknown) {
+  if (typeof value !== 'string' || value.length > maxBookMetadataLength || !value.trim()) {
+    throw new Error('Enter a valid series name.')
+  }
+  return value.trim()
+}
+
+export function parseSeriesOrderEntries(value: unknown): SeriesOrderEntry[] {
+  if (!Array.isArray(value) || value.length === 0) throw new Error('Select a series with at least one book.')
+  const ids = new Set<string>()
+  return Array.from(value, entry => {
+    if (entry === null || typeof entry !== 'object') throw new Error('Invalid series order entry.')
+    const { id, previousIndex, index } = entry
+    if (typeof id !== 'string' || !bookIdPattern.test(id) || ids.has(id)) {
+      throw new Error('Invalid or duplicate book ID in the series order.')
+    }
+    for (const number of [previousIndex, index]) {
+      if (number !== undefined && (typeof number !== 'number' || !Number.isFinite(number))) {
+        throw new Error('Enter a valid series index.')
+      }
+    }
+    ids.add(id)
+    return { id, previousIndex, index }
+  })
+}
+
 export const themeColorNames = ['bg', 'panel', 'surface', 'border', 'ink', 'muted', 'button', 'button-text', 'selection', 'error'] as const
 export type ThemeColors = Partial<Record<typeof themeColorNames[number], string>>
 
@@ -358,6 +394,8 @@ export interface DesktopApi {
   workspace(): Promise<Workspace>
   bookPage(query: string, offset: number, sort?: BookSort, filters?: BookFilters): Promise<BookPage>
   bookFilterOptions(field: BookFilterField, query: string): Promise<BookFilterOption[]>
+  seriesOrder(name: string): Promise<SeriesOrderBook[]>
+  saveSeriesOrder(name: string, entries: SeriesOrderEntry[]): Promise<number>
   trashPage(offset: number): Promise<BookPage>
   moveBooksToTrash(ids: string[]): Promise<TrashMutation>
   restoreBooks(ids: string[]): Promise<TrashMutation>

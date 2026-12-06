@@ -395,5 +395,17 @@ button:focus-visible, input:focus-visible, select:focus-visible, .divider:focus-
   .toolbar .action-dropdown-items { inset-inline: 0 auto; }
 }
 
-.book-series-heading { inset-inline: 0; }
+.book-series-heading { inset-inline: 0; display: flex; align-items: center; gap: 12px; min-height: 36px; }
 .book-series-heading h2 { margin: 0; font-size: 1.1rem; line-height: 32px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.book-series-heading .outline { flex-shrink: 0; }
+.series-order-fields { margin: 0; padding: 0; border: 0; min-width: 0; }
+.series-renumber { display: flex; align-items: center; gap: 8px; }
+.series-order-list { list-style: none; margin: 12px 0 0; padding: 0; }
+.series-order-list li { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 10px 0; border-top: 1px solid var(--border); }
+.series-order-list li[draggable="true"] { cursor: grab; }
+.series-order-list li > div { flex: 1 1 12rem; overflow-wrap: anywhere; }
+.series-order-list small { display: block; color: var(--muted); }
+.series-order-list input { display: block; width: 8ch; }
+.series-order-list button[aria-disabled="true"] { opacity: .45; cursor: default; }
+
+.series-order-announcement { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }

@@ -24,7 +24,7 @@ interface Viewport {
   top: number
 }
 
-export function VirtualBookGrid({ view, minTileWidth = 122, firstPage, container, restoreScroll, onRestored, loadPage, renderBook }: {
+export function VirtualBookGrid({ view, minTileWidth = 122, firstPage, container, restoreScroll, onRestored, loadPage, renderBook, editSeries }: {
   view: LibraryView
   minTileWidth?: number
   firstPage: BookPage
@@ -33,6 +33,7 @@ export function VirtualBookGrid({ view, minTileWidth = 122, firstPage, container
   onRestored: () => void
   loadPage: (offset: number) => Promise<BookPage>
   renderBook: (book: Book) => ReactNode
+  editSeries?: (name: string) => void
 }) {
   const grid = useRef<HTMLUListElement>(null)
   const restored = useRef(false)
@@ -206,11 +207,14 @@ export function VirtualBookGrid({ view, minTileWidth = 122, firstPage, container
         const offset = Math.floor(index / bookPageSize) * bookPageSize
         const book = (offset === 0 ? firstPage : pages.get(offset))?.books[index - offset] ??
           (focused?.index === index ? focused.book : undefined)
+        const name = section.name
         const showHeading = firstPage.groups && index >= firstIndex &&
           (sectionIndex === 0 || index === firstIndex)
         return <Fragment key={book?.id ?? `placeholder-${index}`}>
           {showHeading && <li role="presentation" className="book-series-heading" style={{ top: section.y }}>
-            <h2>{section.name ?? 'Ungrouped'}</h2>
+            <h2 dir="auto">{name ?? 'Ungrouped'}</h2>
+            {name && editSeries && <button type="button" className="outline"
+              onClick={() => editSeries(name)}>Edit series order</button>}
           </li>}
           <li data-index={index} aria-posinset={index + 1}
             aria-setsize={firstPage.total} aria-hidden={!book}

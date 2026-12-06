@@ -28,6 +28,8 @@ const api: import('../shared/contracts.js').DesktopApi = {
     ? ipcRenderer.invoke('book-page', query, offset, sort)
     : ipcRenderer.invoke('book-page', query, offset, sort, filters),
   bookFilterOptions: (field, query) => ipcRenderer.invoke('book-filter-options', field, query),
+  seriesOrder: name => ipcRenderer.invoke('series-order', name),
+  saveSeriesOrder: (name, entries) => ipcRenderer.invoke('save-series-order', name, entries),
   trashPage: offset => ipcRenderer.invoke('trash-page', offset),
   moveBooksToTrash: ids => ipcRenderer.invoke('move-books-to-trash', ids),
   restoreBooks: ids => ipcRenderer.invoke('restore-books', ids),

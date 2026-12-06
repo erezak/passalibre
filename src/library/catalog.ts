@@ -6,7 +6,7 @@ import { chmod, copyFile, lstat, mkdir, open, opendir, realpath, rm, type FileHa
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { parseBulkMetadataChange, type BulkMetadataChange } from '../shared/bulk-metadata.js'
-import { bookFilterOptionLimit, bookIdPattern, bookPageSize, isBookFormat, legacyLibraryMessage, maxBookAuthors, maxBookMetadataLength, parseBookEditRequest, parseBookFilterOptionRequest, parseBookFilters, parseBookFormatSelection, parseBookMetadata, parseBookPageRequest, parseTrashIds, type Book, type BookDetails, type BookFilterField, type BookFilterOption, type BookFilters, type BookFormat, type BookMetadata, type BookPage, type BookSort, type ImportDuplicate, type ImportDuplicateAction, type ImportResult, type TrashMutation, type Workspace } from '../shared/contracts.js'
+import { bookFilterOptionLimit, bookIdPattern, bookPageSize, isBookFormat, legacyLibraryMessage, maxBookAuthors, maxBookMetadataLength, parseBookEditRequest, parseBookFilterOptionRequest, parseBookFilters, parseBookFormatSelection, parseBookMetadata, parseBookPageRequest, parseSeriesOrderEntries, parseSeriesOrderName, parseTrashIds, type Book, type BookDetails, type BookFilterField, type BookFilterOption, type BookFilters, type BookFormat, type BookMetadata, type BookPage, type BookSort, type ImportDuplicate, type ImportDuplicateAction, type ImportResult, type SeriesOrderBook, type SeriesOrderEntry, type TrashMutation, type Workspace } from '../shared/contracts.js'
 import { bookStoragePath, isStoppedProcess, managedBookPath, reconcilePendingCopies, removeEmptyBookFolder, removeInterruptedBook, removeUnindexedFile, requireDirectory, stagedBookPath } from './book-storage.js'
 import { inspectEpub, readCoverImage, validateCoverImage, type Cover } from './epub.js'
 import { booklaneSection, readEpubAtPercentage, readEpubChapter, readEpubForPrint } from './epub-reader.js'
@@ -361,6 +361,47 @@ export class Catalog {
       page.books = (rows as unknown as BookRow[]).map(bookFromRow)
     }
     return page
+  }
+
+  seriesOrder(name: string): SeriesOrderBook[] {
+    const key = searchKey(parseSeriesOrderName(name))
+    return this.database.prepare(`
+      SELECT id, title, authors_json, ${seriesNumber} AS series_index
+      FROM books WHERE trashed_at IS NULL AND ${seriesKey} = ?
+      ${bookOrders.series}
+    `).all(key).map(({ id, title, authors_json, series_index }) => ({
+      id: String(id), title: String(title), authors: JSON.parse(String(authors_json)),
+      ...(typeof series_index === 'number' && Number.isFinite(series_index) && { index: series_index }),
+    }))
+  }
+
+  saveSeriesOrder(name: string, entries: SeriesOrderEntry[]): number {
+    const series = parseSeriesOrderName(name)
+    const requested = parseSeriesOrderEntries(entries)
+    return this.transaction(() => {
+      const current = new Map(this.seriesOrder(series).map(book => [book.id, book.index]))
+      if (requested.length !== current.size || requested.some(({ id, previousIndex }) =>
+        !current.has(id) || current.get(id) !== previousIndex)) {
+        throw new Error('This series changed while you were editing it. Reopen the series order and try again.')
+      }
+      const set = this.database.prepare(`
+        UPDATE books SET metadata_json = json_set(metadata_json, '$.seriesIndex', json(?)), last_modified = ?
+        WHERE id = ?
+      `)
+      const clear = this.database.prepare(`
+        UPDATE books SET metadata_json = json_remove(metadata_json, '$.seriesIndex'), last_modified = ?
+        WHERE id = ?
+      `)
+      const now = new Date().toISOString()
+      let changed = 0
+      for (const { id, previousIndex, index } of requested) {
+        if (index === previousIndex) continue
+        if (index === undefined) clear.run(now, id)
+        else set.run(JSON.stringify(index), now, id)
+        changed++
+      }
+      return changed
+    })
   }
 
   bookFilterOptions(field: BookFilterField, query: string): BookFilterOption[] {
