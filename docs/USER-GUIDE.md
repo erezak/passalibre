@@ -18,6 +18,8 @@ Duplicate review runs for manual file and folder imports.
 
 Use **Search library** to find books by title, author, or other metadata such as series, tags, or ISBN. Choose **Covers** for the cover grid or **List** for a compact title and author view. In **List**, use Up and Down to move between books, or Home and End to jump to the first or last result. The **Sort books** control orders the entire result set by title or date added. When a book has an explicit title sort value, title sorting uses that value.
 
+In current source builds, choose **Group by: Series** in **Covers** to browse the filtered results by series. Numbered books come first in volume order, followed by books without a volume number. Books without a series appear under **Ungrouped**. Workspace tabs and saved views remember grouping.
+
 Choose **Filters…** to narrow the current tab by exact author, series, or tag. Use **Browse authors**, **Browse series**, or **Browse tags** to find and select values already in the library. The list shows up to 20 matching values and counts active books across the whole library. You can also type a value directly. Filters use the same Unicode normalization and lowercase matching as search. A book must match every filled field and any text in **Search library**. Reopen the dialog to change or clear its filters. Filters are saved with the tab.
 
 Single-click a book to select it. Open **Book details** by double-clicking the book, pressing `e` with the book selected, or choosing **Book details…** from the details pane or the selection bar.

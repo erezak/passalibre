@@ -13,7 +13,7 @@ export const bookPageSize = 100
 export const maxBookPageOffset = 1_000_000
 export const maxBookQueryLength = 256
 export const legacyLibraryMessage = 'This library uses an older storage layout. Back it up and create a new library.'
-export const bookSorts = ['title-asc', 'title-desc', 'added-asc', 'added-desc'] as const
+export const bookSorts = ['title-asc', 'title-desc', 'added-asc', 'added-desc', 'series'] as const
 export type BookSort = typeof bookSorts[number]
 export interface BookFilters {
   author?: string
@@ -235,6 +235,7 @@ export interface BookDetails extends Book {
 export interface BookPage {
   books: Book[]
   total: number
+  groups?: { name: string | null; count: number }[]
 }
 
 export const themeColorNames = ['bg', 'panel', 'surface', 'border', 'ink', 'muted', 'button', 'button-text', 'selection', 'error'] as const

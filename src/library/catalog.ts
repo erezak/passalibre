@@ -43,11 +43,18 @@ const bookProjection = `
   (SELECT json_group_array(format ORDER BY format) FROM book_formats WHERE book_id = books.id AND trashed_at IS NULL) AS formats_json
 `
 const canonicalTitle = "COALESCE(json_extract(metadata_json, '$.titleSort'), title) COLLATE NOCASE"
+const seriesName = `CASE WHEN json_type(metadata_json, '$.series') = 'text'
+  THEN NULLIF(trim(json_extract(metadata_json, '$.series')), '') END`
+const seriesKey = `book_search_key(${seriesName})`
+const seriesNumber = `CASE WHEN ${seriesKey} IS NOT NULL
+  AND json_type(metadata_json, '$.seriesIndex') IN ('integer', 'real')
+  THEN json_extract(metadata_json, '$.seriesIndex') END`
 const bookOrders: Record<BookSort, string> = {
   'title-asc': `ORDER BY ${canonicalTitle}, id`,
   'title-desc': `ORDER BY ${canonicalTitle} DESC, id DESC`,
   'added-asc': 'ORDER BY imported_at, id',
   'added-desc': 'ORDER BY imported_at DESC, id DESC',
+  series: `ORDER BY ${seriesKey} IS NULL, ${seriesKey}, ${seriesNumber} NULLS LAST, ${canonicalTitle}, id`,
 }
 const bookFilterConditions = {
   author: `json_type(books.authors_json) = 'array' AND EXISTS (
@@ -334,12 +341,26 @@ export class Catalog {
         total = this.matchingCount.total
       }
     }
-    if (offset >= total) return { books: [], total }
-    const rows = this.database.prepare(`
-      SELECT ${bookProjection} FROM books ${where}
-      ${bookOrders[request.sort]} LIMIT ? OFFSET ?
-    `).all(...parameters, bookPageSize, offset)
-    return { books: (rows as unknown as BookRow[]).map(bookFromRow), total }
+    const page: BookPage = { books: [], total }
+    if (request.sort === 'series' && offset === 0) {
+      page.groups = this.database.prepare(`
+        WITH matching AS (
+          SELECT ${seriesKey} AS series_key, ${seriesName} AS series_name FROM books ${where}
+        )
+        SELECT min(series_name) AS name, count(*) AS count FROM matching
+        GROUP BY series_key ORDER BY series_key NULLS LAST
+      `).all(...parameters).map(({ name, count }) => ({
+        name: typeof name === 'string' ? name : null, count: Number(count),
+      }))
+    }
+    if (offset < total) {
+      const rows = this.database.prepare(`
+        SELECT ${bookProjection} FROM books ${where}
+        ${bookOrders[request.sort]} LIMIT ? OFFSET ?
+      `).all(...parameters, bookPageSize, offset)
+      page.books = (rows as unknown as BookRow[]).map(bookFromRow)
+    }
+    return page
   }
 
   bookFilterOptions(field: BookFilterField, query: string): BookFilterOption[] {

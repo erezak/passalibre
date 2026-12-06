@@ -142,6 +142,56 @@ test('paginates catalog results by title and date added and reports the matching
   }
 })
 
+test('groups normalized series across pages and counts only books matching the search and filters', async t => {
+  const { library } = await workspace(t)
+  const catalog = await Catalog.open(library)
+  try {
+    const numbered = Array.from({ length: bookPageSize }, (_, index) => catalog.createBook({
+      title: `Series volume ${bookPageSize - index}`,
+      authors: ['Ada Grove'],
+      additional: { series: index % 2 === 0 ? 'Arc' : 'ＡRC', seriesIndex: index + 1 },
+    }))
+    const interlude = catalog.createBook({
+      title: 'Series interlude', authors: ['Ada Grove'], additional: { series: 'Arc', seriesIndex: 1.5 },
+    })
+    const firstUnnumbered = catalog.createBook({
+      title: 'Series extras', authors: ['Ada Grove'], additional: { series: 'Arc' },
+    })
+    const lastUnnumbered = catalog.createBook({
+      title: 'Series guide', authors: ['Other Author'], additional: { series: 'Arc' },
+    })
+    const nextSeries = catalog.createBook({
+      title: 'Second collection', authors: ['Ada Grove'], additional: { series: 'Bough' },
+    })
+    const standalone = catalog.createBook({
+      title: 'A standalone', authors: ['Ada Grove'], additional: { seriesIndex: -1 },
+    })
+
+    const firstPage = catalog.bookPage('', 0, 'series')
+    const secondPage = catalog.bookPage('', bookPageSize, 'series')
+    const expected = [numbered[0], interlude, ...numbered.slice(1),
+      firstUnnumbered, lastUnnumbered, nextSeries, standalone]
+    equal(firstPage.total, expected.length)
+    equal(secondPage.total, expected.length)
+    deepEqual(firstPage.groups, [
+      { name: 'Arc', count: bookPageSize + 3 }, { name: 'Bough', count: 1 }, { name: null, count: 1 },
+    ])
+    equal(secondPage.groups, undefined)
+    deepEqual([...firstPage.books, ...secondPage.books].map(book => book.id), expected.map(book => book.id))
+
+    const filters = { author: 'ada grove', series: 'Ａrc' }
+    const filtered = catalog.bookPage('series', 0, 'series', filters)
+    equal(filtered.total, bookPageSize + 2)
+    deepEqual(filtered.groups, [{ name: 'Arc', count: bookPageSize + 2 }])
+    deepEqual(catalog.bookPage('series', bookPageSize, 'series', filters).books.map(book => book.id), [
+      numbered.at(-1).id, firstUnnumbered.id,
+    ])
+    deepEqual(catalog.bookPage('missing', 0, 'series'), { books: [], total: 0, groups: [] })
+  } finally {
+    catalog.close()
+  }
+})
+
 test('validates structured book filters and omits blank values', () => {
   deepEqual(parseBookFilters(), {})
   deepEqual(parseBookFilters({ author: ' Élan ', series: '   ', tag: 'Fiction' }), {

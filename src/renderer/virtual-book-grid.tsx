@@ -1,9 +1,22 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, Fragment, type KeyboardEvent, type ReactNode } from 'react'
 import { bookPageSize, type Book, type BookPage } from '../shared/contracts'
 import type { LibraryView } from './workspace-tabs'
 
 const gap = 14
 const overscan = 2
+const headingHeight = 44
+
+// Find the last section whose starting position is at or before the target.
+function sectionAt<T>(sections: T[], target: number, position: (section: T) => number) {
+  let low = 0
+  let high = sections.length
+  while (low + 1 < high) {
+    const middle = Math.floor((low + high) / 2)
+    if (position(sections[middle]) <= target) low = middle
+    else high = middle
+  }
+  return low
+}
 
 interface Viewport {
   width: number
@@ -67,13 +80,31 @@ export function VirtualBookGrid({ view, minTileWidth = 122, firstPage, container
   const columns = view === 'list' ? 1 : Math.max(1, Math.floor((width + gap) / (minTileWidth + gap)))
   const cardWidth = (width - gap * (columns - 1)) / columns
   const rowHeight = view === 'list' ? 44 : Math.ceil(Math.max(cardWidth - 16, 0) * 1.5 + 68)
-  const rows = Math.ceil(firstPage.total / columns)
+  const sections = useMemo(() => {
+    let start = 0
+    let y = 0
+    return (firstPage.groups ?? [{ name: null, count: firstPage.total }]).map(group => {
+      const firstTile = y + (firstPage.groups ? headingHeight : 0)
+      const section = { ...group, start, y, firstTile }
+      start += group.count
+      y = firstTile + Math.ceil(group.count / columns) * rowHeight
+      return section
+    })
+  }, [firstPage.groups, firstPage.total, columns, rowHeight])
+  const lastSection = sections[sections.length - 1]
+  const gridHeight = lastSection ? lastSection.firstTile + Math.ceil(lastSection.count / columns) * rowHeight : 0
   const top = viewport?.top ?? 0
   const height = viewport?.height ?? 640
-  const firstRow = Math.min(rows, Math.max(0, Math.floor(top / rowHeight) - overscan))
-  const lastRow = Math.min(rows, Math.max(firstRow + 1, Math.ceil((top + height) / rowHeight) + overscan))
-  const firstIndex = firstRow * columns
-  const lastIndex = Math.min(lastRow * columns, firstPage.total)
+  const visibleTop = top - overscan * rowHeight
+  const visibleBottom = top + height + overscan * rowHeight
+  function indexAt(y: number) {
+    const section = sections[sectionAt(sections, y, item => item.y)]
+    if (!section) return 0
+    const row = Math.max(0, Math.floor((y - section.firstTile) / rowHeight))
+    return section.start + Math.min(section.count, row * columns)
+  }
+  const firstIndex = Math.max(0, Math.min(firstPage.total - 1, indexAt(visibleTop)))
+  const lastIndex = Math.min(firstPage.total, indexAt(visibleBottom) + columns)
   const measured = Boolean(viewport)
   const firstOffset = Math.floor(firstIndex / bookPageSize) * bookPageSize
   const lastOffset = Math.floor(Math.max(lastIndex - 1, 0) / bookPageSize) * bookPageSize
@@ -126,9 +157,21 @@ export function VirtualBookGrid({ view, minTileWidth = 122, firstPage, container
   }, [firstIndex, lastIndex, pages])
 
   function moveFocus(event: KeyboardEvent<HTMLLIElement>, index: number) {
+    const sectionIndex = sectionAt(sections, index, section => section.start)
+    const section = sections[sectionIndex]
+    const column = (index - section.start) % columns
+    const previous = sections[sectionIndex - 1]
+    const following = sections[sectionIndex + 1]
+    const previousRow = index - columns >= section.start ? index - columns : previous
+      ? previous.start + Math.min(previous.count - 1, Math.floor((previous.count - 1) / columns) * columns + column)
+      : index
+    const rowBelow = index - column + columns
+    const nextRow = rowBelow < section.start + section.count
+      ? Math.min(index + columns, section.start + section.count - 1) : following
+        ? following.start + Math.min(column, following.count - 1) : index
     const targets: Record<string, number> = {
       ...(view === 'covers' && { ArrowLeft: index - 1, ArrowRight: index + 1 }),
-      ArrowUp: index - columns, ArrowDown: index + columns,
+      ArrowUp: previousRow, ArrowDown: nextRow,
       Home: 0, End: firstPage.total - 1,
     }
     const next = targets[event.key]
@@ -136,7 +179,8 @@ export function VirtualBookGrid({ view, minTileWidth = 122, firstPage, container
     event.preventDefault()
     const target = Math.min(firstPage.total - 1, Math.max(0, next))
     const visibleButton = grid.current?.querySelector<HTMLButtonElement>(`[data-index="${target}"] button`)
-    const targetTop = Math.floor(target / columns) * rowHeight
+    const targetSection = sections[sectionAt(sections, target, item => item.start)]
+    const targetTop = targetSection.firstTile + Math.floor((target - targetSection.start) / columns) * rowHeight
     if (targetTop < top) container.scrollTop += targetTop - top
     else if (targetTop + rowHeight > top + height) container.scrollTop += targetTop + rowHeight - top - height
     if (visibleButton) visibleButton.focus({ preventScroll: true })
@@ -152,24 +196,33 @@ export function VirtualBookGrid({ view, minTileWidth = 122, firstPage, container
   return <>
     {failed && <button className="outline grid-retry" onClick={() => setRetry(value => value + 1)}>Retry loading books</button>}
     {view === 'list' && <div className="book-list-heading" aria-hidden="true"><span>Title</span><span>Author</span></div>}
-    <ul className={view === 'list' ? 'book-list' : 'book-grid'} aria-label="Books" role="list" ref={grid} style={{ height: rows * rowHeight }}
+    <ul className={view === 'list' ? 'book-list' : 'book-grid'} aria-label="Books" role="list" ref={grid} style={{ height: gridHeight }}
       onBlur={event => {
         if (!event.currentTarget.contains(event.relatedTarget)) setFocused(undefined)
       }}>
       {indices.map(index => {
+        const section = sections[sectionAt(sections, index, item => item.start)]
+        const sectionIndex = index - section.start
         const offset = Math.floor(index / bookPageSize) * bookPageSize
         const book = (offset === 0 ? firstPage : pages.get(offset))?.books[index - offset] ??
           (focused?.index === index ? focused.book : undefined)
-        return <li key={book?.id ?? `placeholder-${index}`} data-index={index} aria-posinset={index + 1}
-          aria-setsize={firstPage.total} aria-hidden={!book}
-          onFocus={() => { if (book) setFocused({ index, book }) }}
-          onKeyDown={event => moveFocus(event, index)}
-          style={{
-            width: cardWidth, top: Math.floor(index / columns) * rowHeight,
-            left: (index % columns) * (cardWidth + gap),
-          }}>
-          {book ? renderBook(book) : <div className="book-tile-placeholder" />}
-        </li>
+        const showHeading = firstPage.groups && index >= firstIndex &&
+          (sectionIndex === 0 || index === firstIndex)
+        return <Fragment key={book?.id ?? `placeholder-${index}`}>
+          {showHeading && <li role="presentation" className="book-series-heading" style={{ top: section.y }}>
+            <h2>{section.name ?? 'Ungrouped'}</h2>
+          </li>}
+          <li data-index={index} aria-posinset={index + 1}
+            aria-setsize={firstPage.total} aria-hidden={!book}
+            onFocus={() => { if (book) setFocused({ index, book }) }}
+            onKeyDown={event => moveFocus(event, index)}
+            style={{
+              width: cardWidth, top: section.firstTile + Math.floor(sectionIndex / columns) * rowHeight,
+              left: (sectionIndex % columns) * (cardWidth + gap),
+            }}>
+            {book ? renderBook(book) : <div className="book-tile-placeholder" />}
+          </li>
+        </Fragment>
       })}
     </ul>
   </>

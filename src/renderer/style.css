@@ -394,3 +394,6 @@ button:focus-visible, input:focus-visible, select:focus-visible, .divider:focus-
 @media (max-width: 620px) {
   .toolbar .action-dropdown-items { inset-inline: 0 auto; }
 }
+
+.book-series-heading { inset-inline: 0; }
+.book-series-heading h2 { margin: 0; font-size: 1.1rem; line-height: 32px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
