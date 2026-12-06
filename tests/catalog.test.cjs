@@ -1885,14 +1885,94 @@ test('reads EPUB chapter text in spine order without loading external resources 
     'EPUB/second.xhtml': '<html><body><p>Deuxième chapitre.</p></body></html>',
     'EPUB/aux.xhtml': '<html><body><p>An auxiliary document.</p></body></html>',
   } })
-  deepEqual(await readEpubChapter(file, 0), {
+  const { content, ...first } = await readEpubChapter(file, 0)
+  ok(content.some(node => node.kind === 'element' && node.tag === 'p'))
+  deepEqual(first, {
     index: 0, total: 2, title: '第一章', blocks: ['世界 مرحبا 😀', 'Build words together.', 'Next line.', '縦書き'], truncated: false,
   })
-  deepEqual(await readEpubChapter(file, 1), {
+  const { content: secondContent, ...second } = await readEpubChapter(file, 1)
+  ok(secondContent.some(node => node.kind === 'element' && node.tag === 'p'))
+  deepEqual(second, {
     index: 1, total: 2, title: undefined, blocks: ['Deuxième chapitre.'], truncated: false,
   })
   await rejects(readEpubChapter(file, 2), /chapter is unavailable/)
   await rejects(readEpubChapter(file, -1), /Invalid EPUB chapter index/)
+})
+
+test('preserves semantic EPUB content and resolves only declared safe assets and in-book navigation', async t => {
+  const { folder } = await workspace(t)
+  const file = join(folder, 'rich.epub')
+  await makeEpub(file, { extra: {
+    'EPUB/book.opf': `<package><manifest>
+      <item id="one" href="chapters/one.xhtml" media-type="application/xhtml+xml"/>
+      <item id="two" href="chapters/two.xhtml" media-type="application/xhtml+xml"/>
+      <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
+      <item id="art" href="images/art.png" media-type="image/png"/>
+      <item id="style" href="styles/book.css" media-type="text/css"/>
+      <item id="invalid" href="images/fake.png" media-type="image/png"/>
+    </manifest><spine><itemref idref="one"/><itemref idref="two"/></spine></package>`,
+    'EPUB/chapters/one.xhtml': `<html><head>
+      <link rel="stylesheet" href="../styles/book.css"/><link rel="stylesheet" href="../styles/unlisted.css"/>
+      <link rel="stylesheet" href="https://example.invalid/style.css"/>
+      <style>p.note { text-align: center; }</style>
+      </head><body>
+      <h2 id="opening" onclick="danger()">Opening</h2><p class="note" dir="rtl" style="text-align: right; position: fixed">
+      <strong>Bold</strong> and <em>emphasis</em>. <a href="two.xhtml#part%20bad">Bad anchor</a>
+      <a href="two.xhtml#next">Next</a><a href="#opening">Beginning</a>
+      <a href="https://example.invalid/">External</a><a href="javascript:alert(1)">Script</a></p>
+      <figure><img src="../images/art.png" alt="Illustration"/><figcaption>Caption</figcaption></figure>
+      <img src="https://example.invalid/remote.png" alt="Remote image"/>
+      <img src="../images/fake.png"/><img src="../images/unlisted.png"/>
+      <script>danger()</script><iframe src="https://example.invalid/">Hidden frame</iframe>
+      <ol><li>List item</li></ol><p class="note">Centered text.</p><table><tbody><tr><td>Cell</td></tr></tbody></table>
+    </body></html>`,
+    'EPUB/chapters/two.xhtml': '<html><body><p id="next">Next section.</p></body></html>',
+    'EPUB/nav.xhtml': `<html xmlns:epub="http://www.idpf.org/2007/ops"><body><nav epub:type="toc"><ol>
+      <li><a href="chapters/one.xhtml#opening">Beginning</a><ol><li><a href="chapters/two.xhtml#next">Next section</a></li></ol></li>
+      <li><a href="https://example.invalid/">External</a></li>
+    </ol></nav></body></html>`,
+    'EPUB/styles/book.css': '@charset "UTF-8"; .note { font-weight: 700; font-style: italic; background: url(remote); } @media screen { h2 { font-style: italic; } }',
+    'EPUB/styles/unlisted.css': 'h2 { font-weight: bold; }',
+    'EPUB/images/art.png': png,
+    'EPUB/images/fake.png': '<svg xmlns="http://www.w3.org/2000/svg"/>',
+    'EPUB/images/unlisted.png': png,
+  } })
+  const chapter = await readEpubChapter(file, 0)
+  const flatten = nodes => nodes.flatMap(node => [node, ...(node.children ? flatten(node.children) : [])])
+  const nodes = flatten(chapter.content)
+  const elements = nodes.filter(node => node.kind === 'element')
+  deepEqual(elements.find(node => node.tag === 'h2'), {
+    kind: 'element', tag: 'h2', anchor: 'opening', children: [{ kind: 'text', text: 'Opening' }],
+  })
+  const paragraph = elements.find(node => node.tag === 'p')
+  equal(paragraph.align, 'right')
+  equal(paragraph.direction, 'rtl')
+  equal(paragraph.fontStyle, 'italic')
+  equal(paragraph.fontWeight, 'bold')
+  equal(elements.filter(node => node.tag === 'p')[1].align, 'center')
+  for (const tag of ['strong', 'em', 'figure', 'figcaption', 'ol', 'li', 'table', 'td']) {
+    ok(elements.some(node => node.tag === tag))
+  }
+  deepEqual(elements.filter(node => node.tag === 'a').map(node => node.target),
+    [undefined, { index: 1, anchor: 'next' }, { index: 0, anchor: 'opening' }, undefined, undefined])
+  deepEqual(nodes.filter(node => node.kind === 'image'), [
+    { kind: 'image', src: `data:image/png;base64,${png.toString('base64')}`, alt: 'Illustration', width: 2, height: 3 },
+  ])
+  const serialized = JSON.stringify(chapter.content)
+  for (const forbidden of ['danger()', 'https://', 'javascript:', 'position:', 'Hidden frame', 'onclick']) {
+    ok(!serialized.includes(forbidden))
+  }
+  deepEqual(chapter.contents, [
+    { label: 'Beginning', target: { index: 0, anchor: 'opening' }, depth: 0 },
+    { label: 'Next section', target: { index: 1, anchor: 'next' }, depth: 1 },
+  ])
+  const endpoint = await readEpubAtPercentage(file, 100)
+  deepEqual(endpoint.chapter, await readEpubChapter(file, 1))
+  equal(endpoint.chapter.content[0].anchor, 'next')
+
+  const epub2 = join(folder, 'legacy-contents.epub')
+  await makeEpub(epub2, { version: 2 })
+  deepEqual((await readEpubChapter(epub2, 0)).contents, [{ label: 'Chapter', target: { index: 0 }, depth: 0 }])
 })
 
 test('jumps by readable text length and keeps section boundaries and EPUB revisions aligned', async t => {

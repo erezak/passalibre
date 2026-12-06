@@ -11,7 +11,7 @@ Passalibre is an early public preview (v0.1) of the desktop app. This page descr
 
 - **Import is EPUB-only.** Passalibre imports EPUB 2 and EPUB 3, including folder imports. Records can also be created without a file and accept one EPUB and one PDF attachment. Other formats are not currently imported or managed as book files.
 - **DRM-protected books are not supported.** Imports are intended for DRM-free EPUBs. Passalibre does not remove or bypass DRM.
-- **The built-in reader is text-focused.** It extracts reading-order text and supports sections and saved position, but does not reproduce publisher typography, page layout, inline images, or the complete EPUB presentation. For full EPUB display, open the managed original in a compatible system reader.
+- **The built-in reader supports reflowable EPUBs.** The current source build displays semantic formatting, bounded local raster images, tables, and internal links. It applies supported presentation hints and uses app typography. Use the managed original in a compatible system reader for fixed-layout books or complete publisher presentation. The packaged preview uses the text reader.
 - **Conversion is limited.** EPUB-to-PDF creates an A4 text-only document; images and publisher styling are omitted. Existing PDF files can be attached and opened, but Passalibre does not convert arbitrary formats.
 
 ## Finding and organizing books
