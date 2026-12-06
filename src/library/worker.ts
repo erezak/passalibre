@@ -1,7 +1,7 @@
 import { parentPort, workerData } from 'node:worker_threads'
 import { Catalog } from './catalog.js'
 
-export type Calls = Pick<Catalog, 'workspace' | 'bookPage' | 'bookFilterOptions' | 'bookDetails' | 'editBook' | 'editBooks' | 'createBook' | 'attachBookFile' | 'replaceBookFile' | 'importBooks' | 'resolveImportDuplicate' | 'discardImportDuplicates' | 'importDeviceBook' | 'deviceTrashFingerprints' | 'importFolder' | 'original' | 'cover' | 'setBookCover' | 'applyDownloadedCover' | 'readEpubChapter' | 'readEpubAtPercentage' | 'matchBooklaneProgress' | 'booklaneSyncInventory' | 'booklaneSyncLocation' | 'importBooklaneSyncEpub' | 'epubExportSource' | 'preparePdfConversion' | 'attachConvertedPdf' | 'setTheme' | 'setOfficialThemes' | 'themeResource' | 'trashPage' | 'moveBooksToTrash' | 'restoreBooks' | 'moveBookFormatsToTrash' | 'restoreBookFormats'>
+export type Calls = Pick<Catalog, 'workspace' | 'bookPage' | 'bookFilterOptions' | 'seriesOrder' | 'saveSeriesOrder' | 'bookDetails' | 'editBook' | 'editBooks' | 'createBook' | 'attachBookFile' | 'replaceBookFile' | 'importBooks' | 'resolveImportDuplicate' | 'discardImportDuplicates' | 'importDeviceBook' | 'deviceTrashFingerprints' | 'importFolder' | 'original' | 'cover' | 'setBookCover' | 'applyDownloadedCover' | 'readEpubChapter' | 'readEpubAtPercentage' | 'matchBooklaneProgress' | 'booklaneSyncInventory' | 'booklaneSyncLocation' | 'importBooklaneSyncEpub' | 'epubExportSource' | 'preparePdfConversion' | 'attachConvertedPdf' | 'setTheme' | 'setOfficialThemes' | 'themeResource' | 'trashPage' | 'moveBooksToTrash' | 'restoreBooks' | 'moveBookFormatsToTrash' | 'restoreBookFormats'>
 type Request = { [Key in keyof Calls]: { id: number; method: Key; args: Parameters<Calls[Key]> } }[keyof Calls]
 
 const port = parentPort
@@ -18,6 +18,8 @@ port.on('message', async (request: Request) => {
       case 'workspace': result = service.workspace(); break
       case 'bookPage': result = service.bookPage(...request.args); break
       case 'bookFilterOptions': result = service.bookFilterOptions(...request.args); break
+      case 'seriesOrder': result = service.seriesOrder(...request.args); break
+      case 'saveSeriesOrder': result = service.saveSeriesOrder(...request.args); break
       case 'trashPage': result = service.trashPage(...request.args); break
       case 'moveBooksToTrash': result = service.moveBooksToTrash(...request.args); break
       case 'restoreBooks': result = service.restoreBooks(...request.args); break

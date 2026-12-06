@@ -215,7 +215,7 @@ test('opens a saved filtered view after restarting Electron', { timeout: 90_000 
   try {
     catalog.createBook({ title: 'Harbor Atlas', authors: ['Iona Bell'], additional: { tags: ['Sea'], series: 'Coastal Maps', seriesIndex: 2 } })
     catalog.createBook({ title: 'Field Atlas', authors: ['Iona Bell'], additional: { tags: ['Land'] } })
-    catalog.createBook({ title: 'After the Tide', authors: ['Iona Bell'], additional: { tags: ['Sea'] } })
+    catalog.createBook({ title: 'After the Tide', authors: ['Iona Bell'], additional: { tags: ['Sea'], series: 'Coastal Maps', seriesIndex: 2.5 } })
   } finally {
     catalog.close()
   }
@@ -226,7 +226,7 @@ test('opens a saved filtered view after restarting Electron', { timeout: 90_000 
   }
   const expectOnlyHarbor = async page => {
     await page.getByRole('button', { name: /Harbor Atlas Iona Bell/ }).waitFor()
-    equal(await page.getByRole('list', { name: 'Books' }).getByRole('button').count(), 1)
+    equal(await page.getByRole('list', { name: 'Books' }).locator('li[data-index] button').count(), 1)
   }
   await visit(async page => {
     await page.getByRole('searchbox', { name: 'Search library' }).fill('Atlas')
@@ -240,6 +240,18 @@ test('opens a saved filtered view after restarting Electron', { timeout: 90_000 
     await page.getByRole('combobox', { name: 'Group books' }).selectOption('series')
     await page.getByRole('heading', { name: 'Coastal Maps', exact: true }).waitFor()
     await expectOnlyHarbor(page)
+
+    await page.getByRole('button', { name: 'Edit series order', exact: true }).click()
+    const order = page.getByRole('dialog', { name: 'Edit series order' })
+    equal(await order.getByRole('textbox', { name: 'New number for After the Tide' }).inputValue(), '2.5')
+    await order.getByRole('checkbox', { name: 'Renumber consecutively from 1' }).check()
+    await order.getByRole('button', { name: 'Move After the Tide up', exact: true }).click()
+    await order.getByText('After the Tide moved to position 1 of 2.', { exact: true }).waitFor()
+    await order.getByRole('button', { name: 'Save series order', exact: true }).click()
+    await order.waitFor({ state: 'hidden' })
+    await page.getByRole('button', { name: 'Edit series order', exact: true }).click()
+    equal(await order.getByRole('textbox', { name: 'New number for After the Tide' }).inputValue(), '1')
+    await order.getByRole('button', { name: 'Cancel', exact: true }).click()
     await page.getByRole('button', { name: 'List', exact: true }).click()
     await page.getByRole('combobox', { name: 'Sort books' }).selectOption('title-desc')
     await expectOnlyHarbor(page)
