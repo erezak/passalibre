@@ -1,10 +1,17 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { DesktopApi } from '../shared/contracts'
-import { epubAccessibilityLabels, parseEpubPercentage, type EpubAccessibility, type EpubAccessibilityField, type EpubChapter } from '../shared/epub-reader'
+import { epubAccessibilityLabels, parseEpubPercentage, type EpubAccessibility, type EpubAccessibilityField, type EpubChapter, type EpubContentNode, type EpubLinkTarget } from '../shared/epub-reader'
 import { loadReaderPosition, saveReaderPosition, type ReaderPosition } from './reader-position'
+import { renderEpubContent } from './epub-content'
+import { findReaderAnchor, loadReaderPreferences, readingBlocks, restoreReaderAnchor, saveReaderPreferences, type ReaderPreferences } from './reader-layout'
 import { WorkspaceDialog } from './workspace-dialog'
 
-type ChapterRequest = { index: number; fraction?: number } & Partial<ReaderPosition>
+type ChapterRequest = { index: number; fraction?: number; fragment?: string } & Partial<ReaderPosition>
+
+function nodeText(node: EpubContentNode): string {
+  if (node.kind === 'text') return node.text
+  return node.kind === 'element' ? node.children.map(nodeText).join('') : ''
+}
 
 export function EpubReader({ id, title, read, readPercentage, close }: {
   id: string; title?: string; read: DesktopApi['readEpubChapter']; close: () => void
@@ -17,13 +24,20 @@ export function EpubReader({ id, title, read, readPercentage, close }: {
   const [showPercentage, setShowPercentage] = useState(false)
   const [showAccessibility, setShowAccessibility] = useState(false)
   const [error, setError] = useState('')
+  const [showContents, setShowContents] = useState(false)
+  const [showReadingSettings, setShowReadingSettings] = useState(false)
+  const [preferences, setPreferences] = useState(loadReaderPreferences)
+  const [returnPosition, setReturnPosition] = useState<ChapterRequest>()
   const heading = useRef<HTMLHeadingElement>(null)
+  const article = useRef<HTMLElement>(null)
   const body = useRef<HTMLDivElement>(null)
   const rememberScroll = useRef<() => void>(undefined)
-  const { index, sourceKey, scrollTop, fraction } = position
+  const { index, sourceKey, scrollTop, fraction, fragment, anchor } = position
   const chapter = loaded?.chapter
   const total = chapter?.total ?? 0
   const ready = loaded?.request === position
+  const chapterHeading = chapter?.content?.find(node => node.kind === 'element' && /^h[1-6]$/.test(node.tag))
+  const needsTitle = !chapterHeading || Boolean(chapter?.title && nodeText(chapterHeading).trim() !== chapter.title)
 
   useEffect(() => {
     if (ready) return
@@ -51,47 +65,74 @@ export function EpubReader({ id, title, read, readPercentage, close }: {
   useLayoutEffect(() => {
     const element = body.current
     if (!ready || !chapter || !element) return
-    if (index > 0) heading.current?.focus({ preventScroll: true })
+    const content = article.current
+    if (!content) return
+    if (index > 0) {
+      const focusTarget = heading.current ?? content.querySelector<HTMLElement>('h1,h2,h3,h4,h5,h6')
+      focusTarget?.setAttribute('tabindex', '0')
+      focusTarget?.focus({ preventScroll: true })
+    }
+    const blocks = readingBlocks(content)
     const scrollRange = Math.max(0, element.scrollHeight - element.clientHeight)
     element.scrollTop = sourceKey === chapter.sourceKey
       ? fraction === undefined ? scrollTop ?? 0 : scrollRange * fraction
       : 0
+    if (anchor && sourceKey === chapter.sourceKey) restoreReaderAnchor(element, blocks, anchor)
+    if (fragment) {
+      const target = [...content.querySelectorAll<HTMLElement>('[data-epub-anchor]')]
+        .find(node => node.dataset.epubAnchor === fragment)
+      if (target) {
+        element.scrollTop += target.getBoundingClientRect().top - element.getBoundingClientRect().top
+        target.setAttribute('tabindex', '-1')
+        target.focus({ preventScroll: true })
+      }
+    }
 
     const key = chapter.sourceKey
-    if (!key) return
-    let lastSaved: number | undefined
     let latestTop = element.scrollTop
+    let latestAnchor = findReaderAnchor(element, blocks)
     let pending: number | undefined
 
     const save = () => {
       window.clearTimeout(pending)
       pending = undefined
-      if (lastSaved === latestTop) return
-      saveReaderPosition(id, index, key, latestTop)
-      lastSaved = latestTop
+      if (key) saveReaderPosition(id, index, key, latestTop, latestAnchor)
+    }
+
+    const snapshot = () => {
+      latestTop = element.scrollTop
+      latestAnchor = findReaderAnchor(element, blocks)
     }
 
     const flush = () => {
-      latestTop = element.scrollTop
+      snapshot()
       save()
     }
 
     const onScroll = () => {
-      latestTop = element.scrollTop
+      snapshot()
       pending ??= window.setTimeout(save, 250)
     }
 
+    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(() => {
+      if (latestTop > 0 && latestAnchor) restoreReaderAnchor(element, blocks, latestAnchor)
+      snapshot()
+      save()
+    }) : undefined
+    observer?.observe(content)
+    observer?.observe(element)
     save()
     rememberScroll.current = flush
     element.addEventListener('scroll', onScroll)
     window.addEventListener('pagehide', flush)
     return () => {
       rememberScroll.current = undefined
+      observer?.disconnect()
       element.removeEventListener('scroll', onScroll)
       window.removeEventListener('pagehide', flush)
       save()
     }
-  }, [chapter, fraction, id, index, ready, scrollTop, sourceKey])
+  }, [anchor, chapter, fraction, fragment, id, index, ready, scrollTop, sourceKey])
 
   function closeReader() {
     rememberScroll.current?.()
@@ -103,6 +144,24 @@ export function EpubReader({ id, title, read, readPercentage, close }: {
     rememberScroll.current?.()
     setError('')
     setPosition({ index: next, sourceKey: chapter?.sourceKey })
+  }
+
+  function followLink(target: EpubLinkTarget) {
+    rememberScroll.current?.()
+    const previous = loadReaderPosition(id)
+    setReturnPosition(previous?.index === index && previous.sourceKey === chapter?.sourceKey ? previous :
+      { index, sourceKey: chapter?.sourceKey, scrollTop: body.current?.scrollTop })
+    setError('')
+    const request = { index: target.index, sourceKey: chapter?.sourceKey, fragment: target.anchor }
+    setPosition(request)
+    if (chapter && target.index === index) setLoaded({ request, chapter })
+    setShowContents(false)
+  }
+
+  function updatePreferences(next: ReaderPreferences) {
+    rememberScroll.current?.()
+    setPreferences(next)
+    saveReaderPreferences(next)
   }
 
   async function jumpToPercentage(percent: number) {
@@ -118,13 +177,22 @@ export function EpubReader({ id, title, read, readPercentage, close }: {
   }
 
   return <>
-    <WorkspaceDialog className="reader-dialog" title="EPUB reader" description={title} close={closeReader} bodyRef={body} actions={<>
+    <WorkspaceDialog className={`reader-dialog reader-size-${preferences.size} reader-spacing-${preferences.spacing} reader-theme-${preferences.theme}`} title="EPUB reader" description={title} close={closeReader} bodyRef={body} actions={<>
       <button type="button" className="outline" disabled={!ready || index === 0} onClick={() => navigate(index - 1)}>Previous</button>
       {total > 0 && <label className="reader-position">Section <select value={index}
         onChange={event => navigate(Number(event.target.value))}>
         {Array.from({ length: total }, (_, number) => <option key={number} value={number}>{number + 1} of {total}</option>)}
       </select></label>}
       <button type="button" className="outline" disabled={!ready || index >= total - 1} onClick={() => navigate(index + 1)}>Next</button>
+      {ready && !!chapter?.contents?.length && <button type="button" className="outline"
+        onClick={() => setShowContents(true)}>Contents</button>}
+      {ready && <button type="button" className="outline" onClick={() => setShowReadingSettings(true)}>Reading settings</button>}
+      {ready && returnPosition && <button type="button" className="outline" onClick={() => {
+        rememberScroll.current?.()
+        setPosition(returnPosition)
+        if (chapter && returnPosition.index === index) setLoaded({ request: returnPosition, chapter })
+        setReturnPosition(undefined)
+      }}>Back to previous location</button>}
       {ready && chapter?.sourceKey && <button type="button" className="outline"
         onClick={() => setShowPercentage(true)}>Go to percentage…</button>}
       {ready && <button type="button" className="outline" onClick={event => {
@@ -133,19 +201,45 @@ export function EpubReader({ id, title, read, readPercentage, close }: {
       }}>Accessibility information</button>}
       <button type="button" className="primary" onClick={closeReader}>Close reader</button>
   </>}>
-    {error ? <p role="alert">{error}</p> : ready && chapter ? <article className="reader-chapter"
+    {error ? <p role="alert">{error}</p> : ready && chapter ? <article ref={article} className={chapter.content?.length ? "reader-chapter reader-formatted" : "reader-chapter"}
       onKeyDown={event => {
-        if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+        if (!event.defaultPrevented && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
           event.preventDefault()
           navigate(index + (event.key === 'ArrowLeft' ? -1 : 1))
         }
       }}>
-      <h3 ref={heading} tabIndex={0} dir="auto">{chapter.title || `Section ${index + 1}`}</h3>
-      {chapter.blocks.map((block, number) => <p key={number} dir="auto">{block}</p>)}
-      {chapter.blocks.length === 0 && <p>This section has no readable text.</p>}
+      {needsTitle && <h3 ref={heading} tabIndex={0} dir="auto">{chapter.title || `Section ${index + 1}`}</h3>}
+      {chapter.content?.length ? renderEpubContent(chapter.content, followLink) :
+        chapter.blocks.map((block, number) => <p key={number} dir="auto">{block}</p>)}
+      {!chapter.content?.length && chapter.blocks.length === 0 && <p>This section has no readable text.</p>}
       {chapter.truncated && <p role="status">This section exceeds the reader’s text limit.</p>}
     </article> : <p role="status">Opening EPUB…</p>}
   </WorkspaceDialog>
+  {showContents && <WorkspaceDialog title="Contents" close={() => setShowContents(false)}
+    actions={<button className="outline" onClick={() => setShowContents(false)}>Close contents</button>}>
+    <ol className="reader-contents">{chapter?.contents?.map(({ label, target, depth }, i) =>
+      <li key={i} style={{ marginInlineStart: `${Math.min(8, Math.max(0, depth))}em` }}>
+        <button className="reader-link" type="button" dir="auto" onClick={() => followLink(target)}>{label}</button>
+      </li>)}</ol>
+  </WorkspaceDialog>}
+  {showReadingSettings && <WorkspaceDialog title="Reading settings" close={() => setShowReadingSettings(false)}
+    actions={<button className="primary" onClick={() => setShowReadingSettings(false)}>Done</button>}>
+    <div className="reader-settings">
+      <label>Text size <select value={preferences.size} onChange={event =>
+        updatePreferences({ ...preferences, size: event.target.value as ReaderPreferences['size'] })}>
+        <option value="small">Small</option><option value="medium">Medium</option>
+        <option value="large">Large</option><option value="extra-large">Extra large</option>
+      </select></label>
+      <label>Line spacing <select value={preferences.spacing} onChange={event =>
+        updatePreferences({ ...preferences, spacing: event.target.value as ReaderPreferences['spacing'] })}>
+        <option value="compact">Compact</option><option value="comfortable">Comfortable</option><option value="wide">Wide</option>
+      </select></label>
+      <label>Reading theme <select value={preferences.theme} onChange={event =>
+        updatePreferences({ ...preferences, theme: event.target.value as ReaderPreferences['theme'] })}>
+        <option value="app">Match app</option><option value="paper">Paper</option><option value="night">Night</option>
+      </select></label>
+    </div>
+  </WorkspaceDialog>}
   {showPercentage && <PercentageDialog jump={jumpToPercentage} close={() => setShowPercentage(false)} />}
   {showAccessibility && <AccessibilityInformation accessibility={chapter?.accessibility} close={() => setShowAccessibility(false)} />}
   </>

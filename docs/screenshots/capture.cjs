@@ -105,6 +105,13 @@ async function capture(output, profile) {
     await page.keyboard.press('v')
     const reader = page.getByRole('dialog', { name: 'EPUB reader' })
     await reader.getByRole('heading', { name: 'The brass key' }).waitFor()
+    await reader.getByRole('button', { name: 'Contents', exact: true }).waitFor()
+    const illustration = reader.getByRole('img', { name: 'A brass key outlined in gold' })
+    await illustration.waitFor()
+    await illustration.evaluate(async image => {
+      await image.decode()
+      if (!image.naturalWidth) throw new Error('The EPUB illustration did not decode.')
+    })
     await screenshot('epub-reader')
     await reader.getByRole('button', { name: 'Close reader' }).click()
 
