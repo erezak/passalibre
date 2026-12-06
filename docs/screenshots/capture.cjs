@@ -115,7 +115,7 @@ async function capture(output, profile) {
       await page.getByRole('textbox', { name: 'Tab name' }).fill(name)
       await page.getByRole('button', { name: 'Save name' }).click()
       await page.getByRole('tab', { name, selected: true }).waitFor()
-      await page.locator('.tab-actions[open] > summary').click()
+      await page.locator('.tab-actions[open]').evaluate(element => { element.open = false })
     }
     await addTab('Cover shelf')
     await addTab('Reading desk')
