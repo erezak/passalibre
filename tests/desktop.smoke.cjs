@@ -213,7 +213,7 @@ test('opens a saved filtered view after restarting Electron', { timeout: 90_000 
   t.after(() => rm(profile, { recursive: true, force: true }))
   const catalog = await Catalog.open(join(profile, 'library'))
   try {
-    catalog.createBook({ title: 'Harbor Atlas', authors: ['Iona Bell'], additional: { tags: ['Sea'] } })
+    catalog.createBook({ title: 'Harbor Atlas', authors: ['Iona Bell'], additional: { tags: ['Sea'], series: 'Coastal Maps', seriesIndex: 2 } })
     catalog.createBook({ title: 'Field Atlas', authors: ['Iona Bell'], additional: { tags: ['Land'] } })
     catalog.createBook({ title: 'After the Tide', authors: ['Iona Bell'], additional: { tags: ['Sea'] } })
   } finally {
@@ -237,6 +237,9 @@ test('opens a saved filtered view after restarting Electron', { timeout: 90_000 
     await filters.getByRole('button', { name: 'Sea 2 books' }).click()
     equal(await filters.getByLabel('Tag', { exact: true }).inputValue(), 'Sea')
     await filters.getByRole('button', { name: 'Apply filters' }).click()
+    await page.getByRole('combobox', { name: 'Group books' }).selectOption('series')
+    await page.getByRole('heading', { name: 'Coastal Maps', exact: true }).waitFor()
+    await expectOnlyHarbor(page)
     await page.getByRole('button', { name: 'List', exact: true }).click()
     await page.getByRole('combobox', { name: 'Sort books' }).selectOption('title-desc')
     await expectOnlyHarbor(page)
@@ -251,6 +254,11 @@ test('opens a saved filtered view after restarting Electron', { timeout: 90_000 
   })
   await visit(async page => {
     await page.getByRole('tab', { name: 'Library 1', selected: true }).waitFor()
+    equal(await page.getByRole('combobox', { name: 'Group books' }).inputValue(), 'none')
+    await page.getByRole('tab', { name: 'All Books', exact: true }).click()
+    await page.getByRole('button', { name: 'Covers', exact: true }).click()
+    await page.getByRole('heading', { name: 'Coastal Maps', exact: true }).waitFor()
+    await page.getByRole('tab', { name: 'Library 1', exact: true }).click()
     await page.getByRole('button', { name: 'Saved views…' }).click()
     const saved = page.getByRole('dialog', { name: 'Saved views' })
     await saved.getByRole('button', { name: 'Open Sea atlases' }).click()

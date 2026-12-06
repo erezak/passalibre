@@ -395,7 +395,9 @@ function App({ api }: { api: DesktopApi }) {
   const [importReview, setImportReview] = useState<ImportDuplicate[]>([])
   const [notice, setNotice] = useState<{ tone: 'normal' | 'error'; text: string; failures?: ImportResult['failures']; operation?: 'export' }>()
   const [refresh, setRefresh] = useState(0)
-  const pageKey = JSON.stringify([sort, query, filters])
+  const grouped = view === 'covers' && activeTab.groupBySeries === true
+  const pageSort = grouped ? 'series' : sort
+  const pageKey = JSON.stringify([pageSort, query, filters])
   const page = results?.revision === refresh ? results.pages.get(pageKey) : undefined
   const searchFailed = failedSearch?.key === pageKey && failedSearch.revision === refresh
   const [selection, setSelection] = useState<BookDetails | null>(null)
@@ -445,7 +447,7 @@ function App({ api }: { api: DesktopApi }) {
   const search = useRef<HTMLInputElement>(null)
   const book = selection?.id === selected ? selection : null
   const details = selection?.id === detailsId ? selection : null
-  const loadPage = useCallback((offset: number) => api.bookPage(query, offset, sort, filters), [api, query, sort, filters])
+  const loadPage = useCallback((offset: number) => api.bookPage(query, offset, pageSort, filters), [api, query, pageSort, filters])
 
   useEffect(() => {
     void loadOfficialPlugins()
@@ -1023,14 +1025,22 @@ function App({ api }: { api: DesktopApi }) {
                 </button>
                 <button type="button" className="outline" disabled={!workspace || trashBusy}
                   onClick={() => setSavedViewsOpen(true)}>Saved views…</button>
-                <select className="outline" aria-label="Sort books" value={sort} disabled={!workspace} onChange={event => {
-                  if (isBookSort(event.target.value)) setSort(event.target.value)
+                {view === 'covers' && <select className="outline" aria-label="Group books" value={grouped ? 'series' : 'none'}
+                  disabled={!workspace} onChange={event => {
+                    resetActiveScroll()
+                    updateTab({ groupBySeries: event.target.value === 'series' })
+                  }}>
+                  <option value="none">Group by: None</option>
+                  <option value="series">Group by: Series</option>
+                </select>}
+                {!grouped && <select className="outline" aria-label="Sort books" value={sort} disabled={!workspace} onChange={event => {
+                  if (isBookSort(event.target.value) && event.target.value !== 'series') setSort(event.target.value)
                 }}>
                   <option value="title-asc">Title (A–Z)</option>
                   <option value="title-desc">Title (Z–A)</option>
                   <option value="added-desc">Newest added</option>
                   <option value="added-asc">Oldest added</option>
-                </select>
+                </select>}
                 <button ref={newTabButton} className="outline" disabled={!hasTabSpace(session)} onClick={() => applyTabAction(addTab)}>New tab</button>
                 {session.closed.length > 0 && <button className="outline" disabled={!hasTabSpace(session)}
                   onClick={() => applyTabAction(restoreTab)}>Reopen closed tab</button>}
@@ -1154,7 +1164,7 @@ function App({ api }: { api: DesktopApi }) {
         save={metadata => saveBook(downloadTarget.id, metadata)} close={() => setDownloadTarget(undefined)}
         openSettings={() => setSettingsOpen(true)} />}
       {filtersOpen && <LibraryFilters filters={filters} initialBrowse={browseFilter} loadOptions={api.bookFilterOptions} apply={applyFilters} close={() => setFiltersOpen(false)} />}
-      {savedViewsOpen && <SavedViewsDialog views={savedViews} active={{ query, filters, sort, view }}
+      {savedViewsOpen && <SavedViewsDialog views={savedViews} active={{ query, filters, sort, view, groupBySeries: activeTab.groupBySeries }}
         canOpen={hasTabSpace(session)} change={changeSavedViews} open={openSavedView} close={() => setSavedViewsOpen(false)} />}
       {settingsOpen && <NetworkSettings api={api} close={() => setSettingsOpen(false)} />}
       {pluginsOpen && <PluginsDialog api={api} close={() => setPluginsOpen(false)} openPlugin={setPluginSettings}

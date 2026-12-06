@@ -1,7 +1,7 @@
 import { isBookSort, maxBookQueryLength, parseBookFilters } from '../shared/contracts'
 import type { LibraryTab } from './workspace-tabs'
 
-export type SavedLibraryView = Pick<LibraryTab, 'name' | 'query' | 'filters'> & Required<Pick<LibraryTab, 'view' | 'sort'>>
+export type SavedLibraryView = Pick<LibraryTab, 'name' | 'query' | 'filters' | 'groupBySeries'> & Required<Pick<LibraryTab, 'view' | 'sort'>>
 export const maxSavedViewName = 48
 export const maxSavedViews = 20
 const storageKey = 'passalibre.saved-library-views.v1'
@@ -19,14 +19,14 @@ export function loadSavedViews(): SavedLibraryView[] {
     for (const record of records) {
       if (!record || typeof record.name !== 'string' || record.name.length > maxSavedViewName ||
         typeof record.query !== 'string' || record.query.length > maxBookQueryLength ||
-        !isBookSort(record.sort) || (record.view !== 'covers' && record.view !== 'list')) continue
+        !isBookSort(record.sort) || record.sort === 'series' || (record.view !== 'covers' && record.view !== 'list')) continue
       const name = record.name.trim()
       const key = savedViewNameKey(name)
       if (!name || names.has(key)) continue
       try {
         const filters = parseBookFilters(record.filters)
         views.push({ name, query: record.query, filters: Object.keys(filters).length ? filters : undefined,
-          view: record.view, sort: record.sort })
+          view: record.view, sort: record.sort, ...(record.groupBySeries === true && { groupBySeries: true }) })
         names.add(key)
       } catch {
         continue

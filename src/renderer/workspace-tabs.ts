@@ -8,6 +8,7 @@ export interface LibraryTab {
   query: string
   selected?: string
   view?: LibraryView
+  groupBySeries?: boolean
   sort?: BookSort
   filters?: BookFilters
 }
@@ -27,7 +28,7 @@ function newTab(id: number, name: string): LibraryTab {
   return { id, name, query: '' }
 }
 
-type SavedTab = Omit<LibraryTab, 'view' | 'sort' | 'filters'> & { view?: unknown; sort?: unknown; filters?: unknown }
+type SavedTab = Omit<LibraryTab, 'view' | 'sort' | 'filters' | 'groupBySeries'> & { view?: unknown; sort?: unknown; filters?: unknown; groupBySeries?: unknown }
 
 function validTab(value: unknown): value is SavedTab {
   if (!value || typeof value !== 'object') return false
@@ -38,9 +39,10 @@ function validTab(value: unknown): value is SavedTab {
     (tab.selected === undefined || typeof tab.selected === 'string' && tab.selected.length <= 64)
 }
 
-function restoreTabOptions({ view, sort, filters, ...tab }: SavedTab): LibraryTab {
+function restoreTabOptions({ view, sort, filters, groupBySeries, ...tab }: SavedTab): LibraryTab {
   const restored = { ...tab, view: view === 'list' ? 'list' as const : 'covers' as const,
-    sort: isBookSort(sort) ? sort : defaultBookSort }
+    ...(groupBySeries === true && { groupBySeries: true }),
+    sort: isBookSort(sort) && sort !== 'series' ? sort : defaultBookSort }
   try {
     return { ...restored, filters: filters === undefined ? undefined : parseBookFilters(filters) }
   } catch {
