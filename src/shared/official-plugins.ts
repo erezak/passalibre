@@ -24,6 +24,7 @@ export interface OfficialPluginStatus {
   installed: boolean
   enabled: boolean
   version?: string
+  updateAvailable?: boolean
 }
 
 export function isOfficialPluginId(value: unknown): value is OfficialPluginId {

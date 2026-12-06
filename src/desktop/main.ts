@@ -180,7 +180,7 @@ function registerHandlers(client: LibraryClient) {
   })
   async function refreshPlugins() {
     const states = await pluginStore.list()
-    const enabled = states.filter(state => state.enabled).map(state => state.id)
+    const enabled = states.filter(state => state.enabled && !state.updateAvailable).map(state => state.id)
     enabledPlugins = new Set(enabled)
     const themes = enabled.filter(isOfficialThemePluginId)
     if (themes.length || hasOfficialThemes) {

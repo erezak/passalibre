@@ -1,5 +1,5 @@
 const assert = require('node:assert/strict')
-const { mkdtemp, readFile, rm, writeFile } = require('node:fs/promises')
+const { mkdir, mkdtemp, readFile, rm, writeFile } = require('node:fs/promises')
 const { tmpdir } = require('node:os')
 const { join } = require('node:path')
 const { test } = require('node:test')
@@ -107,4 +107,53 @@ test('official theme downloads install declarative files and respect lifecycle s
     await reopened.remove(id)
     await assert.rejects(reopened.loadTheme(id), { code: 'ENOENT' })
   }
+})
+
+test('the published older Lamp-lit package is updateable but never loaded or accepted for install', async t => {
+  const profile = await profileFor(t)
+  const id = 'lamp-lit-library'
+  const oldFile = join(__dirname, 'fixtures', 'lamp-lit-library-preview-5.passalibre-plugin.json')
+  const oldPackage = await readFile(oldFile)
+  const newPackage = await readFile(packageFile(id))
+  const root = join(profile, 'official-plugins')
+  const file = join(root, id + '.plugin')
+  const legacyFolder = join(profile, 'library', 'extensions')
+  const manualFile = join(legacyFolder, 'lamp-lit-library.json')
+  await mkdir(root)
+  await mkdir(legacyFolder, { recursive: true })
+  await writeFile(manualFile, 'manual copy')
+  let response = oldPackage
+  let downloads = 0
+  const store = createOfficialPluginStore(profile, async () => {
+    downloads++
+    return new Response(response)
+  })
+  const status = async () => (await store.list()).find(plugin => plugin.id === id)
+
+  for (const flag of [0, 1]) {
+    const installed = Buffer.concat([Buffer.from([flag]), oldPackage])
+    await writeFile(file, installed)
+    assert.deepEqual(await status(), {
+      id, installed: true, enabled: flag === 1, version: 'v0.1.0-preview.5', updateAvailable: true,
+    })
+    await assert.rejects(store.loadTheme(id), /does not match/)
+    await assert.rejects(store.installFile(oldFile), /does not match/)
+    response = oldPackage
+    await assert.rejects(store.install(id), /does not match/)
+    assert.deepEqual(await readFile(file), installed)
+
+    response = newPackage
+    assert.deepEqual(await store.install(id), {
+      id, installed: true, enabled: flag === 1, version: officialPluginRelease(id),
+    })
+    assert.deepEqual(await readFile(file), Buffer.concat([Buffer.from([flag]), newPackage]))
+    if (flag) assert.equal((await store.loadTheme(id)).manifestId, officialThemeManifests[id])
+    else await assert.rejects(store.loadTheme(id), /Enable/)
+    assert.equal(await readFile(manualFile, 'utf8'), 'manual copy')
+  }
+  assert.equal(downloads, 4)
+  const altered = Buffer.concat([Buffer.from([0]), oldPackage])
+  altered[altered.length - 1] ^= 1
+  await writeFile(file, altered)
+  assert.deepEqual(await status(), { id, installed: false, enabled: false })
 })
