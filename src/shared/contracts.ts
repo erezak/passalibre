@@ -216,12 +216,43 @@ export function parseBookEditRequest(id: unknown, metadata: unknown) {
   return { id, metadata: parseBookMetadata(metadata) }
 }
 
+export const readingStatuses = ['want-to-read', 'reading', 'finished'] as const
+export type ReadingStatus = typeof readingStatuses[number]
+export type ReadingShelf = 'continue' | ReadingStatus
+export const maxLegacyReadingIds = 500
+
+export function isReadingStatus(value: unknown): value is ReadingStatus {
+  return typeof value === 'string' && (readingStatuses as readonly string[]).includes(value)
+}
+
+export function parseReadingStatusRequest(id: unknown, status: unknown): { id: string; status: ReadingStatus | null } {
+  if (typeof id !== 'string' || !bookIdPattern.test(id)) throw new Error('Invalid book ID.')
+  if (status !== null && !isReadingStatus(status)) throw new Error('Invalid reading status.')
+  return { id, status }
+}
+
+export function parseReadingShelfRequest(shelf: unknown, offset: unknown, legacyIds: unknown = []):
+  { shelf: ReadingShelf; offset: number; legacyIds: string[] } {
+  if (shelf !== 'continue' && !isReadingStatus(shelf)) throw new Error('Invalid reading shelf.')
+  const { offset: start } = parseBookPageRequest('', offset)
+  if (!Array.isArray(legacyIds) || legacyIds.length > maxLegacyReadingIds) {
+    throw new Error('Invalid recent reading list.')
+  }
+  const ids = Array.from(legacyIds, id => {
+    if (typeof id !== 'string' || !bookIdPattern.test(id)) throw new Error('Invalid recent reading book ID.')
+    return id
+  })
+  return { shelf, offset: start, legacyIds: [...new Set(ids)] }
+}
+
 export interface Book extends Pick<BookMetadata, 'title' | 'authors'> {
   id: string
   importedAt: string
   hasCover: boolean
   formats: BookFormat[]
   coverRevision?: number
+  readingStatus?: ReadingStatus
+  lastReadAt?: string
 }
 
 export interface BookDetails extends Book {
@@ -396,6 +427,9 @@ export interface DesktopApi {
   bookFilterOptions(field: BookFilterField, query: string): Promise<BookFilterOption[]>
   seriesOrder(name: string): Promise<SeriesOrderBook[]>
   saveSeriesOrder(name: string, entries: SeriesOrderEntry[]): Promise<number>
+  readingShelf(shelf: ReadingShelf, offset: number, legacyIds?: string[]): Promise<BookPage>
+  setReadingStatus(id: string, status: ReadingStatus | null): Promise<BookDetails>
+  recordReadingOpen(id: string): Promise<void>
   trashPage(offset: number): Promise<BookPage>
   moveBooksToTrash(ids: string[]): Promise<TrashMutation>
   restoreBooks(ids: string[]): Promise<TrashMutation>

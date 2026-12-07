@@ -18,7 +18,7 @@ import { convertBookToPdf } from './pdf-conversion.js'
 import { saveBookCopy, saveUpdatedEpub } from './save-book-copy.js'
 import { exportSelectedBooks } from './book-export.js'
 import { bookCopyFilename } from '../library/book-storage.js'
-import { bookIdPattern, isBookFormat, parseBookEditRequest, parseBookExportRequest, parseBookFilterOptionRequest, parseBookFilters, parseBookFormatSelection, parseBookMetadata, parseBookPageRequest, parseSeriesOrderEntries, parseSeriesOrderName, parseTrashIds, type ImportResult } from '../shared/contracts.js'
+import { bookIdPattern, isBookFormat, parseBookEditRequest, parseBookExportRequest, parseBookFilterOptionRequest, parseBookFilters, parseBookFormatSelection, parseBookMetadata, parseBookPageRequest, parseReadingShelfRequest, parseReadingStatusRequest, parseSeriesOrderEntries, parseSeriesOrderName, parseTrashIds, type ImportResult } from '../shared/contracts.js'
 import { parseMetadataLookupRequest, parseOpenLibraryId } from '../shared/metadata-lookup.js'
 import { parseEpubChapterIndex, parseEpubPercentage } from '../shared/epub-reader.js'
 import { parseBulkMetadataChange } from '../shared/bulk-metadata.js'
@@ -269,6 +269,18 @@ function registerHandlers(client: LibraryClient) {
   handle('series-order', name => client.call('seriesOrder', parseSeriesOrderName(name)))
   handle('save-series-order', (name, entries) =>
     client.call('saveSeriesOrder', parseSeriesOrderName(name), parseSeriesOrderEntries(entries)))
+  handle('reading-shelf', (shelf, offset, legacyIds) => {
+    const request = parseReadingShelfRequest(shelf, offset, legacyIds)
+    return client.call('readingShelf', request.shelf, request.offset, request.legacyIds)
+  })
+  handle('set-reading-status', (id, status) => {
+    const request = parseReadingStatusRequest(id, status)
+    return client.call('setReadingStatus', request.id, request.status)
+  })
+  handle('record-reading-open', id => {
+    if (typeof id !== 'string' || !bookIdPattern.test(id)) throw new Error('Invalid book ID.')
+    return client.call('recordReadingOpen', id)
+  })
   handle('trash-page', offset => client.call('trashPage', parseBookPageRequest('', offset).offset))
   handle('move-books-to-trash', ids => client.call('moveBooksToTrash', parseTrashIds(ids)))
   handle('restore-books', ids => client.call('restoreBooks', parseTrashIds(ids)))

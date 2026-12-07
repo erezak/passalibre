@@ -6,7 +6,7 @@ import { chmod, copyFile, lstat, mkdir, open, opendir, realpath, rm, type FileHa
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { parseBulkMetadataChange, type BulkMetadataChange } from '../shared/bulk-metadata.js'
-import { bookFilterOptionLimit, bookIdPattern, bookPageSize, isBookFormat, legacyLibraryMessage, maxBookAuthors, maxBookMetadataLength, parseBookEditRequest, parseBookFilterOptionRequest, parseBookFilters, parseBookFormatSelection, parseBookMetadata, parseBookPageRequest, parseSeriesOrderEntries, parseSeriesOrderName, parseTrashIds, type Book, type BookDetails, type BookFilterField, type BookFilterOption, type BookFilters, type BookFormat, type BookMetadata, type BookPage, type BookSort, type ImportDuplicate, type ImportDuplicateAction, type ImportResult, type SeriesOrderBook, type SeriesOrderEntry, type TrashMutation, type Workspace } from '../shared/contracts.js'
+import { bookFilterOptionLimit, bookIdPattern, bookPageSize, isBookFormat, isReadingStatus, legacyLibraryMessage, maxBookAuthors, maxBookMetadataLength, parseBookEditRequest, parseBookFilterOptionRequest, parseBookFilters, parseBookFormatSelection, parseBookMetadata, parseBookPageRequest, parseReadingShelfRequest, parseReadingStatusRequest, parseSeriesOrderEntries, parseSeriesOrderName, parseTrashIds, type Book, type BookDetails, type BookFilterField, type BookFilterOption, type BookFilters, type BookFormat, type BookMetadata, type BookPage, type BookSort, type ImportDuplicate, type ImportDuplicateAction, type ImportResult, type ReadingShelf, type ReadingStatus, type SeriesOrderBook, type SeriesOrderEntry, type TrashMutation, type Workspace } from '../shared/contracts.js'
 import { bookStoragePath, isStoppedProcess, managedBookPath, reconcilePendingCopies, removeEmptyBookFolder, removeInterruptedBook, removeUnindexedFile, requireDirectory, stagedBookPath } from './book-storage.js'
 import { inspectEpub, readCoverImage, validateCoverImage, type Cover } from './epub.js'
 import { booklaneSection, readEpubAtPercentage, readEpubChapter, readEpubForPrint } from './epub-reader.js'
@@ -39,7 +39,7 @@ function booklaneIdentity(row: Record<string, unknown>) {
 
 const defaultTheme = 'passalibre.light'
 const bookProjection = `
-  id, title, authors_json, imported_at, cover IS NOT NULL AS has_cover, cover_revision,
+  id, title, authors_json, imported_at, cover IS NOT NULL AS has_cover, cover_revision, reading_status, last_read_at,
   (SELECT json_group_array(format ORDER BY format) FROM book_formats WHERE book_id = books.id AND trashed_at IS NULL) AS formats_json
 `
 const canonicalTitle = "COALESCE(json_extract(metadata_json, '$.titleSort'), title) COLLATE NOCASE"
@@ -49,6 +49,9 @@ const seriesKey = `book_search_key(${seriesName})`
 const seriesNumber = `CASE WHEN ${seriesKey} IS NOT NULL
   AND json_type(metadata_json, '$.seriesIndex') IN ('integer', 'real')
   THEN json_extract(metadata_json, '$.seriesIndex') END`
+const activeEpub = `EXISTS (
+  SELECT 1 FROM book_formats WHERE book_id = books.id AND format = 'epub' AND trashed_at IS NULL
+)`
 const bookOrders: Record<BookSort, string> = {
   'title-asc': `ORDER BY ${canonicalTitle}, id`,
   'title-desc': `ORDER BY ${canonicalTitle} DESC, id DESC`,
@@ -110,6 +113,8 @@ interface BookRow {
   has_cover: number
   cover_revision: number
   formats_json: string
+  reading_status: ReadingStatus | null
+  last_read_at: string | null
 }
 
 const searchKey = (text: string) => text.normalize('NFKC').toLowerCase()
@@ -142,6 +147,8 @@ function bookFromRow(row: BookRow): Book {
     hasCover: Boolean(row.has_cover),
     formats: JSON.parse(row.formats_json),
     ...(row.cover_revision ? { coverRevision: row.cover_revision } : {}),
+    ...(isReadingStatus(row.reading_status) ? { readingStatus: row.reading_status } : {}),
+    ...(row.last_read_at ? { lastReadAt: row.last_read_at } : {}),
   }
 }
 
@@ -197,7 +204,7 @@ export class Catalog {
       database.exec('BEGIN IMMEDIATE')
       const version = Number(database.prepare('PRAGMA user_version').get()?.user_version)
       if (version === 1 || version === 2) throw new Error(legacyLibraryMessage)
-      if (![0, 3, 4, 5, 6, 7, 8, 9].includes(version)) throw new Error('This library requires a newer version of Passalibre.')
+      if (![0, 3, 4, 5, 6, 7, 8, 9, 10].includes(version)) throw new Error('This library requires a newer version of Passalibre.')
       requireDirectory(booksFolder, true)
       if (version === 0) database.exec(`
         CREATE TABLE books (
@@ -264,6 +271,15 @@ export class Catalog {
       if (version < 9) database.exec(`
         ALTER TABLE pending_books ADD COLUMN format TEXT NOT NULL DEFAULT 'epub' CHECK (format IN ('epub', 'pdf'));
         PRAGMA user_version = 9;
+      `)
+      if (version < 10) database.exec(`
+        ALTER TABLE books ADD COLUMN reading_status TEXT CHECK (reading_status IN ('', 'want-to-read', 'reading', 'finished'));
+        ALTER TABLE books ADD COLUMN last_read_at TEXT;
+        CREATE INDEX books_reading_status ON books(reading_status, ${canonicalTitle}, id)
+          WHERE trashed_at IS NULL AND reading_status IS NOT NULL;
+        CREATE INDEX books_recent_reading ON books(last_read_at DESC, id)
+          WHERE trashed_at IS NULL AND reading_status = 'reading' AND last_read_at IS NOT NULL;
+        PRAGMA user_version = 10;
       `)
       database.exec('CREATE INDEX IF NOT EXISTS books_imported_at ON books(imported_at, id) WHERE trashed_at IS NULL')
       const pendingFiles = database.prepare('SELECT * FROM pending_book_files').all() as unknown as PendingBookFile[]
@@ -417,6 +433,57 @@ export class Catalog {
       GROUP BY key ORDER BY key, value LIMIT ?
     `).all(searchKey(request.query), bookFilterOptionLimit)
     return (rows as unknown as BookFilterOption[]).map(({ value, count }) => ({ value, count }))
+  }
+
+  readingShelf(shelf: ReadingShelf, offset: number, legacyIds?: string[]): BookPage {
+    const request = parseReadingShelfRequest(shelf, offset, legacyIds)
+    if (request.shelf !== 'continue') {
+      const where = 'WHERE trashed_at IS NULL AND reading_status = ?'
+      const total = Number(this.database.prepare(`SELECT count(*) AS total FROM books ${where}`).get(request.shelf)?.total)
+      const rows = this.database.prepare(`
+        SELECT ${bookProjection} FROM books ${where}
+        ${bookOrders['title-asc']} LIMIT ? OFFSET ?
+      `).all(request.shelf, bookPageSize, request.offset)
+      return { books: (rows as unknown as BookRow[]).map(bookFromRow), total }
+    }
+    const candidates = `
+      WITH candidates(candidate_id, opened_at, legacy_order) AS (
+        SELECT id, last_read_at, NULL FROM books
+        WHERE trashed_at IS NULL AND reading_status = 'reading' AND last_read_at IS NOT NULL AND ${activeEpub}
+        UNION ALL
+        SELECT books.id, NULL, legacy.key FROM json_each(?) AS legacy
+        JOIN books ON books.id = legacy.value
+        WHERE trashed_at IS NULL AND reading_status IS NULL AND last_read_at IS NULL AND ${activeEpub}
+      )
+    `
+    const savedIds = JSON.stringify(request.legacyIds)
+    const total = Number(this.database.prepare(`${candidates} SELECT count(*) AS total FROM candidates`).get(savedIds)?.total)
+    const rows = this.database.prepare(`
+      ${candidates}
+      SELECT ${bookProjection} FROM candidates JOIN books ON books.id = candidate_id
+      ORDER BY opened_at DESC NULLS LAST, legacy_order, books.id LIMIT ? OFFSET ?
+    `).all(savedIds, bookPageSize, request.offset)
+    return { books: (rows as unknown as BookRow[]).map(bookFromRow), total }
+  }
+
+  setReadingStatus(id: string, status: ReadingStatus | null): BookDetails {
+    const request = parseReadingStatusRequest(id, status)
+    return this.transaction(() => {
+      // An explicit clear suppresses older saved positions until the book is opened again.
+      const result = this.database.prepare('UPDATE books SET reading_status = ? WHERE id = ? AND trashed_at IS NULL')
+        .run(request.status ?? '', request.id)
+      if (!result.changes) throw new Error('This book is no longer in the library.')
+      return this.bookDetails(request.id)!
+    })
+  }
+
+  recordReadingOpen(id: string): void {
+    if (typeof id !== 'string' || !bookIdPattern.test(id)) throw new Error('Invalid book ID.')
+    this.database.prepare(`
+      UPDATE books SET last_read_at = ?,
+        reading_status = CASE WHEN reading_status = 'finished' THEN reading_status ELSE 'reading' END
+      WHERE id = ? AND trashed_at IS NULL AND ${activeEpub}
+    `).run(new Date().toISOString(), id)
   }
 
   trashPage(offset: number): BookPage {
