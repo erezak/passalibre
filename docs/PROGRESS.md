@@ -18,6 +18,8 @@ Manually installed theme files use the community extension loader. If an enabled
 
 ## Official themes in Preview 5
 
+Current source builds recognize the published Preview 5 Lamp-lit Library package and offer an explicit update that preserves its enabled or disabled setting. The older package is not loaded.
+
 Copper & Paper and Lamp-lit Library install through **Plugins** in current source builds. Lamp-lit Library keeps its textured dark palette and **Focus library search** command. The Preview 5 workflow stages five version-matched plugin packages alongside the desktop installers. See [plugin setup](USER-GUIDE.md#install-optional-plugins).
 
 ## Booklane Wi-Fi sync (source builds)

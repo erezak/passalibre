@@ -70,7 +70,7 @@ Choose **Download cover…** in **Book details** or under **More book actions �
 
 Open **Plugins** beside **Settings** in the library toolbar. The dialog lists the official themes and integrations from Booklane Labs. Choose **Install** for the plugin you want. You can also download a `.passalibre-plugin.json` file from the [plugin catalog](https://erezak.github.io/passalibre/#plugins) and choose **Install from file…**. When building from source, use the matching files generated under `release/plugins/` by `corepack pnpm build`.
 
-Choose **Disable** to hide a plugin’s theme or actions. Choose **Enable** to resume using it, or **Remove** to uninstall it. If upgrading from Preview 5, reinstall Lamp-lit Library to get the corrected dark sidebar. Your other official plugins carry over. If upgrading from an earlier preview, install the plugins you use from the dialog. See the [extension documentation](EXTENSIONS.md) for the plugin and theme formats.
+Choose **Disable** to hide a plugin’s theme or actions. Choose **Enable** to resume using it, or **Remove** to uninstall it. If upgrading from Preview 5, use **Update** on Lamp-lit Library in builds that offer it. Update preserves whether the plugin was enabled. In the published Preview 6 build, use **Install** to get the corrected theme, then choose **Disable** if you want to keep it disabled. Your other official plugins carry over. If upgrading from an earlier preview, install the plugins you use from the dialog. See the [extension documentation](EXTENSIONS.md) for the plugin and theme formats.
 
 ### Install a theme
 

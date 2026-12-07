@@ -6,7 +6,7 @@ import { compileFunction } from 'node:vm'
 import { isOfficialPluginId, isOfficialThemePluginId, officialPlugins, officialThemeManifests, type OfficialPluginId,
   type OfficialPluginStatus, type OfficialThemePluginId } from '../shared/official-plugins.js'
 import { maxOfficialPluginBytes, officialPluginFormat, officialPluginModules, officialPluginPins, officialPluginRelease,
-  officialThemeFiles } from './official-plugin-catalog.js'
+  officialThemeFiles, previousOfficialPluginPins } from './official-plugin-catalog.js'
 
 const releaseBase = 'https://github.com/erezak/passalibre/releases/download'
 const builtins = new Set([
@@ -144,13 +144,17 @@ export function createOfficialPluginStore(profile: string, fetcher: typeof fetch
     if (!(await lstat(root)).isDirectory()) throw new Error('The official plugin directory must be a regular directory.')
   }
 
-  async function readInstallation(id: OfficialPluginId) {
+  async function readInstallationFile(id: OfficialPluginId) {
     await checkDirectory()
     const bytes = await readBoundedFile(pathFor(id), maxOfficialPluginBytes + 1)
     const flag = bytes[0]
     if (flag !== 0 && flag !== 1) throw new Error('The official plugin installation is invalid.')
-    const payload = bytes.subarray(1)
-    return { payload, enabled: flag === 1, package: verifiedPackage(payload, id) }
+    return { payload: bytes.subarray(1), enabled: flag === 1 }
+  }
+
+  async function readInstallation(id: OfficialPluginId) {
+    const installation = await readInstallationFile(id)
+    return { ...installation, package: verifiedPackage(installation.payload, id) }
   }
 
   const absent = (id: OfficialPluginId): OfficialPluginStatus => ({ id, installed: false, enabled: false })
@@ -159,7 +163,14 @@ export function createOfficialPluginStore(profile: string, fetcher: typeof fetch
 
   async function status(id: OfficialPluginId): Promise<OfficialPluginStatus> {
     try {
-      return installed(id, (await readInstallation(id)).enabled)
+      const { payload, enabled } = await readInstallationFile(id)
+      const previous = previousOfficialPluginPins[id]
+      if (previous && payload.length === previous.bytes &&
+          createHash('sha256').update(payload).digest('hex') === previous.sha256) {
+        return { id, installed: true, enabled, version: previous.version, updateAvailable: true }
+      }
+      verifiedPackage(payload, id)
+      return installed(id, enabled)
     } catch {
       return absent(id)
     }

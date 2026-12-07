@@ -50,7 +50,7 @@ export function PluginsDialog({
   }
 
   return <WorkspaceDialog title="Plugins" className="plugins-dialog"
-    description="Official plugins from Booklane Labs. Choose Install to download and enable a plugin."
+    description="Official plugins from Booklane Labs. Choose Install for a new plugin or Update to replace an older version."
     close={pluginsWorking ? undefined : close} actions={<>
       <button type="button" className="outline" disabled={pluginsWorking || !api.installOfficialPluginFile}
         onClick={() => void changePlugins(() => api.installOfficialPluginFile())}>Install from file…</button>
@@ -65,22 +65,24 @@ export function PluginsDialog({
       </> : !officialPlugins ? <p role="status">Loading plugins…</p> : <>
         <ul className="official-plugin-list" aria-label="Official plugins">
           {catalog.map(({ id, name }) => {
-            const { installed, enabled, version } = officialPlugins.find(plugin => plugin.id === id) ?? {}
+            const { installed, enabled, version, updateAvailable } = officialPlugins.find(plugin => plugin.id === id) ?? {}
             const action = pluginActions[id]
             return <li className="official-plugin" key={id}>
               <div className="official-plugin-details">
                 <strong>{name}</strong>
                 <p>{descriptions[id]}</p>
-                <span>{installed ? enabled ? 'Enabled' : 'Disabled' : 'Available to install'}{installed && version ? ` · ${version}` : ''}</span>
+                <span>{updateAvailable ? 'Update available' : installed ? enabled ? 'Enabled' : 'Disabled' : 'Available to install'}{installed && version ? ` · ${version}` : ''}</span>
               </div>
               <div className="official-plugin-actions">
-                {!installed ? <button type="button" className="outline" disabled={pluginsWorking || !api.installOfficialPlugin}
-                  aria-label={`Install ${name}`} onClick={() => void changePlugins(() => api.installOfficialPlugin(id))}>Install</button> : <>
-                  <button type="button" className="outline" disabled={pluginsWorking} aria-label={`${enabled ? 'Disable' : 'Enable'} ${name}`}
-                    onClick={() => void changePlugins(() => api.setOfficialPluginEnabled(id, !enabled))}>{enabled ? 'Disable' : 'Enable'}</button>
+                {(!installed || updateAvailable) && <button type="button" className="outline" disabled={pluginsWorking || !api.installOfficialPlugin}
+                  aria-label={`${updateAvailable ? 'Update' : 'Install'} ${name}`}
+                  onClick={() => void changePlugins(() => api.installOfficialPlugin(id))}>{updateAvailable ? 'Update' : 'Install'}</button>}
+                {installed && <>
+                  {!updateAvailable && <button type="button" className="outline" disabled={pluginsWorking} aria-label={`${enabled ? 'Disable' : 'Enable'} ${name}`}
+                    onClick={() => void changePlugins(() => api.setOfficialPluginEnabled(id, !enabled))}>{enabled ? 'Disable' : 'Enable'}</button>}
                   <button type="button" className="outline" disabled={pluginsWorking}
                     aria-label={`Remove ${name}`} onClick={() => void changePlugins(() => api.removeOfficialPlugin(id))}>Remove</button>
-                  {enabled && action && <button type="button" className="outline" disabled={pluginsWorking} onClick={event => {
+                  {enabled && !updateAvailable && action && <button type="button" className="outline" disabled={pluginsWorking} onClick={event => {
                     event.currentTarget.focus({ preventScroll: true })
                     action.open()
                   }}>{action.label}</button>}

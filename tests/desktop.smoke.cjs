@@ -832,3 +832,37 @@ test('native cover grid reaches a distant page and leaves the inspector selectio
     await app.close()
   }
 })
+
+test('Plugins updates an older Lamp-lit Library install without enabling it', { timeout: 60_000 }, async t => {
+  const profile = await mkdtemp(join(tmpdir(), 'passalibre-plugin-update-'))
+  t.after(() => rm(profile, { recursive: true, force: true }))
+  const folder = join(profile, 'official-plugins')
+  await mkdir(folder)
+  const oldPackage = await readFile(join(__dirname, 'fixtures', 'lamp-lit-library-preview-5.passalibre-plugin.json'))
+  await writeFile(join(folder, 'lamp-lit-library.plugin'), Buffer.concat([Buffer.from([0]), oldPackage]))
+
+  const app = await launchDesktop(profile)
+  try {
+    const current = await readFile(join(root, 'release', 'plugins', 'lamp-lit-library.passalibre-plugin.json'))
+    await app.evaluate(({ session }, packageBase64) => {
+      const provider = session.fromPartition('passalibre-metadata')
+      const fetch = provider.fetch.bind(provider)
+      provider.fetch = (url, init) => url.endsWith('/lamp-lit-library.passalibre-plugin.json')
+        ? Promise.resolve(new Response(Buffer.from(packageBase64, 'base64')))
+        : fetch(url, init)
+    }, current.toString('base64'))
+
+    const page = await app.firstWindow()
+    await page.getByRole('button', { name: 'Plugins', exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: 'Plugins', exact: true })
+    const update = dialog.getByRole('button', { name: 'Update Lamp-lit Library', exact: true })
+    await update.waitFor()
+    equal(await dialog.getByRole('button', { name: 'Install Lamp-lit Library', exact: true }).count(), 0)
+    await update.click()
+    await dialog.getByRole('button', { name: 'Enable Lamp-lit Library', exact: true }).waitFor()
+    equal(await update.count(), 0)
+    deepEqual(await readFile(join(folder, 'lamp-lit-library.plugin')), Buffer.concat([Buffer.from([0]), current]))
+  } finally {
+    await app.close()
+  }
+})

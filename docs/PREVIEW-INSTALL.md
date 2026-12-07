@@ -41,7 +41,7 @@ If the AppImage reports a FUSE error, consult your distribution's documentation 
 
 ## Install optional plugins
 
-In Preview 6, choose **Plugins** beside **Settings** in the library toolbar. Preview 6 uses the same plugin packages as Preview 5. If upgrading from Preview 5, keep your installed plugins. If upgrading from an earlier preview, install the plugins you use from the dialog. See [Install optional plugins](USER-GUIDE.md#install-optional-plugins) for setup and [Remove manually installed theme copies](USER-GUIDE.md#remove-manually-installed-theme-copies) if you previously copied either theme into the extensions folder.
+In Preview 6, choose **Plugins** beside **Settings** in the library toolbar. If upgrading from Preview 5, reinstall **Lamp-lit Library** to get the corrected sidebar. The other four plugins carry over. Newer builds that show **Update** can replace the older theme in one click without changing whether it was enabled. If upgrading from an earlier preview, install the plugins you use from the dialog. See [Install optional plugins](USER-GUIDE.md#install-optional-plugins) for setup and [Remove manually installed theme copies](USER-GUIDE.md#remove-manually-installed-theme-copies) if you previously copied either theme into the extensions folder.
 
 ## Updates and help
 

@@ -22,5 +22,14 @@ interface OfficialPluginPin {
   sha256: string
 }
 
+// Recognize this published package only to preserve local preferences on replacement.
+export const previousOfficialPluginPins: Partial<Record<OfficialPluginId, OfficialPluginPin & { version: string }>> = {
+  'lamp-lit-library': {
+    version: 'v0.1.0-preview.5',
+    bytes: 1973,
+    sha256: 'd7bebf030320b1a06fcae95d1df94e1dc387f8b164712263bd86f600faf0a692',
+  },
+}
+
 // The plugin packaging step injects the release pins into this compiled module.
 export const officialPluginPins: Partial<Record<OfficialPluginId, OfficialPluginPin>> = {}

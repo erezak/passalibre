@@ -1,0 +1,2 @@
+# The published plugin fixture is verified byte for byte.
+/tests/fixtures/lamp-lit-library-preview-5.passalibre-plugin.json -text
