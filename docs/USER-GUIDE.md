@@ -29,6 +29,10 @@ Single-click a book to select it. Open **Book details** by double-clicking the b
 - Choose **Accessibility information** in the reader to see any access modes, accessibility features, hazards, summaries, and conformance declared in the EPUB. These are publisher declarations about the book. The panel reports when the EPUB provides none and works offline with books already in your library.
 - To use your system's default app for a format, set its file association in your operating system. In **Book details**, choose **Open EPUB in default app** for an EPUB. Use **Open in reader** in the details pane when the book has one active format, or **Open EPUB** or **Open PDF** when it has both. The system app opens the managed file and can display the original EPUB layout and images or read a PDF.
 
+## Reading dashboard
+
+In current source builds, choose **Reading** in the toolbar. **Continue Reading** resumes books in the built-in EPUB reader and uses saved positions from earlier versions. **Want to Read**, **Reading**, and **Finished** show books by their reading status. Set **Reading status** in the selected book’s details, or choose **Mark as finished** in the EPUB reader. Opening an EPUB moves it to Reading unless it is already Finished.
+
 ## Workspace layouts
 
 Use **Workspace layout** in the top toolbar to switch between two layouts. Passalibre remembers the choice across restarts. Each tab still keeps its own **Covers** or **List** setting.

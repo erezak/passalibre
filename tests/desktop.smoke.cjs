@@ -866,3 +866,50 @@ test('Plugins updates an older Lamp-lit Library install without enabling it', { 
     await app.close()
   }
 })
+
+test('resumes a book from the reading dashboard and preserves finished status', { timeout: 90_000 }, async t => {
+  const folder = await mkdtemp(join(tmpdir(), 'passalibre-reading-'))
+  t.after(() => rm(folder, { recursive: true, force: true }))
+  const profile = join(folder, 'profile')
+  const file = join(folder, 'book.epub')
+  await makeEpub(file, { title: 'Reading dashboard book' })
+  const catalog = await Catalog.open(join(profile, 'library'))
+  try {
+    equal((await catalog.importBooks([file])).imported.length, 1)
+  } finally {
+    catalog.close()
+  }
+
+  const app = await launchDesktop(profile)
+  try {
+    const page = await app.firstWindow()
+    await page.getByRole('button', { name: /Reading dashboard book Ada Grove/ }).click()
+    await page.getByLabel('Reading status').selectOption('want-to-read')
+    await page.getByRole('button', { name: 'Reading', exact: true }).click()
+    const dashboard = page.getByRole('dialog', { name: 'Reading dashboard' })
+    await dashboard.getByRole('button', { name: 'Want to Read', exact: true }).click()
+    await dashboard.getByRole('button', { name: /Reading dashboard book.*Read EPUB/ }).click()
+    const reader = page.getByRole('dialog', { name: 'EPUB reader' })
+    await reader.getByText('The library door opened.', { exact: true }).waitFor()
+    await reader.getByRole('button', { name: 'Close reader' }).click()
+    await page.getByRole('button', { name: 'Reading', exact: true }).click()
+    await dashboard.getByRole('button', { name: /Reading dashboard book.*Resume reading/ }).click()
+    await reader.getByRole('button', { name: 'Mark as finished', exact: true }).click()
+    await reader.getByText('Book marked as finished.').waitFor()
+    await reader.getByRole('button', { name: 'Close reader' }).click()
+  } finally {
+    await app.close()
+  }
+
+  const reopened = await launchDesktop(profile)
+  try {
+    const page = await reopened.firstWindow()
+    await page.getByRole('button', { name: 'Reading', exact: true }).click()
+    const dashboard = page.getByRole('dialog', { name: 'Reading dashboard' })
+    await dashboard.getByText('Open an EPUB in Passalibre to start reading.').waitFor()
+    await dashboard.getByRole('button', { name: 'Finished', exact: true }).click()
+    await dashboard.getByRole('button', { name: /Reading dashboard book/ }).waitFor()
+  } finally {
+    await reopened.close()
+  }
+})

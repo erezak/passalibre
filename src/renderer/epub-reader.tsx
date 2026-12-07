@@ -13,9 +13,12 @@ function nodeText(node: EpubContentNode): string {
   return node.kind === 'element' ? node.children.map(nodeText).join('') : ''
 }
 
-export function EpubReader({ id, title, read, readPercentage, close }: {
+export function EpubReader({ id, title, read, readPercentage, finished, onOpened, onFinished, close }: {
   id: string; title?: string; read: DesktopApi['readEpubChapter']; close: () => void
   readPercentage: DesktopApi['readEpubAtPercentage']
+  finished?: boolean
+  onOpened?: () => Promise<void>
+  onFinished?: () => Promise<boolean>
 }) {
   const [position, setPosition] = useState<ChapterRequest>(
     () => loadReaderPosition(id) ?? { index: 0 },
@@ -24,6 +27,9 @@ export function EpubReader({ id, title, read, readPercentage, close }: {
   const [showPercentage, setShowPercentage] = useState(false)
   const [showAccessibility, setShowAccessibility] = useState(false)
   const [error, setError] = useState('')
+  const [savingStatus, setSavingStatus] = useState(false)
+  const [statusMessage, setStatusMessage] = useState('')
+  const recordedOpen = useRef(false)
   const [showContents, setShowContents] = useState(false)
   const [showReadingSettings, setShowReadingSettings] = useState(false)
   const [preferences, setPreferences] = useState(loadReaderPreferences)
@@ -61,6 +67,12 @@ export function EpubReader({ id, title, read, readPercentage, close }: {
     })
     return () => { active = false }
   }, [id, index, position, read, ready, sourceKey, scrollTop])
+
+  useEffect(() => {
+    if (!ready || !onOpened || recordedOpen.current) return
+    recordedOpen.current = true
+    void onOpened().catch(() => { setStatusMessage('Could not update Continue Reading.') })
+  }, [onOpened, ready])
 
   useLayoutEffect(() => {
     const element = body.current
@@ -199,6 +211,13 @@ export function EpubReader({ id, title, read, readPercentage, close }: {
         event.currentTarget.focus({ preventScroll: true })
         setShowAccessibility(true)
       }}>Accessibility information</button>}
+      {ready && onFinished && <button type="button" className="outline" disabled={finished || savingStatus} onClick={async () => {
+        setSavingStatus(true)
+        const saved = await onFinished()
+        setStatusMessage(saved ? 'Book marked as finished.' : 'Could not save reading status.')
+        setSavingStatus(false)
+      }}>{finished ? 'Finished' : 'Mark as finished'}</button>}
+      {statusMessage && <span role="status" className="reader-status-message">{statusMessage}</span>}
       <button type="button" className="primary" onClick={closeReader}>Close reader</button>
   </>}>
     {error ? <p role="alert">{error}</p> : ready && chapter ? <article ref={article} className={chapter.content?.length ? "reader-chapter reader-formatted" : "reader-chapter"}

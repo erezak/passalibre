@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { bookPageSize, defaultBookSort, isBookSort, legacyLibraryMessage, maxTrashBatch, themeColorNames,
-  type Book, type BookDetails, type BookExportOptions, type BookFilterField, type BookFilters, type BookFormat, type BookMetadata, type BookPage, type BookSort, type DesktopApi, type ExtensionCommand, type ImportDuplicate, type ImportDuplicateAction, type ImportResult, type Theme, type Workspace } from '../shared/contracts'
+  type Book, type BookDetails, type BookExportOptions, type BookFilterField, type BookFilters, type BookFormat, type BookMetadata, type BookPage, type BookSort, type DesktopApi, type ExtensionCommand, type ImportDuplicate, type ImportDuplicateAction, type ImportResult, type ReadingStatus, type Theme, type Workspace } from '../shared/contracts'
 import icon from '../../resources/branding/icon.png'
 import './style.css'
 import { MetadataDetails, MetadataEditor } from './metadata-editor'
@@ -11,6 +11,7 @@ import { EpubReader } from './epub-reader'
 import { BulkMetadata } from './bulk-metadata'
 import { BookConversion } from './book-conversion'
 import type { BulkMetadataChange } from '../shared/bulk-metadata'
+import { ReadingDashboard, ReadingStatusSelect } from './reading-dashboard'
 import { NetworkSettings } from './network-settings'
 import { PluginsDialog } from './plugins-dialog'
 import { BooklaneSettings } from './booklane-settings'
@@ -403,7 +404,8 @@ function App({ api }: { api: DesktopApi }) {
   const searchFailed = failedSearch?.key === pageKey && failedSearch.revision === refresh
   const [selection, setSelection] = useState<BookDetails | null>(null)
   const [detailsId, setDetailsId] = useState<string>()
-  const [reader, setReader] = useState<{ id: string; title?: string }>()
+  const [readingOpen, setReadingOpen] = useState(false)
+  const [reader, setReader] = useState<{ id: string; title?: string; finished?: boolean }>()
   const [downloadTarget, setDownloadTarget] = useState<BookDetails>()
   const [coverTarget, setCoverTarget] = useState<BookDetails>()
   const [conversionTarget, setConversionTarget] = useState<BookDetails>()
@@ -511,7 +513,7 @@ function App({ api }: { api: DesktopApi }) {
   }, [activeTab.id, api, selected, refresh, trashOpen])
 
   useEffect(() => {
-    if (!selected || trashOpen || checked || reader || downloadTarget || coverTarget || conversionTarget || settingsOpen || pluginSettings) return
+    if (!selected || trashOpen || checked || reader || downloadTarget || coverTarget || conversionTarget || settingsOpen || readingOpen || pluginSettings) return
     function shortcut(event: globalThis.KeyboardEvent) {
       if (event.defaultPrevented || event.repeat || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
       if (event.key !== 'e' && event.key !== 'v') return
@@ -523,12 +525,12 @@ function App({ api }: { api: DesktopApi }) {
         setNotice(undefined)
         setDetailsId(selected)
       } else if (selected) {
-        setReader({ id: selected, title: book?.title })
+        setReader({ id: selected, title: book?.title, finished: book?.readingStatus === 'finished' })
       }
     }
     window.addEventListener('keydown', shortcut)
     return () => window.removeEventListener('keydown', shortcut)
-  }, [selected, trashOpen, checked, detailsId, reader, downloadTarget, coverTarget, conversionTarget, settingsOpen, pluginSettings, book?.title])
+  }, [selected, trashOpen, checked, detailsId, reader, downloadTarget, coverTarget, conversionTarget, settingsOpen, readingOpen, pluginSettings, book?.title, book?.readingStatus])
 
   useEffect(() => {
     const keep = new Set([...session.tabs, ...session.closed].map(tab => tab.id))
@@ -903,10 +905,26 @@ function App({ api }: { api: DesktopApi }) {
     setDetailsId(id)
   }
 
+  function openReader(book: Book) {
+    setReader({ id: book.id, title: book.title, finished: book.readingStatus === 'finished' })
+  }
+
+  async function changeReadingStatus(id: string, status: ReadingStatus | null) {
+    try {
+      const updated = await api.setReadingStatus(id, status)
+      setSelection(current => current?.id === id ? updated : current)
+      setReader(current => current?.id === id ? { ...current, finished: status === 'finished' } : current)
+      return true
+    } catch {
+      setNotice({ tone: 'error', text: 'Could not save reading status.' })
+      return false
+    }
+  }
+
   function bookActions(book: BookDetails, fullDetails = false) {
-    return <InspectorBook key={`${activeTab.id}:${book.id}`} book={book}
+    return <><InspectorBook key={`${activeTab.id}:${book.id}`} book={book}
       open={format => void openBook(book, format)} save={metadata => saveBook(book.id, metadata)}
-      read={fullDetails ? () => setReader({ id: book.id, title: book.title }) : undefined}
+      read={fullDetails ? () => openReader(book) : undefined}
       showDetails={fullDetails ? undefined : () => showBookDetails(book.id)}
       convert={fullDetails ? () => setConversionTarget(book) : undefined}
       download={() => setDownloadTarget(book)} downloadCover={() => setCoverTarget(book)}
@@ -914,6 +932,9 @@ function App({ api }: { api: DesktopApi }) {
       changeFormats={(formats, restore) => changeBookFormats(book.id, formats, restore)}
       saveCopy={format => saveCopy(book.id, format)} exportUpdated={() => saveCopy(book.id, 'epub', true)}
       changeCover={remove => changeCover(book.id, remove)} />
+      <ReadingStatusSelect key={book.id} status={book.readingStatus}
+        change={async status => { await changeReadingStatus(book.id, status) }} />
+    </>
   }
 
   const words = total === 1 ? 'book' : 'books'
@@ -951,6 +972,8 @@ function App({ api }: { api: DesktopApi }) {
           </select>
           {coverFirst && <button type="button" className="quiet-control" aria-pressed={coverNavigation}
             onClick={() => setCoverNavigation(value => !value)}>Library</button>}
+          <button type="button" className="quiet-control" aria-haspopup="dialog" disabled={!workspace}
+            onClick={() => setReadingOpen(true)}>Reading</button>
           <button type="button" className="quiet-control" onClick={event => {
             event.currentTarget.focus({ preventScroll: true })
             setSettingsOpen(true)
@@ -1117,7 +1140,7 @@ function App({ api }: { api: DesktopApi }) {
         {coverFirst && !trashOpen && !checked && book && <div className="cover-selection" aria-label="Selected book actions" role="group">
           <strong dir="auto">{book.title}</strong>
           {book.formats.includes('epub') ? <button type="button" className="primary" aria-keyshortcuts="V"
-            onClick={() => setReader({ id: book.id, title: book.title })}>Read EPUB</button>
+            onClick={() => openReader(book)}>Read EPUB</button>
             : book.formats.includes('pdf') && <button type="button" className="primary" onClick={() => void openBook(book, 'pdf')}>Open PDF</button>}
           <button type="button" className="quiet-control" onClick={event => {
             event.currentTarget.focus()
@@ -1153,7 +1176,21 @@ function App({ api }: { api: DesktopApi }) {
         </>}>
         <div className="book-details-content">{details ? bookActions(details, true) : <p role="status">Loading book details…</p>}</div>
       </WorkspaceDialog>}
-      {reader && <EpubReader key={reader.id} {...reader} read={api.readEpubChapter} readPercentage={api.readEpubAtPercentage} close={() => setReader(undefined)} />}
+      {readingOpen && <ReadingDashboard load={api.readingShelf} cover={item => <Cover book={item} compact />}
+        open={item => {
+          setReadingOpen(false)
+          if (item.formats.includes('epub')) openReader(item)
+          else { selectBook(item); showBookDetails(item.id) }
+        }} close={() => setReadingOpen(false)} />}
+      {reader && <EpubReader key={reader.id} id={reader.id} title={reader.title} finished={reader.finished}
+        read={api.readEpubChapter} readPercentage={api.readEpubAtPercentage}
+        onOpened={typeof api.recordReadingOpen === 'function' ? async () => {
+          await api.recordReadingOpen(reader.id)
+          const updated = await api.bookDetails(reader.id)
+          if (updated) setSelection(current => current?.id === reader.id ? updated : current)
+        } : undefined}
+        onFinished={typeof api.setReadingStatus === 'function' ? () => changeReadingStatus(reader.id, 'finished') : undefined}
+        close={() => setReader(undefined)} />}
       {conversionTarget && <BookConversion title={conversionTarget.title} convert={() => convertBook(conversionTarget.id)}
         close={() => setConversionTarget(undefined)} />}
       {seriesToEdit && <SeriesOrder key={seriesToEdit} name={seriesToEdit} load={api.seriesOrder}

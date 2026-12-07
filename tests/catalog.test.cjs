@@ -242,6 +242,85 @@ test('loads the full active series and saves numeric changes atomically against 
   }
 })
 
+test('tracks reading state and opens while keeping Continue limited to active readable books', async t => {
+  const { folder, library } = await workspace(t)
+  const file = join(folder, 'reader.epub')
+  await makeEpub(file)
+  const catalog = await Catalog.open(library)
+  let ids
+  try {
+    const titles = ['New reader', 'Legacy first', 'Legacy second', 'Finished', 'Trashed book', 'Trashed format', 'Metadata only']
+    ids = titles.map(title => catalog.createBook({ title, authors: [] }).id)
+    const [recent, first, second, finished, trashedBook, trashedFormat, metadataOnly] = ids
+    for (const id of ids.slice(0, -1)) await catalog.attachBookFile(id, file)
+    catalog.moveBooksToTrash([trashedBook])
+    catalog.moveBookFormatsToTrash(trashedFormat, ['epub'])
+    equal(catalog.setReadingStatus(recent, 'want-to-read').readingStatus, 'want-to-read')
+    catalog.setReadingStatus(finished, 'finished')
+    catalog.setReadingStatus(metadataOnly, 'want-to-read')
+    throws(() => catalog.setReadingStatus(trashedBook, 'reading'), /no longer in the library/i)
+    throws(() => catalog.setReadingStatus(recent, 'unknown'), /invalid reading status/i)
+
+    const legacy = [second, first, second, finished, trashedBook, trashedFormat, metadataOnly]
+    deepEqual(catalog.readingShelf('continue', 0, legacy).books.map(({ id }) => id), [second, first])
+    for (const id of [recent, finished, trashedBook, trashedFormat, metadataOnly]) catalog.recordReadingOpen(id)
+    equal(catalog.bookDetails(recent).readingStatus, 'reading')
+    ok(Number.isFinite(Date.parse(catalog.bookDetails(recent).lastReadAt)))
+    equal(catalog.bookDetails(finished).readingStatus, 'finished')
+    ok(Number.isFinite(Date.parse(catalog.bookDetails(finished).lastReadAt)))
+    equal(catalog.trashPage(0).books[0].lastReadAt, undefined)
+    equal(catalog.bookDetails(trashedFormat).lastReadAt, undefined)
+    equal(catalog.bookDetails(metadataOnly).lastReadAt, undefined)
+
+    const continuing = catalog.readingShelf('continue', 0, legacy)
+    equal(continuing.total, 3)
+    deepEqual(continuing.books.map(({ id }) => id), [recent, second, first])
+    deepEqual(catalog.readingShelf('reading', 0, legacy).books.map(({ id }) => id), [recent])
+    deepEqual(catalog.readingShelf('want-to-read', 0).books.map(({ id }) => id), [metadataOnly])
+    deepEqual(catalog.readingShelf('finished', 0).books.map(({ id }) => id), [finished])
+    equal(catalog.setReadingStatus(recent, null).readingStatus, undefined)
+    deepEqual(catalog.readingShelf('continue', 0, [recent, first]).books.map(({ id }) => id), [first])
+    catalog.setReadingStatus(first, null)
+    deepEqual(catalog.readingShelf('continue', 0, legacy).books.map(({ id }) => id), [second])
+    throws(() => catalog.readingShelf('continue', 0, ['../invalid']), /invalid recent reading book id/i)
+    throws(() => catalog.readingShelf('continue', 0, Array(501).fill(first)), /invalid recent reading list/i)
+    throws(() => catalog.readingShelf('unknown', 0), /invalid reading shelf/i)
+  } finally {
+    catalog.close()
+  }
+  const reopened = await Catalog.open(library)
+  try {
+    const [recent,,, finished] = ids
+    equal(reopened.bookDetails(recent).readingStatus, undefined)
+    ok(Number.isFinite(Date.parse(reopened.bookDetails(recent).lastReadAt)))
+    equal(reopened.bookDetails(finished).readingStatus, 'finished')
+  } finally {
+    reopened.close()
+  }
+})
+
+test('paginates explicit reading shelves by title and excludes trashed books', async t => {
+  const { library } = await workspace(t)
+  const catalog = await Catalog.open(library)
+  try {
+    for (let number = bookPageSize + 1; number >= 0; number--) {
+      const title = `Volume ${String(number).padStart(3, '0')}`
+      const book = catalog.createBook({ title, authors: [] })
+      catalog.setReadingStatus(book.id, 'want-to-read')
+      if (number === 0) catalog.moveBooksToTrash([book.id])
+    }
+    const first = catalog.readingShelf('want-to-read', 0)
+    const subsequent = catalog.readingShelf('want-to-read', bookPageSize)
+    equal(first.total, bookPageSize + 1)
+    equal(first.books.length, bookPageSize)
+    equal(first.books[0].title, 'Volume 001')
+    deepEqual(subsequent.books.map(({ title }) => title), [`Volume ${bookPageSize + 1}`])
+    equal(subsequent.total, first.total)
+  } finally {
+    catalog.close()
+  }
+})
+
 test('validates structured book filters and omits blank values', () => {
   deepEqual(parseBookFilters(), {})
   deepEqual(parseBookFilters({ author: ' Élan ', series: '   ', tag: 'Fiction' }), {
@@ -793,7 +872,7 @@ test('migrates v3 EPUB records and their fingerprints in place', async t => {
   }
   const migrated = new DatabaseSync(join(library, 'catalog.sqlite'), { readOnly: true })
   try {
-    equal(migrated.prepare('PRAGMA user_version').get().user_version, 9)
+    equal(migrated.prepare('PRAGMA user_version').get().user_version, 10)
   } finally {
     migrated.close()
   }
@@ -817,6 +896,10 @@ test('upgrades v4 records with a PDF and keeps numeric IDs across database maint
       DROP INDEX books_title;
       DROP INDEX books_imported_at;
       DROP INDEX books_trash;
+      DROP INDEX books_reading_status;
+      DROP INDEX books_recent_reading;
+      ALTER TABLE books DROP COLUMN reading_status;
+      ALTER TABLE books DROP COLUMN last_read_at;
       ALTER TABLE books DROP COLUMN trashed_at;
       DROP INDEX book_formats_content;
       ALTER TABLE book_formats DROP COLUMN trashed_at;
@@ -979,6 +1062,10 @@ test('upgrades a v5 attachment journal and removes only unindexed attachment lin
       DROP INDEX books_title;
       DROP INDEX books_imported_at;
       DROP INDEX books_trash;
+      DROP INDEX books_reading_status;
+      DROP INDEX books_recent_reading;
+      ALTER TABLE books DROP COLUMN reading_status;
+      ALTER TABLE books DROP COLUMN last_read_at;
       ALTER TABLE books DROP COLUMN trashed_at;
       DROP INDEX book_formats_content;
       ALTER TABLE book_formats DROP COLUMN trashed_at;

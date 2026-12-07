@@ -1,5 +1,10 @@
 # Passalibre MVP progress
 
+## Reading dashboard
+
+Current source builds show Continue Reading, Want to Read, Reading, and Finished shelves. A successful built-in EPUB open records recency, and readers can set status in the library or mark a book finished in the reader.
+
+
 ## Reflowable EPUB reader
 
 Current source builds render formatted chapters with images, tables, footnotes, and book-provided contents. Reading preferences are stored locally. The app keeps a chapter location when text reflows and falls back to extracted text for sections without supported rich content.
