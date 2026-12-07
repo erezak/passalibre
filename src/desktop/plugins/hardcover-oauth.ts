@@ -8,6 +8,9 @@ const issuer = 'https://api.hardcover.app'
 const authorizeEndpoint = 'https://hardcover.app/oauth2/authorize'
 const tokenEndpoint = `${issuer}/oauth2/token`
 const catalogScope = 'read:catalog'
+const readingStatusScopes = ['read:me:content', 'read:library', 'write:library'] as const
+const validScope = /^[a-z][a-z0-9:_-]*(?: +[a-z][a-z0-9:_-]*)*$/
+const readingAuthorization = 'Authorize reading status sync in Hardcover settings before syncing.'
 const callbackPath = '/oauth/hardcover'
 const customCallback = `${hardcoverOAuthScheme}:${callbackPath}`
 const loopbackHost = '127.0.0.1'
@@ -23,10 +26,24 @@ type CredentialStore = {
 const validAccess = /^[a-zA-Z0-9._~+/\-]+=*$/
 const validRefresh = /^[\x21-\x7e]+$/
 
-type AccessToken = () => Promise<string>
-type Tokens = { access: string; refresh?: string; expiresAt?: number; refreshAt?: number }
+type AccessToken = (() => Promise<string>) & {
+  supportsReadingStatus(): boolean
+  getReadingStatusToken(): Promise<string>
+}
+type Tokens = { access: string; refresh?: string; expiresAt?: number; refreshAt?: number; scope?: string; readingStatusSync?: true }
+
+function hasCatalogScope(scope: string) {
+  const scopes = new Set(scope.split(/ +/))
+  return scopes.has(catalogScope) || (scopes.has('read:catalog:data') && scopes.has('read:catalog:search'))
+}
+
+function hasReadingStatusScope(scope?: string) {
+  const scopes = new Set(scope?.split(/ +/))
+  return readingStatusScopes.every(required => scopes.has(required))
+}
 type Pending = {
   state: string
+  readingStatusSync: boolean
   verifier: string
   redirectUri?: string
   controller: AbortController
@@ -77,22 +94,21 @@ async function readTokens(response: Response): Promise<Tokens> {
   const token = JSON.parse(json)
   if (typeof token?.token_type !== 'string' || token.token_type.toLowerCase() !== 'bearer' ||
       typeof token.access_token !== 'string' || !validAccess.test(token.access_token)) throw new Error()
-  if (token.scope !== undefined) {
-    if (typeof token.scope !== 'string') throw new Error()
-    const scopes = new Set(token.scope.split(' '))
-    if (!scopes.has(catalogScope) && (!scopes.has('read:catalog:data') || !scopes.has('read:catalog:search'))) throw new Error()
-  }
+  const scope: unknown = token.scope
+  if (scope !== undefined && (typeof scope !== 'string' || scope.length > 1024 ||
+      !validScope.test(scope) || !hasCatalogScope(scope))) throw new Error()
   const refresh = typeof token.refresh_token === 'string' && validRefresh.test(token.refresh_token)
     ? token.refresh_token
     : undefined
   const lifetime = typeof token.expires_in === 'number' && Number.isSafeInteger(token.expires_in) && token.expires_in >= 0
     ? token.expires_in * 1_000
     : undefined
-  if (lifetime === undefined) return { access: token.access_token, refresh }
+  if (lifetime === undefined) return { access: token.access_token, refresh, scope }
   const now = Date.now()
   return {
     access: token.access_token,
     refresh,
+    scope,
     expiresAt: now + lifetime,
     refreshAt: now + lifetime - Math.min(30_000, lifetime / 10),
   }
@@ -115,14 +131,17 @@ export function createHardcoverOAuth({ clientId, fetcher, openExternal, store }:
     const saved = await store?.read()
     if (!saved) return
     try {
-      const { version, clientId: savedClientId, access, refresh, expiresAt, refreshAt } = JSON.parse(saved)
+      const { version, clientId: savedClientId, access, refresh, expiresAt, refreshAt, scope, readingStatusSync } = JSON.parse(saved)
       if (version !== 1 || savedClientId !== clientId || typeof access !== 'string' || !validAccess.test(access) ||
           (refresh !== undefined && (typeof refresh !== 'string' || !validRefresh.test(refresh))) ||
           (expiresAt !== undefined && (!Number.isFinite(expiresAt) || expiresAt <= 0 ||
             !Number.isFinite(refreshAt) || refreshAt <= 0 || refreshAt > expiresAt)) ||
-          (expiresAt === undefined && refreshAt !== undefined)) throw new Error()
+          (expiresAt === undefined && refreshAt !== undefined) ||
+          (scope !== undefined && (typeof scope !== 'string' || scope.length > 1024 ||
+            !validScope.test(scope) || !hasCatalogScope(scope))) ||
+          (readingStatusSync !== undefined && readingStatusSync !== true)) throw new Error()
       if (!refresh && expiresAt !== undefined && expiresAt <= Date.now()) return
-      return getAccessToken({ access, refresh, expiresAt, refreshAt })
+      return getAccessToken({ access, refresh, expiresAt, refreshAt, scope, readingStatusSync })
     } catch {
       throw new Error('Could not restore your Hardcover sign-in. Sign in again or disconnect to clear it.')
     }
@@ -159,7 +178,7 @@ export function createHardcoverOAuth({ clientId, fetcher, openExternal, store }:
   function getAccessToken(tokens: Tokens): AccessToken {
     let current = tokens
     let refreshing: Promise<string> | undefined
-    return async () => {
+    async function accessToken() {
       const now = Date.now()
       if (refreshing) return refreshing
       if (current.refresh && current.refreshAt !== undefined && now >= current.refreshAt) {
@@ -171,8 +190,9 @@ export function createHardcoverOAuth({ clientId, fetcher, openExternal, store }:
           await save(spent)
           current = spent
           const next = await exchange({ grant_type: 'refresh_token', refresh_token: refreshToken })
-          await save(next)
-          current = next
+          const updated = { ...next, scope: next.scope ?? current.scope, readingStatusSync: current.readingStatusSync }
+          await save(updated)
+          current = updated
           return current.access
         })()
           .catch(() => {
@@ -187,6 +207,27 @@ export function createHardcoverOAuth({ clientId, fetcher, openExternal, store }:
       }
       return current.access
     }
+    const supportsReadingStatus = () => current.readingStatusSync === true && hasReadingStatusScope(current.scope)
+    return Object.assign(accessToken, {
+      supportsReadingStatus,
+      async getReadingStatusToken() {
+        if (!supportsReadingStatus()) throw new Error(readingAuthorization)
+        const token = await accessToken()
+        if (!supportsReadingStatus()) throw new Error(readingAuthorization)
+        return token
+      },
+    })
+  }
+
+  function getCredential() {
+    if (!credentials) {
+      const restoration = restore().catch(error => {
+        if (credentials === restoration) credentials = undefined
+        throw error
+      })
+      credentials = restoration
+    }
+    return credentials
   }
 
   function finish(flow: Pending, result: Error | Tokens) {
@@ -241,7 +282,7 @@ export function createHardcoverOAuth({ clientId, fetcher, openExternal, store }:
       client_id: clientId,
       redirect_uri: redirectUri,
       response_type: 'code',
-      scope: catalogScope,
+      scope: flow.readingStatusSync ? [catalogScope, ...readingStatusScopes].join(' ') : catalogScope,
       state: flow.state,
       code_challenge: createHash('sha256').update(flow.verifier).digest('base64url'),
       code_challenge_method: 'S256',
@@ -278,11 +319,12 @@ export function createHardcoverOAuth({ clientId, fetcher, openExternal, store }:
   }
 
   return {
-    async signIn(useCustomCallback: boolean) {
+    async signIn(useCustomCallback: boolean, readingStatusSync = false) {
       if (pending) throw new Error('A Hardcover sign-in is already in progress.')
       const tokens = await new Promise<Tokens>((resolve, reject) => {
         const flow: Pending = {
           state: randomBytes(24).toString('base64url'),
+          readingStatusSync,
           verifier: randomBytes(32).toString('base64url'),
           controller: new AbortController(),
           timer: setTimeout(() => finish(flow, new Error('Hardcover sign-in timed out. Please try again.')), signInTimeout),
@@ -294,23 +336,22 @@ export function createHardcoverOAuth({ clientId, fetcher, openExternal, store }:
         if (useCustomCallback) openBrowser(flow, customCallback)
         else listen(flow)
       })
+      if (readingStatusSync && !hasReadingStatusScope(tokens.scope)) {
+        throw new Error('Hardcover did not grant reading status access. Check the authorized app permissions and try again.')
+      }
       if (store && (!tokens.refresh || tokens.expiresAt === undefined)) {
         throw new Error('Hardcover did not provide a renewable sign-in. Please try again.')
       }
+      if (readingStatusSync) tokens.readingStatusSync = true
       await save(tokens)
       const accessToken = getAccessToken(tokens)
       credentials = Promise.resolve(accessToken)
       return accessToken
     },
-    getCredential() {
-      if (!credentials) {
-        const restoration = restore().catch(error => {
-          if (credentials === restoration) credentials = undefined
-          throw error
-        })
-        credentials = restoration
-      }
-      return credentials
+    getCredential,
+    async getReadingStatusCredential() {
+      const access = await getCredential()
+      return access?.supportsReadingStatus() ? access.getReadingStatusToken : undefined
     },
     async disconnect() {
       await store?.clear()

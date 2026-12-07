@@ -72,7 +72,7 @@ Choose **Download cover…** in **Book details** or under **More book actions �
 
 ## Install optional plugins
 
-Open **Plugins** beside **Settings** in the library toolbar. The dialog lists the official themes and integrations from Booklane Labs. Choose **Install** for the plugin you want. You can also download a `.passalibre-plugin.json` file from the [plugin catalog](https://erezak.github.io/passalibre/#plugins) and choose **Install from file…**. When building from source, use the matching files generated under `release/plugins/` by `corepack pnpm build`.
+Open **Plugins** beside **Settings** in the library toolbar. The dialog lists the official themes and integrations from Booklane Labs. Choose **Install** for the plugin you want. You can also download a `.passalibre-plugin.json` file from the [plugin catalog](https://erezak.github.io/passalibre/#plugins) and choose **Install official plugin from file…**. When building from source, use the matching files generated under `release/plugins/` by `corepack pnpm build`.
 
 Choose **Disable** to hide a plugin’s theme or actions. Choose **Enable** to resume using it, or **Remove** to uninstall it. If upgrading from Preview 5, use **Update** on Lamp-lit Library in builds that offer it. Update preserves whether the plugin was enabled. In the published Preview 6 build, use **Install** to get the corrected theme, then choose **Disable** if you want to keep it disabled. Your other official plugins carry over. If upgrading from an earlier preview, install the plugins you use from the dialog. See the [extension documentation](EXTENSIONS.md) for the plugin and theme formats.
 
@@ -94,7 +94,13 @@ Open **Plugins → Hardcover settings…**. Choose **Sign in with Hardcover** an
 
 Linux requires an available desktop keyring. On macOS, rebuilding an unsigned development app may prompt for Keychain access again. Passalibre uses its selected proxy for OAuth token requests and metadata lookups. The default browser uses its own network settings during authorization.
 
-In a book's **Download metadata…** dialog, select **Hardcover** under **Metadata source**. Search by ISBN or clear ISBN to search by title and author. Review the suggested changes and apply the fields you want, including the Hardcover identifier if offered. Formatted descriptions display in the review and Book Details. For an older saved description that still shows tags, edit the book and set **Comments format** to **HTML**. The search sends only the search terms and the authentication header. Cover downloads use their existing providers. This plugin reads Hardcover catalog metadata and leaves your account library and reading activity unchanged.
+In a book's **Download metadata…** dialog, select **Hardcover** under **Metadata source**. Search by ISBN or clear ISBN to search by title and author. Review the suggested changes and apply the fields you want, including the Hardcover identifier if offered. Formatted descriptions display in the review and Book Details. For an older saved description that still shows tags, edit the book and set **Comments format** to **HTML**. The search sends only the search terms and the authentication header. Cover downloads use their existing providers. Metadata lookup does not change reading activity.
+
+In current source builds, open **Plugins → Hardcover settings… → Authorize reading status sync** to grant account access. In the book inspector or Book Details, choose **Review Hardcover status…**. Passalibre matches the book by ISBN and shows both statuses. Choose **Send to Hardcover** or **Copy to Passalibre**. Each transfer requires a review. Local changes alone do not send a status to Hardcover.
+
+### Enable community reading plugins
+
+In current source builds, open **Plugins → Turn on community plugins**, then **Install community plugin from file…**. Choose **Enable…** beside the installed adapter and review the data and destination before granting access. Turning off the global switch pauses all community code while keeping installed packages. See [Community reading plugins](COMMUNITY-READING-PLUGINS.md) for the package format and supported events.
 
 ### Configure a network proxy
 

@@ -1,6 +1,8 @@
 import { hasCommentHtml } from '../../shared/comment-format.js'
-import { maxBookAuthors, maxBookCommentsLength, maxBookMetadataLength, parseAdditionalBookMetadata } from '../../shared/contracts.js'
-import { normalizeIsbn, parseMetadataLookupRequest, type MetadataLookupRequest, type MetadataMatch } from '../../shared/metadata-lookup.js'
+import { maxBookAuthors, maxBookCommentsLength, maxBookMetadataLength, parseAdditionalBookMetadata, type ReadingStatus } from '../../shared/contracts.js'
+import { isBookIsbn, normalizeIsbn, parseMetadataLookupRequest, type MetadataLookupRequest, type MetadataMatch } from '../../shared/metadata-lookup.js'
+
+import type { ReadingService, RemoteReadingStatus } from '../../shared/reading-service.js'
 
 const endpoint = 'https://api.hardcover.app/v1/graphql'
 const resultLimit = 6
@@ -33,6 +35,48 @@ const searchQuery = `query SearchHardcover($query: String!) {
 const booksQuery = `query LoadHardcoverBooks($ids: [Int!]!) {
   books(where: { id: { _in: $ids } }, limit: ${resultLimit}) { ${bookFields} }
 }`
+
+const statusMatchLimit = 32
+const readingMatchQuery = `query MatchHardcoverReadingBook($isbns: [String!]!) {
+  me(limit: 2) { id }
+  editions(
+    where: { _or: [{ isbn_13: { _in: $isbns } }, { isbn_10: { _in: $isbns } }] }
+    order_by: { id: asc }
+    limit: ${statusMatchLimit}
+  ) {
+    isbn_10 isbn_13
+    book { id title }
+  }
+}`
+const readingStatusQuery = `query HardcoverReadingStatus($accountId: Int!, $bookId: Int!) {
+  user_books(
+    where: { user_id: { _eq: $accountId }, book_id: { _eq: $bookId } }
+    limit: 2
+  ) { id user_id book_id status_id }
+}`
+const addReadingStatus = `mutation AddHardcoverReadingStatus($object: UserBookCreateInput!) {
+  insert_user_book(object: $object) { id error user_book { id user_id book_id status_id } }
+}`
+const updateReadingStatus = `mutation UpdateHardcoverReadingStatus($id: Int!, $object: UserBookUpdateInput!) {
+  update_user_book(id: $id, object: $object) { id error user_book { id user_id book_id status_id } }
+}`
+const remoteStatusIds = { 'want-to-read': 1, reading: 2, finished: 3 } satisfies Record<ReadingStatus, number>
+
+interface ReadingStatusSnapshot {
+  bookId: number
+  title: string
+  accountId: number
+  userBookId: number | null
+  statusId: number | null
+  status: RemoteReadingStatus
+}
+
+function readingStatus(value: number): RemoteReadingStatus {
+  if (value === remoteStatusIds['want-to-read']) return 'want-to-read'
+  if (value === remoteStatusIds.reading) return 'reading'
+  if (value === remoteStatusIds.finished) return 'finished'
+  return 'unsupported'
+}
 
 function record(value: unknown): Record<string, unknown> | undefined {
   if (value && typeof value === 'object' && !Array.isArray(value)) return value as Record<string, unknown>
@@ -189,7 +233,91 @@ export function createHardcoverPlugin(fetcher = fetch) {
     return data
   }
 
+  async function previewReadingStatus(isbns: string[], token: string, signal: AbortSignal): Promise<ReadingStatusSnapshot> {
+    const match = await request(readingMatchQuery, { isbns }, token, signal)
+    if (!Array.isArray(match.me) || match.me.length !== 1) throw new Error(rejectedToken)
+    const accountId = record(match.me[0])?.id
+    if (!bookId(accountId) || !Array.isArray(match.editions)) throw new Error(invalidResponse)
+    if (match.editions.length >= statusMatchLimit) throw new Error('This ISBN matches too many Hardcover editions to verify.')
+    const books = new Map<number, string>()
+    for (const candidate of match.editions) {
+      const edition = record(candidate)
+      const book = record(edition?.book)
+      const title = text(book?.title)
+      if (!edition || !bookId(book?.id) || !title || !editionIsbns(edition, isbns).length) {
+        throw new Error(invalidResponse)
+      }
+      books.set(book.id, title)
+    }
+    if (books.size === 0) throw new Error('No Hardcover book matches this ISBN.')
+    if (books.size !== 1) throw new Error('The ISBN matches more than one Hardcover book.')
+    const [[id, title]] = books
+    const result = await request(readingStatusQuery, { accountId, bookId: id }, token, signal)
+    if (!Array.isArray(result.user_books) || result.user_books.length > 1) throw new Error(invalidResponse)
+    if (!result.user_books.length) return { bookId: id, title, accountId, userBookId: null, statusId: null, status: null }
+    const entry = record(result.user_books[0])
+    if (!bookId(entry?.id) || entry.user_id !== accountId || entry.book_id !== id || !bookId(entry.status_id)) {
+      throw new Error(invalidResponse)
+    }
+    return { bookId: id, title, accountId, userBookId: entry.id, statusId: entry.status_id, status: readingStatus(entry.status_id) }
+  }
+
+  async function pushReadingStatus(snapshot: ReadingStatusSnapshot, status: ReadingStatus,
+    token: string, signal: AbortSignal) {
+    const statusId = remoteStatusIds[status]
+    const adding = snapshot.userBookId === null
+    const data = adding
+      ? await request(addReadingStatus, { object: { book_id: snapshot.bookId, status_id: statusId } }, token, signal)
+      : await request(updateReadingStatus, { id: snapshot.userBookId, object: { status_id: statusId } }, token, signal)
+    const action = record(data[adding ? 'insert_user_book' : 'update_user_book'])
+    const entry = record(action?.user_book)
+    if (action?.error || !bookId(action?.id) || !entry || action.id !== entry.id ||
+        (!adding && action.id !== snapshot.userBookId) || entry.user_id !== snapshot.accountId ||
+        entry.book_id !== snapshot.bookId || entry.status_id !== statusId) {
+      throw new Error('Hardcover did not confirm the requested status. Review the book again before retrying.')
+    }
+    return status
+  }
+
   return {
+    readingService(getToken: () => Promise<string>): ReadingService {
+      return {
+        async preview(book) {
+          const isbn = book.identifiers.filter(isBookIsbn)
+            .flatMap(({ value }) => {
+              const normalized = normalizeIsbn(value)
+              return normalized ? equivalentIsbns(normalized) : []
+            })
+          const isbns = [...new Set(isbn)]
+          if (!isbns.length) throw new Error('This book needs a valid ISBN to sync with Hardcover.')
+          const snapshot = await previewReadingStatus(isbns, await getToken(), AbortSignal.timeout(requestTimeout))
+          const localStatus = book.status
+          let used = false
+          return {
+            remoteTitle: snapshot.title,
+            remoteStatus: snapshot.status,
+            async apply(direction) {
+              if (used) throw new Error('Review the Hardcover status again before syncing.')
+              if (direction !== 'push' && direction !== 'pull') throw new Error('Invalid reading sync direction.')
+              if (snapshot.status === 'unsupported') throw new Error('This Hardcover reading status cannot be synced.')
+              if (direction === 'pull' && !snapshot.status) throw new Error('Hardcover has no reading status to copy.')
+              if (direction === 'push' && !localStatus) throw new Error('Set a Passalibre reading status before syncing.')
+              used = true
+              const token = await getToken()
+              const signal = AbortSignal.timeout(requestTimeout)
+              const current = await previewReadingStatus(isbns, token, signal)
+              if (current.accountId !== snapshot.accountId || current.bookId !== snapshot.bookId ||
+                  current.userBookId !== snapshot.userBookId || current.statusId !== snapshot.statusId) {
+                throw new Error('The Hardcover status or book changed. Review it again before syncing.')
+              }
+              return direction === 'push' && localStatus && current.status !== localStatus
+                ? pushReadingStatus(current, localStatus, token, signal)
+                : snapshot.status
+            },
+          }
+        },
+      }
+    },
     async lookup(value: MetadataLookupRequest, token: string): Promise<MetadataMatch[]> {
       const lookup = parseMetadataLookupRequest(value)
       const signal = AbortSignal.timeout(requestTimeout)

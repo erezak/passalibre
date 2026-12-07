@@ -454,4 +454,9 @@ button:focus-visible, input:focus-visible, select:focus-visible, .divider:focus-
 .reading-shelf-book small, .reading-shelf-book > span:last-child > span { color: var(--muted); font-size: 0.85em; }
 .reading-dashboard-range { align-self: center; }
 .reading-status { display: grid; gap: 5px; margin-top: 12px; }
+.hardcover-reading-trigger { margin-top: 8px; }
+.hardcover-reading-sync dl { display: grid; gap: 8px; margin: 16px 0; }
+.hardcover-reading-sync dl div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; }
+.hardcover-reading-sync dd { margin: 0; font-weight: 600; }
+.hardcover-reading-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .reader-status-message { align-self: center; }

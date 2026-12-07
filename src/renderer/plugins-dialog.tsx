@@ -2,10 +2,11 @@ import { useState } from 'react'
 import type { DesktopApi } from '../shared/contracts'
 import type { MetadataPluginId } from '../shared/included-plugins'
 import { officialPlugins as catalog, type OfficialPluginId, type OfficialPluginStatus } from '../shared/official-plugins'
+import { CommunityPluginSettingsPanel } from './community-plugin-settings'
 import { WorkspaceDialog } from './workspace-dialog'
 
 const descriptions: Record<OfficialPluginId, string> = {
-  hardcover: 'Look up book metadata in the Hardcover catalog.',
+  hardcover: 'Look up book metadata and review reading statuses with Hardcover.',
   'android-folder-sync': 'Copy EPUBs and PDFs between your library and an Android folder over USB.',
   booklane: 'Sync EPUBs and reading progress with Booklane for Android.',
   'copper-paper': 'A light theme with a copper accent. Choose it under Appearance after installing.',
@@ -50,13 +51,14 @@ export function PluginsDialog({
   }
 
   return <WorkspaceDialog title="Plugins" className="plugins-dialog"
-    description="Official plugins from Booklane Labs. Choose Install for a new plugin or Update to replace an older version."
+    description="Install optional themes, integrations, and community plugins."
     close={pluginsWorking ? undefined : close} actions={<>
       <button type="button" className="outline" disabled={pluginsWorking || !api.installOfficialPluginFile}
-        onClick={() => void changePlugins(() => api.installOfficialPluginFile())}>Install from file…</button>
+        onClick={() => void changePlugins(() => api.installOfficialPluginFile())}>Install official plugin from file…</button>
       <button type="button" className="outline" disabled={pluginsWorking} data-dialog-focus onClick={close}>Close</button>
     </>}>
     <div className="official-plugins">
+      <h3>Official plugins</h3>
       {pluginsError && <p className="metadata-error" role="alert">{pluginsError}</p>}
       {pluginsLoadFailed ? <>
         <p role="alert">Could not load plugin settings.</p>
@@ -92,6 +94,7 @@ export function PluginsDialog({
           })}
         </ul>
       </>}
+      <CommunityPluginSettingsPanel api={api} />
     </div>
   </WorkspaceDialog>
 }

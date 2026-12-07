@@ -2,6 +2,12 @@
 const { contextBridge, ipcRenderer } = require('electron') as typeof import('electron')
 
 const api: import('../shared/contracts.js').DesktopApi = {
+  communityPlugins: () => ipcRenderer.invoke('community-plugins'),
+  setCommunityPluginsEnabled: enabled => ipcRenderer.invoke('set-community-plugins-enabled', enabled),
+  installCommunityPlugin: () => ipcRenderer.invoke('install-community-plugin'),
+  setCommunityPluginEnabled: (id, revision, enabled) => ipcRenderer.invoke('set-community-plugin-enabled', id, revision, enabled),
+  removeCommunityPlugin: id => ipcRenderer.invoke('remove-community-plugin', id),
+  isHardcoverReadingAuthorized: () => ipcRenderer.invoke('is-hardcover-reading-authorized'),
   officialPlugins: () => ipcRenderer.invoke('official-plugins'),
   installOfficialPlugin: id => ipcRenderer.invoke('install-official-plugin', id),
   installOfficialPluginFile: () => ipcRenderer.invoke('install-official-plugin-file'),
@@ -41,7 +47,11 @@ const api: import('../shared/contracts.js').DesktopApi = {
   editBooks: (ids, change) => ipcRenderer.invoke('edit-books', ids, change),
   lookupBookMetadata: request => ipcRenderer.invoke('lookup-book-metadata', request),
   isMetadataPluginConnected: id => ipcRenderer.invoke('is-metadata-plugin-connected', id),
-  connectMetadataPluginWithBrowser: id => ipcRenderer.invoke('connect-metadata-plugin-with-browser', id),
+  connectMetadataPluginWithBrowser: (id, authorizeReading) => authorizeReading === undefined
+    ? ipcRenderer.invoke('connect-metadata-plugin-with-browser', id)
+    : ipcRenderer.invoke('connect-metadata-plugin-with-browser', id, authorizeReading),
+  previewReadingSync: (service, id) => ipcRenderer.invoke('preview-reading-sync', service, id),
+  applyReadingSync: (service, token, direction) => ipcRenderer.invoke('apply-reading-sync', service, token, direction),
   cancelMetadataPluginSignIn: id => ipcRenderer.invoke('cancel-metadata-plugin-sign-in', id),
   disconnectMetadataPlugin: id => ipcRenderer.invoke('disconnect-metadata-plugin', id),
   lookupPluginMetadata: (id, request) => ipcRenderer.invoke('lookup-plugin-metadata', id, request),
