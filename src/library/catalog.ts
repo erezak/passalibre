@@ -13,6 +13,7 @@ import { booklaneSection, readEpubAtPercentage, readEpubChapter, readEpubForPrin
 import { loadExtensions, type OfficialThemePackage } from './extensions.js'
 import { isBookIsbn } from '../shared/metadata-lookup.js'
 import { indexBooklaneEditions, type BooklaneEdition } from './booklane-editions.js'
+import { createBackup, restoreBackup } from './library-backup.js'
 
 export { bookStoragePath } from './book-storage.js'
 
@@ -295,6 +296,14 @@ export class Catalog {
       database.close()
       throw error
     }
+  }
+
+  createLibraryBackup(parent: string, profile: Record<string, string>) {
+    return createBackup(this.database, dirname(this.booksFolder), parent, profile)
+  }
+
+  restoreLibraryBackup(source: string, parent: string) {
+    return restoreBackup(source, parent, dirname(this.booksFolder))
   }
 
   close() {

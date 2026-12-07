@@ -8,7 +8,7 @@ function message(error: unknown, fallback: string) {
     ? error.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '') || fallback : fallback
 }
 
-export function NetworkSettings({ api, close }: { api: DesktopApi; close: () => void }) {
+export function NetworkSettings({ api, close, openBackup }: { api: DesktopApi; close: () => void; openBackup: () => void }) {
   const [stored, setStored] = useState<NetworkProxy>()
   const [mode, setMode] = useState<NetworkProxy['mode']>('system')
   const [url, setUrl] = useState('')
@@ -59,6 +59,7 @@ export function NetworkSettings({ api, close }: { api: DesktopApi; close: () => 
   }
 
   return <WorkspaceDialog title="Settings" description="Network proxy" close={working ? undefined : close} actions={<>
+    <button type="button" className="outline" disabled={Boolean(working)} onClick={openBackup}>Library backup…</button>
     <button type="button" className="outline" disabled={Boolean(working)} onClick={close}>Close</button>
     {stored && <button type="submit" form="network-settings-form" className="primary" disabled={Boolean(working)}>
       {working === 'save' ? 'Saving…' : 'Save changes'}
