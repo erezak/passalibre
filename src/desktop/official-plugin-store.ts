@@ -210,6 +210,10 @@ export function createOfficialPluginStore(profile: string, fetcher: typeof fetch
     installFile(file: string) {
       return mutate(async () => installPackage(await readBoundedFile(file, maxOfficialPluginBytes)))
     },
+    installBundled(id: OfficialPluginId, bytes: Buffer) {
+      requirePluginId(id)
+      return mutate(async () => installPackage(bytes, id))
+    },
     async setEnabled(id: OfficialPluginId, enabled: boolean) {
       requirePluginId(id)
       return mutate(async () => {

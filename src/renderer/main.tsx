@@ -12,6 +12,7 @@ import { BulkMetadata } from './bulk-metadata'
 import { BookConversion } from './book-conversion'
 import type { BulkMetadataChange } from '../shared/bulk-metadata'
 import { ReadingDashboard, ReadingStatusSelect } from './reading-dashboard'
+import { HardcoverReadingSync } from './hardcover-reading-sync'
 import { NetworkSettings } from './network-settings'
 import { PluginsDialog } from './plugins-dialog'
 import { BooklaneSettings } from './booklane-settings'
@@ -405,6 +406,7 @@ function App({ api }: { api: DesktopApi }) {
   const [selection, setSelection] = useState<BookDetails | null>(null)
   const [detailsId, setDetailsId] = useState<string>()
   const [readingOpen, setReadingOpen] = useState(false)
+  const [hardcoverReadingBook, setHardcoverReadingBook] = useState<Pick<Book, 'id' | 'title'>>()
   const [reader, setReader] = useState<{ id: string; title?: string; finished?: boolean }>()
   const [downloadTarget, setDownloadTarget] = useState<BookDetails>()
   const [coverTarget, setCoverTarget] = useState<BookDetails>()
@@ -430,7 +432,7 @@ function App({ api }: { api: DesktopApi }) {
     }
   }, [api])
   const pluginEnabled = (id: OfficialPluginId) =>
-    officialPlugins?.some(plugin => plugin.id === id && plugin.installed && plugin.enabled) ?? false
+    officialPlugins?.some(plugin => plugin.id === id && plugin.installed && plugin.enabled && !plugin.updateAvailable) ?? false
   const hardcoverEnabled = pluginEnabled('hardcover')
   const androidSyncEnabled = pluginEnabled('android-folder-sync')
   const booklaneEnabled = pluginEnabled('booklane')
@@ -934,6 +936,12 @@ function App({ api }: { api: DesktopApi }) {
       changeCover={remove => changeCover(book.id, remove)} />
       <ReadingStatusSelect key={book.id} status={book.readingStatus}
         change={async status => { await changeReadingStatus(book.id, status) }} />
+      {hardcoverEnabled && typeof api.previewReadingSync === 'function' &&
+        <button type="button" className="outline hardcover-reading-trigger" aria-haspopup="dialog"
+          onClick={event => {
+            event.currentTarget.focus({ preventScroll: true })
+            setHardcoverReadingBook({ id: book.id, title: book.title })
+          }}>Review Hardcover status…</button>}
     </>
   }
 
@@ -1176,6 +1184,19 @@ function App({ api }: { api: DesktopApi }) {
         </>}>
         <div className="book-details-content">{details ? bookActions(details, true) : <p role="status">Loading book details…</p>}</div>
       </WorkspaceDialog>}
+      {hardcoverEnabled && hardcoverReadingBook && <HardcoverReadingSync
+        key={hardcoverReadingBook.id} api={api} {...hardcoverReadingBook}
+        close={() => setHardcoverReadingBook(undefined)}
+        settings={() => { setHardcoverReadingBook(undefined); setPluginSettings('hardcover') }}
+        synced={(direction, updated) => {
+          if (updated) {
+            setSelection(current => current?.id === updated.id ? updated : current)
+            setRefresh(value => value + 1)
+          }
+          setNotice({ tone: 'normal', text: direction === 'push' ?
+            'Reading status sent to Hardcover.' : 'Reading status copied to Passalibre.' })
+          setHardcoverReadingBook(undefined)
+        }} />}
       {readingOpen && <ReadingDashboard load={api.readingShelf} cover={item => <Cover book={item} compact />}
         open={item => {
           setReadingOpen(false)

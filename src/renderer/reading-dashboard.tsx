@@ -3,13 +3,13 @@ import { bookPageSize, type Book, type BookPage, type DesktopApi, type ReadingSh
 import { snapshotReaderPositions } from './reader-position'
 import { WorkspaceDialog } from './workspace-dialog'
 
-const statusLabels: Record<ReadingStatus, string> = {
+export const readingStatusLabels: Record<ReadingStatus, string> = {
   'want-to-read': 'Want to Read',
   reading: 'Reading',
   finished: 'Finished',
 }
 
-const shelfLabels: Record<ReadingShelf, string> = { continue: 'Continue Reading', ...statusLabels }
+const shelfLabels: Record<ReadingShelf, string> = { continue: 'Continue Reading', ...readingStatusLabels }
 
 const emptyMessages: Record<ReadingShelf, string> = {
   continue: 'Open an EPUB in Passalibre to start reading.',
@@ -30,7 +30,7 @@ export function ReadingStatusSelect({ status, change }: {
       try { await change(value || null) } finally { setSaving(false) }
     }}>
       <option value="">No status</option>
-      {Object.entries(statusLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+      {Object.entries(readingStatusLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
     </select>
   </label>
 }

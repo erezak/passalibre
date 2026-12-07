@@ -466,9 +466,17 @@ export class Catalog {
     return { books: (rows as unknown as BookRow[]).map(bookFromRow), total }
   }
 
-  setReadingStatus(id: string, status: ReadingStatus | null): BookDetails {
+  setReadingStatus(id: string, status: ReadingStatus | null,
+    expected?: { status: ReadingStatus | null; lastModified: string; lastReadAt?: string }): BookDetails {
     const request = parseReadingStatusRequest(id, status)
     return this.transaction(() => {
+      if (expected) {
+        const current = this.bookDetails(request.id)
+        if (!current || (current.readingStatus ?? null) !== expected.status ||
+            current.lastModified !== expected.lastModified || current.lastReadAt !== expected.lastReadAt) {
+          throw new Error('The local book changed. Preview its reading status again.')
+        }
+      }
       // An explicit clear suppresses older saved positions until the book is opened again.
       const result = this.database.prepare('UPDATE books SET reading_status = ? WHERE id = ? AND trashed_at IS NULL')
         .run(request.status ?? '', request.id)

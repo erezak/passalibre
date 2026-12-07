@@ -6,6 +6,8 @@ const desktop = join(__dirname, '..', 'dist', 'desktop', 'desktop')
 const catalogFile = join(desktop, 'official-plugin-catalog.js')
 const { maxOfficialPluginBytes, officialPluginFormat, officialPluginModules, officialPluginRelease, officialThemeFiles } = require(catalogFile)
 const destination = join(__dirname, '..', 'release', 'plugins')
+const bundled = join(desktop, 'bundled-plugin-packages')
+mkdirSync(bundled, { recursive: true })
 const pins = {}
 
 mkdirSync(destination, { recursive: true })
@@ -21,6 +23,7 @@ for (const [id, filenames] of Object.entries({ ...officialPluginModules, ...offi
   }) + '\n')
   if (payload.length > maxOfficialPluginBytes) throw new Error(`Official plugin ${id} exceeds the package size limit.`)
   writeFileSync(join(destination, `${id}.passalibre-plugin.json`), payload)
+  if (id === 'hardcover') writeFileSync(join(bundled, 'hardcover.json'), payload)
   pins[id] = { bytes: payload.length, sha256: createHash('sha256').update(payload).digest('hex') }
 }
 

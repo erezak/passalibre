@@ -1,6 +1,7 @@
 import type { OfficialPluginId, OfficialThemePluginId } from '../shared/official-plugins.js'
 
 export function officialPluginRelease(id: OfficialPluginId) {
+  if (id === 'hardcover') return 'v0.1.0-preview.7'
   return id === 'lamp-lit-library' ? 'v0.1.0-preview.6' : 'v0.1.0-preview.5'
 }
 export const officialPluginFormat = 'passalibre-official-plugin'
@@ -24,6 +25,11 @@ interface OfficialPluginPin {
 
 // Recognize this published package only to preserve local preferences on replacement.
 export const previousOfficialPluginPins: Partial<Record<OfficialPluginId, OfficialPluginPin & { version: string }>> = {
+  hardcover: {
+    version: 'v0.1.0-preview.5',
+    bytes: 30436,
+    sha256: '5eb11163687a0006090a4bd4fa2400fc52512bac0e70b58620b007a91d085160',
+  },
   'lamp-lit-library': {
     version: 'v0.1.0-preview.5',
     bytes: 1973,

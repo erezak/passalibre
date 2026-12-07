@@ -2,6 +2,8 @@ import type { OfficialPluginId, OfficialPluginStatus } from './official-plugins.
 import type { BooklaneSyncPreview, BooklaneSyncProgressChoice, BooklaneSyncResult, BooklaneSyncSavedPosition } from './booklane-sync.js'
 import type { BooklanePosition, BooklanePreview } from './booklane-progress.js'
 import type { AndroidSyncDevice, AndroidSyncPreview, AndroidSyncResult } from './android-sync.js'
+import type { CommunityPluginSettings } from './community-plugins.js'
+import type { ReadingSyncDirection, ReadingSyncPreview } from './reading-service.js'
 import type { MetadataPluginId } from './included-plugins.js'
 import type { NetworkProxy } from './network-proxy.js'
 import type { MetadataLookupRequest, MetadataMatch } from './metadata-lookup.js'
@@ -403,6 +405,12 @@ export interface CoverSearch {
 }
 
 export interface DesktopApi {
+  communityPlugins(): Promise<CommunityPluginSettings>
+  setCommunityPluginsEnabled(enabled: boolean): Promise<void>
+  installCommunityPlugin(): Promise<void>
+  setCommunityPluginEnabled(id: string, revision: string, enabled: boolean): Promise<void>
+  removeCommunityPlugin(id: string): Promise<void>
+  isHardcoverReadingAuthorized(): Promise<boolean>
   officialPlugins(): Promise<OfficialPluginStatus[]>
   installOfficialPlugin(id: OfficialPluginId): Promise<void>
   installOfficialPluginFile(): Promise<boolean>
@@ -438,7 +446,9 @@ export interface DesktopApi {
   editBooks(ids: string[], change: BulkMetadataChange): Promise<number>
   lookupBookMetadata(request: MetadataLookupRequest): Promise<MetadataMatch[]>
   isMetadataPluginConnected(id: MetadataPluginId): Promise<boolean>
-  connectMetadataPluginWithBrowser(id: MetadataPluginId): Promise<void>
+  connectMetadataPluginWithBrowser(id: MetadataPluginId, authorizeReading?: boolean): Promise<void>
+  previewReadingSync(service: string, bookId: string): Promise<ReadingSyncPreview>
+  applyReadingSync(service: string, token: string, direction: ReadingSyncDirection): Promise<BookDetails | null>
   cancelMetadataPluginSignIn(id: MetadataPluginId): Promise<void>
   disconnectMetadataPlugin(id: MetadataPluginId): Promise<void>
   lookupPluginMetadata(id: MetadataPluginId, request: MetadataLookupRequest): Promise<MetadataMatch[]>

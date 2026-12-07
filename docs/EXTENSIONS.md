@@ -6,7 +6,7 @@ The **Plugins** item in the library toolbar opens a dialog with optional themes 
 
 | Plugin | Capabilities |
 | --- | --- |
-| [Hardcover](USER-GUIDE.md#connect-hardcover) | Read-only catalog metadata lookup on request, with optional browser sign-in |
+| [Hardcover](USER-GUIDE.md#connect-hardcover) | Catalog metadata lookup and separately authorized reading status review in current source builds |
 | [Android Folder Sync](USER-GUIDE.md#sync-an-android-folder) | Preview and transfer EPUB/PDF files between the library and a chosen Android folder, or send selected books directly |
 | [Booklane](USER-GUIDE.md#sync-your-library-with-booklane) | Preview and exchange EPUB files and reading progress over Wi-Fi or USB with a compatible Booklane Android build, and exchange versioned EPUB reading progress files |
 | [Copper & Paper](USER-GUIDE.md#install-a-theme) | Light theme with a copper accent |
@@ -15,6 +15,10 @@ The **Plugins** item in the library toolbar opens a dialog with optional themes 
 First-party integrations contain executable modules built and tested with Passalibre. First-party themes contain declarative manifests and any stylesheets or images they use. The app checks their size and SHA-256 against pins generated at build time, including for files installed offline. Community extensions can contribute themes and commands using the manifest contract below.
 
 Manually installed copies of Copper & Paper and Lamp-lit Library use the regular community extension loader. If the matching official plugin is enabled, the shared ID produces the standard duplicate-extension error. To switch to the official theme, [remove the manually installed copy](USER-GUIDE.md#remove-manually-installed-theme-copies).
+
+## Community reading plugins
+
+Current source builds also support executable [community reading adapters](COMMUNITY-READING-PLUGINS.md). The global switch and per-adapter permissions apply to these packages.
 
 ## Community extension manifests
 

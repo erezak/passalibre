@@ -177,7 +177,7 @@ export function createMetadataNetwork(profile: string, metadataSession: Pick<Ses
       if (id !== 'hardcover') return false
       return run(async () => Boolean(await (await getHardcover()).oauth.getCredential()))
     },
-    connectMetadataPluginWithBrowser(id: unknown) {
+    connectMetadataPluginWithBrowser(id: unknown, authorizeReading = false) {
       if (id !== 'hardcover') throw new Error('Browser sign-in is unavailable for this plugin.')
       return run(async () => {
         if (!configured) throw new Error(unavailable)
@@ -188,12 +188,38 @@ export function createMetadataNetwork(profile: string, metadataSession: Pick<Ses
           if (attempt.signal.aborted) throw new Error('Hardcover sign-in was cancelled.')
           await plugin.checkStorage?.()
           if (attempt.signal.aborted) throw new Error('Hardcover sign-in was cancelled.')
-          await plugin.oauth.signIn(plugin.useCustomCallback())
+          await plugin.oauth.signIn(plugin.useCustomCallback(), authorizeReading)
         } finally {
           signInAttempt = undefined
         }
       })
     },
+    isHardcoverReadingAuthorized() {
+      return run(async () => Boolean(await (await getHardcover()).oauth.getReadingStatusCredential()))
+    },
+    hardcoverReadingService() {
+      const getToken = async () => {
+        const connection = await getHardcover()
+        const credential = await connection.oauth.getReadingStatusCredential()
+        if (!credential) throw new Error('Authorize reading status sync in Hardcover settings first.')
+        return credential()
+      }
+      return run(async () => {
+        if (!configured) throw new Error(unavailable)
+        const service = (await getHardcover()).lookup.readingService(getToken)
+        return {
+          preview: (book: Parameters<typeof service.preview>[0]) => run(async () => {
+            if (!configured) throw new Error(unavailable)
+            const review = await service.preview(book)
+            return { ...review, apply: (direction: Parameters<typeof review.apply>[0]) => run(async () => {
+              if (!configured) throw new Error(unavailable)
+              return review.apply(direction)
+            }) }
+          }),
+        }
+      })
+    },
+
     cancelMetadataPluginSignIn(id: unknown) {
       if (id !== 'hardcover') return
       signInAttempt?.abort()

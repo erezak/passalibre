@@ -14,7 +14,7 @@
     "typecheck": "tsc -p tsconfig.desktop.json --noEmit && tsc -p tsconfig.renderer.json",
     "start": "node scripts/start.cjs",
     "dev": "tsc -p tsconfig.desktop.json && node scripts/build-official-plugins.cjs && vite build && node scripts/start.cjs",
-    "test": "corepack pnpm build && node --experimental-vm-modules --test tests/catalog.test.cjs tests/service.test.cjs tests/startup.test.cjs tests/book-export-metadata.test.cjs tests/cover-download.test.cjs tests/updated-epub-package.test.cjs tests/updated-epub.test.cjs tests/hardcover.test.cjs tests/hardcover-oauth.test.cjs tests/hardcover-credentials.test.cjs tests/android-folder-sync.test.cjs tests/booklane-progress.test.cjs tests/booklane-library-sync.test.cjs tests/booklane-wifi.test.cjs tests/official-plugins.test.cjs",
+    "test": "corepack pnpm build && node --experimental-vm-modules --test tests/catalog.test.cjs tests/service.test.cjs tests/startup.test.cjs tests/book-export-metadata.test.cjs tests/cover-download.test.cjs tests/updated-epub-package.test.cjs tests/updated-epub.test.cjs tests/hardcover.test.cjs tests/hardcover-oauth.test.cjs tests/hardcover-credentials.test.cjs tests/android-folder-sync.test.cjs tests/booklane-progress.test.cjs tests/booklane-library-sync.test.cjs tests/booklane-wifi.test.cjs tests/official-plugins.test.cjs tests/community-plugins.test.cjs",
     "test:desktop": "node --test tests/desktop.smoke.cjs",
     "package:dir": "corepack pnpm build && electron-builder --dir --publish never",
     "package": "corepack pnpm build && electron-builder --publish never",
@@ -30,6 +30,7 @@
     "directories": {
       "output": "release"
     },
+    "asarUnpack": ["dist/desktop/desktop/community-worker.js"],
     "files": [
       "dist/**/*",
       "!dist/desktop/desktop/plugins/**/*",

@@ -1,5 +1,9 @@
 # Passalibre MVP progress
 
+## Community reading adapters and Hardcover status sync
+
+Current source builds add signed community adapters with global opt-in, per-plugin grants, and sandboxed reading event delivery. The official Hardcover plugin adds separate reading authorization and per-book status review and transfer. The updated Hardcover package installs through **Plugins** from the verified package shipped with the source build.
+
 ## Reading dashboard
 
 Current source builds show Continue Reading, Want to Read, Reading, and Finished shelves. A successful built-in EPUB open records recency, and readers can set status in the library or mark a book finished in the reader.

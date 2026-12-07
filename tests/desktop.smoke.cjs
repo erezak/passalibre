@@ -39,7 +39,7 @@ async function installOfficialPlugin(app, settings, id, name) {
       return { canceled: false, filePaths: [file] }
     }
   }, path)
-  await settings.getByRole('button', { name: 'Install from file…' }).click()
+  await settings.getByRole('button', { name: 'Install official plugin from file…' }).click()
   await settings.getByRole('button', { name: 'Disable ' + name, exact: true }).waitFor()
 }
 
@@ -112,7 +112,7 @@ test('metadata lookup fits a zoomed window and its saved proxy handles the conne
     await settings.getByRole('button', { name: 'Test connection' }).click()
     await settings.getByRole('alert').waitFor()
     ok(attempts.some(attempt => /^CONNECT openlibrary\.org:443 HTTP\/1\.[01]$/i.test(attempt)))
-    equal(await settings.getByRole('button', { name: 'Install from file…' }).count(), 0)
+    equal(await settings.getByRole('button', { name: 'Install official plugin from file…' }).count(), 0)
     await settings.getByRole('button', { name: 'Close' }).click()
     const pluginsButton = page.getByRole('button', { name: 'Plugins', exact: true })
     await pluginsButton.click()
