@@ -882,16 +882,7 @@ test('backs up and restores a library and opens the restored workspace', { timeo
   const app = await launchDesktop(profile)
   try {
     await app.evaluate(({ dialog }, destination) => {
-      dialog.showOpenDialog = async (_owner, options) => {
-        if (options.title === 'Select a Passalibre backup folder') {
-          const { readdirSync } = require('node:fs')
-          const { join } = require('node:path')
-          const backup = readdirSync(destination, { withFileTypes: true })
-            .find(entry => entry.isDirectory() && entry.name !== 'original')
-          return { canceled: false, filePaths: [join(destination, backup.name)] }
-        }
-        return { canceled: false, filePaths: [destination] }
-      }
+      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [destination] })
     }, folder)
     const page = await app.firstWindow()
     await page.getByRole('button', { name: /Backup smoke book/ }).waitFor()
@@ -901,10 +892,21 @@ test('backs up and restores a library and opens the restored workspace', { timeo
     await page.getByRole('button', { name: 'Library backup…' }).click()
     const backup = page.getByRole('dialog', { name: 'Library backup' })
     await backup.getByRole('button', { name: 'Back up library…' }).click()
-    await backup.getByText('Backup created.', { exact: false }).waitFor()
+    const created = backup.getByText('Backup created.', { exact: false })
+    await created.waitFor()
+    const source = await created.locator('span').textContent()
+    ok(source)
+    await app.evaluate(({ dialog }, paths) => {
+      dialog.showOpenDialog = async (_owner, options) => ({
+        canceled: false,
+        filePaths: [options.title === 'Select a Passalibre backup folder' ? paths.source : paths.destination],
+      })
+    }, { source, destination: folder })
     await backup.getByRole('button', { name: 'Restore to a new location…' }).click()
     const result = backup.getByText('Restore verified.', { exact: false })
-    await result.waitFor()
+    const error = backup.getByRole('alert')
+    await result.or(error).waitFor()
+    if (await error.count()) throw new Error(await error.textContent())
     restoredProfile = await result.locator('span').textContent()
     ok(restoredProfile && restoredProfile !== profile)
     await app.evaluate(({ app }) => {
