@@ -3,6 +3,7 @@ import { XMLParser, XMLValidator } from 'fast-xml-parser'
 import { epubAccessibilityLabels, maxEpubChapters, parseEpubChapterIndex, parseEpubPercentage,
   type EpubAccessibility, type EpubAccessibilityField, type EpubChapter, type EpubReadingTarget } from '../shared/epub-reader.js'
 import { withEpubPackage } from './epub.js'
+import { linkResolver, rasterTypes, readEpubContent, readEpubContents, readStyleRules, type XmlNode } from './epub-content.js'
 
 const chapterBytes = 1024 * 1024
 const maxChapterText = 120_000
@@ -20,7 +21,7 @@ const skippedTags = new Set([
 ])
 const parser = new XMLParser({
   preserveOrder: true,
-  ignoreAttributes: true,
+  ignoreAttributes: false,
   removeNSPrefix: true,
   transformTagName: name => name.toLowerCase(),
   parseTagValue: false,
@@ -29,7 +30,6 @@ const parser = new XMLParser({
   maxNestedTags: 100,
 })
 
-type XmlNode = Record<string, unknown>
 const list = (value: unknown): unknown[] => value == null ? [] : Array.isArray(value) ? value : [value]
 
 function attr(node: unknown, name: string) {
@@ -74,12 +74,13 @@ function sliceText(value: string, max: number) {
   return value.slice(0, max).replace(/[\uD800-\uDBFF]$/, '')
 }
 
-function readText(bytes: Buffer) {
+function readDocument(bytes: Buffer) {
   const html = child(embeddedDocument(bytes), 'html')
   const body = child(html, 'body')
+  const head = child(html, 'head') ?? []
   if (!body) throw new Error('The EPUB chapter has no text document.')
   const titleParts: string[] = []
-  extractText(child(child(html, 'head'), 'title') ?? [], part => titleParts.push(part), () => {}, () => false)
+  extractText(child(head, 'title') ?? [], part => titleParts.push(part), () => {}, () => false)
   const title = sliceText(trimText(titleParts.join('')), 500) || undefined
 
   const blocks: string[] = []
@@ -104,7 +105,7 @@ function readText(bytes: Buffer) {
   }
   extractText(body, part => pending.push(part), flush, () => truncated)
   flush()
-  return { title, blocks, truncated }
+  return { body, head, title, blocks, truncated }
 }
 
 function accessibilityMetadata(metadata: Record<string, unknown> | undefined, prefix: string) {
@@ -132,15 +133,35 @@ function accessibilityMetadata(metadata: Record<string, unknown> | undefined, pr
   return Object.keys(fields).length ? fields : undefined
 }
 
-function withChapters<T>(file: string, use: (chapters: string[], read: (path: string, limit: number) => Promise<Buffer>,
-  accessibility: () => EpubAccessibility | undefined) => Promise<T>, strict = false) {
+type ReadEntry = (path: string, limit: number) => Promise<Buffer>
+interface ChapterResources {
+  images: Map<string, string>
+  stylesheets: Set<string>
+  nav?: string
+  ncx?: string
+}
+
+function withChapters<T>(file: string, use: (chapters: string[], read: ReadEntry,
+  accessibility: () => EpubAccessibility | undefined, resources: ChapterResources) => Promise<T>, strict = false) {
   return withEpubPackage(file, async ({ book, resolve, read }) => {
     const spine = list(book.spine?.itemref)
     if (spine.length > maxEpubChapters) throw new Error('EPUB contains too many spine entries.')
     const manifest = new Map<string, string>()
+    const resources: ChapterResources = { images: new Map(), stylesheets: new Set() }
+    const tocId = attr(book.spine, 'toc')
     for (const item of list(book.manifest?.item)) {
       const id = attr(item, 'id')
-      if (id && supportedTypes.has(attr(item, 'media-type'))) manifest.set(id, attr(item, 'href'))
+      if (!id) continue
+      const type = attr(item, 'media-type')
+      const href = attr(item, 'href')
+      if (supportedTypes.has(type)) manifest.set(id, href)
+      let path: string | null = null
+      try { if (href) path = resolve(href) } catch { /* Invalid archive reference. */ }
+      if (!path) continue
+      if (rasterTypes.has(type)) resources.images.set(path, type)
+      if (type === 'text/css') resources.stylesheets.add(path)
+      if (supportedTypes.has(type) && attr(item, 'properties').split(/\s+/u).includes('nav')) resources.nav ??= path
+      if (type === 'application/x-dtbncx+xml' && (!tocId || id === tocId)) resources.ncx ??= path
     }
     const chapters: string[] = []
     for (const item of spine) {
@@ -152,25 +173,36 @@ function withChapters<T>(file: string, use: (chapters: string[], read: (path: st
       else if (strict) throw new Error('This EPUB contains an unsupported reading section.')
     }
     if (!chapters.length) throw new Error('This EPUB has no readable text chapters.')
-    return use(chapters, read, () => accessibilityMetadata(book.metadata, attr(book, 'prefix')))
+    return use(chapters, read, () => accessibilityMetadata(book.metadata, attr(book, 'prefix')), resources)
   }, true)
+}
+
+async function readChapter(index: number, chapters: string[], read: ReadEntry,
+  accessibility: EpubAccessibility | undefined, resources: ChapterResources): Promise<EpubChapter> {
+  const path = chapters[index]
+  const { body, head, title, blocks, truncated } = readDocument(await read(path, chapterBytes))
+  const resolveLink = linkResolver(chapters)
+  const rules = await readStyleRules(head, path, read, resources.stylesheets)
+  const rich = await readEpubContent(body, path, index, read, resources.images, resolveLink, rules)
+  const contents = await readEpubContents(resources.nav, resources.ncx, read, embeddedDocument, resolveLink)
+  return {
+    index, total: chapters.length, title, blocks, truncated: truncated || rich.truncated,
+    ...(rich.content.length ? { content: rich.content } : {}), ...(contents.length ? { contents } : {}),
+    ...(accessibility ? { accessibility } : {}),
+  }
 }
 
 export async function readEpubChapter(file: string, chapterIndex: number): Promise<EpubChapter> {
   const index = parseEpubChapterIndex(chapterIndex)
-  return withChapters(file, async (chapters, read, accessibility) => {
+  return withChapters(file, async (chapters, read, accessibility, resources) => {
     if (index >= chapters.length) throw new Error('The requested EPUB chapter is unavailable.')
-    const fields = accessibility()
-    return {
-      index, total: chapters.length, ...readText(await read(chapters[index], chapterBytes)),
-      ...(fields ? { accessibility: fields } : {}),
-    }
+    return readChapter(index, chapters, read, accessibility(), resources)
   })
 }
 
 export async function readEpubAtPercentage(file: string, percentage: number): Promise<EpubReadingTarget> {
   const percent = parseEpubPercentage(percentage)
-  return withChapters(file, async (chapters, read, accessibility) => {
+  return withChapters(file, async (chapters, read, accessibility, resources) => {
     // The endpoints can open directly without scanning the book.
     let index = percent === 100 ? chapters.length - 1 : 0
     let fraction = percent === 100 ? 1 : 0
@@ -183,7 +215,7 @@ export async function readEpubAtPercentage(file: string, percentage: number): Pr
         const content = await read(path, chapterBytes)
         bytes += content.byteLength
         if (bytes > maxScannedBytes) throw new Error(limit)
-        const section = readText(content)
+        const section = readDocument(content)
         lengths.push(section.blocks.reduce((length, block) => length + block.length, 0))
       }
       const total = lengths.reduce((sum, length) => sum + length, 0)
@@ -199,12 +231,7 @@ export async function readEpubAtPercentage(file: string, percentage: number): Pr
         start += length
       }
     }
-    const fields = accessibility()
-    return {
-      chapter: { index, total: chapters.length, ...readText(await read(chapters[index], chapterBytes)),
-        ...(fields ? { accessibility: fields } : {}) },
-      fraction,
-    }
+    return { chapter: await readChapter(index, chapters, read, accessibility(), resources), fraction }
   })
 }
 
@@ -214,7 +241,7 @@ export function booklaneSection(file: string, location: { index: number } | { di
     if ('index' in location) {
       if (location.index >= chapters.length) return undefined
       const bytes = await read(chapters[location.index], chapterBytes)
-      readText(bytes)
+      readDocument(bytes)
       return { index: location.index, digest: digest(bytes) }
     }
     if (chapters.length > maxScannedChapters) return undefined
@@ -226,7 +253,7 @@ export function booklaneSection(file: string, location: { index: number } | { di
       if (scanned > maxScannedBytes) return undefined
       if (digest(bytes) !== location.digest) continue
       if (match !== undefined) return undefined
-      readText(bytes)
+      readDocument(bytes)
       match = index
     }
     return match === undefined ? undefined : { index: match, digest: location.digest }
@@ -245,7 +272,7 @@ export function readEpubForPrint(file: string) {
       const chapter = await read(path, chapterBytes)
       bytes += chapter.byteLength
       if (bytes > maxScannedBytes) throw new Error(limit)
-      const section = readText(chapter)
+      const section = readDocument(chapter)
       if (!section.blocks.length) continue
       textLength += section.blocks.reduce((length, block) => length + block.length, section.title?.length ?? 0)
       blocks += section.blocks.length

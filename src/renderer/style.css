@@ -395,5 +395,49 @@ button:focus-visible, input:focus-visible, select:focus-visible, .divider:focus-
   .toolbar .action-dropdown-items { inset-inline: 0 auto; }
 }
 
-.book-series-heading { inset-inline: 0; }
+.book-series-heading { inset-inline: 0; display: flex; align-items: center; gap: 12px; min-height: 36px; }
 .book-series-heading h2 { margin: 0; font-size: 1.1rem; line-height: 32px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.book-series-heading .outline { flex-shrink: 0; }
+.series-order-fields { margin: 0; padding: 0; border: 0; min-width: 0; }
+.series-renumber { display: flex; align-items: center; gap: 8px; }
+.series-order-list { list-style: none; margin: 12px 0 0; padding: 0; }
+.series-order-list li { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 10px 0; border-top: 1px solid var(--border); }
+.series-order-list li[draggable="true"] { cursor: grab; }
+.series-order-list li > div { flex: 1 1 12rem; overflow-wrap: anywhere; }
+.series-order-list small { display: block; color: var(--muted); }
+.series-order-list input { display: block; width: 8ch; }
+.series-order-list button[aria-disabled="true"] { opacity: .45; cursor: default; }
+
+.series-order-announcement { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+.reader-dialog .dialog-body { overflow-anchor: none; }
+.reader-dialog .reader-chapter { font-size: var(--reader-size, 18px); line-height: var(--reader-spacing, 1.65); }
+.reader-size-small { --reader-size: 16px; }
+.reader-size-large { --reader-size: 22px; }
+.reader-size-extra-large { --reader-size: 27px; }
+.reader-spacing-compact { --reader-spacing: 1.4; }
+.reader-spacing-wide { --reader-spacing: 2; }
+.reader-theme-paper .dialog-body { background: #fbf0da; color: #302618; }
+.reader-theme-night .dialog-body { background: #171a1d; color: #ece8df; }
+.reader-formatted p { white-space: normal; }
+.reader-formatted img { max-inline-size: 100%; block-size: auto; vertical-align: middle; }
+.reader-formatted figure { margin: 1em 0; }
+.reader-formatted figcaption { margin-top: .4em; font-size: .88em; }
+.reader-formatted blockquote { margin-inline: 1em; padding-inline-start: 1em; border-inline-start: 2px solid currentColor; }
+.reader-formatted pre { max-width: 100%; overflow-x: auto; }
+.reader-formatted table { display: block; overflow-x: auto; border-collapse: collapse; margin-block: 1em; }
+.reader-formatted :is(td, th) { border: 1px solid currentColor; padding: .35em .55em; text-align: start; }
+.reader-align-left { text-align: left; }
+.reader-align-right { text-align: right; }
+.reader-align-center { text-align: center; }
+.reader-align-justify { text-align: justify; }
+.reader-link { padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: start; text-decoration: underline; cursor: pointer; }
+.reader-contents { list-style: none; padding: 0; }
+.reader-contents li { margin-block: .5em; }
+.reader-settings { display: grid; gap: 12px; }
+.reader-settings label { display: grid; grid-template-columns: minmax(7em, 1fr) minmax(0, 1fr); align-items: center; gap: 8px; }
+.reader-weight-normal { font-weight: normal; }
+.reader-weight-bold { font-weight: bold; }
+.reader-font-normal { font-style: normal; }
+.reader-font-italic { font-style: italic; }
+.reader-font-oblique { font-style: oblique; }

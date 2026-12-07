@@ -1,8 +1,13 @@
 # Passalibre MVP progress
 
-## Series grouping
+## Reflowable EPUB reader
 
-Current source builds can group the cover grid by series. The catalog returns group sizes for matching books, and the grid keeps loading covers by page. Workspace tabs and saved views remember the setting.
+Current source builds render formatted chapters with images, tables, footnotes, and book-provided contents. Reading preferences are stored locally. The app keeps a chapter location when text reflows and falls back to extracted text for sections without supported rich content.
+
+
+## Series grouping and order
+
+Current source builds can group the cover grid by series. The catalog returns group sizes for matching books, and the grid keeps loading covers by page. Workspace tabs and saved views remember the setting. From a series heading, edit individual numbers or preview and save consecutive numbering for the full series.
 
 
 This is a historical implementation log. Statements about planned or remaining work describe the project at the time each slice was recorded; they are not current status. For present capabilities and limitations, see the [README](../README.md), [roadmap](ROADMAP.md), and [limitations](LIMITATIONS.md).

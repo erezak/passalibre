@@ -132,6 +132,8 @@ def write_epub(file, image, index, title, author):
 
     picture = BytesIO()
     image.save(picture, format="PNG", optimize=True)
+    detail = BytesIO()
+    image.crop((0, image.height // 3, image.width, image.height * 2 // 3)).save(detail, format="PNG", optimize=True)
     headings = ("The brass key", "The old pump", "A map of the orchard") if title == "The Orchard Key" else (title,)
     names = [f"section-{i}.xhtml" for i in range(len(headings))]
     manifest = "".join(f'<item id="s{i}" href="{name}" media-type="application/xhtml+xml"/>'
@@ -150,6 +152,8 @@ def write_epub(file, image, index, title, author):
     <manifest>
       <item id="art" href="cover.png" media-type="image/png" properties="cover-image"/>
       <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
+      <item id="chapter-style" href="chapter.css" media-type="text/css"/>
+      <item id="detail" href="illustration.png" media-type="image/png"/>
       {manifest}
     </manifest>
     <spine>{spine}</spine>
@@ -160,13 +164,21 @@ def write_epub(file, image, index, title, author):
         book.writestr("META-INF/container.xml", CONTAINER)
         book.writestr("book.opf", opf)
         book.writestr("cover.png", picture.getvalue())
+        book.writestr("illustration.png", detail.getvalue())
+        book.writestr("chapter.css", "figcaption { text-align: center; font-style: italic; }")
         book.writestr("nav.xhtml", f"{XHTML}<head><title>Contents</title></head>"
                                   f'<body><nav epub:type="toc"><ol>{links}</ol></nav></body></html>')
         for i, (name, heading) in enumerate(zip(names, headings)):
             paragraphs = PASSAGES[i:] if len(headings) > 1 else (f"A short story by {author}.",)
             body = "".join(f"<p>{escape(paragraph)}</p>" for paragraph in paragraphs)
+            if i == 0 and len(headings) > 1:
+                first, remainder = body.split("</p>", 1)
+                body = (first + '<sup><a href="#key-note">1</a></sup></p>'
+                        '<figure><img src="illustration.png" alt="A brass key outlined in gold"/>'
+                        '<figcaption>The brass key Nell found by the orchard wall.</figcaption></figure>'
+                        + remainder + '<aside id="key-note"><p><em>1.</em> The key was small enough to fit in her palm.</p></aside>')
             label = escape(heading)
-            book.writestr(name, f"{XHTML}<head><title>{label}</title></head>"
+            book.writestr(name, f'{XHTML}<head><title>{label}</title><link rel="stylesheet" href="chapter.css"/></head>'
                                f"<body>{body}</body></html>")
 
 

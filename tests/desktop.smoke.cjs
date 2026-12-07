@@ -215,7 +215,7 @@ test('opens a saved filtered view after restarting Electron', { timeout: 90_000 
   try {
     catalog.createBook({ title: 'Harbor Atlas', authors: ['Iona Bell'], additional: { tags: ['Sea'], series: 'Coastal Maps', seriesIndex: 2 } })
     catalog.createBook({ title: 'Field Atlas', authors: ['Iona Bell'], additional: { tags: ['Land'] } })
-    catalog.createBook({ title: 'After the Tide', authors: ['Iona Bell'], additional: { tags: ['Sea'] } })
+    catalog.createBook({ title: 'After the Tide', authors: ['Iona Bell'], additional: { tags: ['Sea'], series: 'Coastal Maps', seriesIndex: 2.5 } })
   } finally {
     catalog.close()
   }
@@ -226,7 +226,7 @@ test('opens a saved filtered view after restarting Electron', { timeout: 90_000 
   }
   const expectOnlyHarbor = async page => {
     await page.getByRole('button', { name: /Harbor Atlas Iona Bell/ }).waitFor()
-    equal(await page.getByRole('list', { name: 'Books' }).getByRole('button').count(), 1)
+    equal(await page.getByRole('list', { name: 'Books' }).locator('li[data-index] button').count(), 1)
   }
   await visit(async page => {
     await page.getByRole('searchbox', { name: 'Search library' }).fill('Atlas')
@@ -240,6 +240,18 @@ test('opens a saved filtered view after restarting Electron', { timeout: 90_000 
     await page.getByRole('combobox', { name: 'Group books' }).selectOption('series')
     await page.getByRole('heading', { name: 'Coastal Maps', exact: true }).waitFor()
     await expectOnlyHarbor(page)
+
+    await page.getByRole('button', { name: 'Edit series order', exact: true }).click()
+    const order = page.getByRole('dialog', { name: 'Edit series order' })
+    equal(await order.getByRole('textbox', { name: 'New number for After the Tide' }).inputValue(), '2.5')
+    await order.getByRole('checkbox', { name: 'Renumber consecutively from 1' }).check()
+    await order.getByRole('button', { name: 'Move After the Tide up', exact: true }).click()
+    await order.getByText('After the Tide moved to position 1 of 2.', { exact: true }).waitFor()
+    await order.getByRole('button', { name: 'Save series order', exact: true }).click()
+    await order.waitFor({ state: 'hidden' })
+    await page.getByRole('button', { name: 'Edit series order', exact: true }).click()
+    equal(await order.getByRole('textbox', { name: 'New number for After the Tide' }).inputValue(), '1')
+    await order.getByRole('button', { name: 'Cancel', exact: true }).click()
     await page.getByRole('button', { name: 'List', exact: true }).click()
     await page.getByRole('combobox', { name: 'Sort books' }).selectOption('title-desc')
     await expectOnlyHarbor(page)
@@ -346,7 +358,12 @@ test('desktop imports, edits, reopens and replaces an EPUB', { timeout: 90_000 }
   await writeFile(join(extensions, 'broken.json'), '{')
   const first = join(folder, 'first.epub')
   const second = join(folder, 'second.epub')
-  await makeEpub(first)
+  await makeEpub(first, { extra: {
+    'EPUB/chapter.xhtml': '<html xmlns="http://www.w3.org/1999/xhtml"><head><title>Chapter</title></head>' +
+      '<body><p>The library door opened.</p><figure><img src="cover%20art.png" alt="Orchard illustration"/>' +
+      '<figcaption>The orchard.</figcaption></figure><p><a href="#note">Read note</a></p>' +
+      '<table><tbody><tr><th>Key</th><td>Brass</td></tr></tbody></table><aside id="note">A note.</aside></body></html>',
+  } })
   await makeEpub(second, { title: 'A Different Shelf', authors: ['Lea Ash'] })
 
   const launch = () => launchDesktop(profile)
@@ -378,6 +395,17 @@ test('desktop imports, edits, reopens and replaces an EPUB', { timeout: 90_000 }
     await page.keyboard.press('v')
     const reader = page.getByRole('dialog', { name: 'EPUB reader' })
     await reader.getByText('The library door opened.', { exact: true }).waitFor()
+    await reader.getByRole('img', { name: 'Orchard illustration' }).evaluate(image => image.decode())
+    await reader.getByRole('cell', { name: 'Brass', exact: true }).waitFor()
+    await reader.getByRole('button', { name: 'Contents', exact: true }).click()
+    await page.getByRole('dialog', { name: 'Contents', exact: true }).getByRole('button', { name: 'Chapter', exact: true }).click()
+    await reader.getByRole('link', { name: 'Read note', exact: true }).click()
+    await reader.getByRole('button', { name: 'Back to previous location', exact: true }).click()
+    await reader.getByRole('button', { name: 'Reading settings', exact: true }).click()
+    const preferences = page.getByRole('dialog', { name: 'Reading settings', exact: true })
+    await preferences.getByLabel('Text size').selectOption('large')
+    await preferences.getByRole('button', { name: 'Done', exact: true }).click()
+    equal(await reader.locator('.reader-chapter').evaluate(node => getComputedStyle(node).fontSize), '22px')
     await reader.getByRole('button', { name: 'Go to percentage…' }).click()
     const jump = page.getByRole('dialog', { name: 'Go to percentage' })
     await jump.getByRole('spinbutton', { name: 'Book percentage' }).fill('50')

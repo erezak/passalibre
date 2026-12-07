@@ -1,11 +1,13 @@
 import type { BooklaneMatch, BooklanePosition } from '../shared/booklane-progress'
 import { bookIdPattern } from '../shared/contracts'
 import { maxEpubChapters } from '../shared/epub-reader'
+import { validReaderAnchor, type ReaderAnchor } from './reader-layout'
 
 export interface ReaderPosition {
   index: number
   sourceKey: string
   scrollTop: number
+  anchor?: ReaderAnchor
 }
 
 interface SavedPosition extends ReaderPosition {
@@ -14,16 +16,17 @@ interface SavedPosition extends ReaderPosition {
 
 const storageKey = 'passalibre.reader-positions.v1'
 const maxPositions = 500
-const maxStorageLength = 100_000
+const maxStorageLength = 160_000
 const maxScrollTop = 10_000_000
 
 function validPosition(value: unknown): value is SavedPosition {
   if (!value || typeof value !== 'object') return false
-  const { id, index, sourceKey, scrollTop } = value as SavedPosition
+  const { id, index, sourceKey, scrollTop, anchor } = value as SavedPosition
   return typeof id === 'string' && bookIdPattern.test(id) &&
     Number.isInteger(index) && index >= 0 && index < maxEpubChapters &&
     typeof sourceKey === 'string' && /^[a-f0-9]{64}$/.test(sourceKey) &&
-    Number.isInteger(scrollTop) && scrollTop >= 0 && scrollTop <= maxScrollTop
+    Number.isInteger(scrollTop) && scrollTop >= 0 && scrollTop <= maxScrollTop &&
+    (anchor === undefined || validReaderAnchor(anchor))
 }
 
 function loadPositions(): SavedPosition[] {
@@ -47,7 +50,8 @@ export function snapshotReaderPositions() {
   function unchanged(id: string, current: Map<string, SavedPosition>) {
     const before = byId.get(id)
     const after = current.get(id)
-    return before?.sourceKey === after?.sourceKey && before?.index === after?.index && before?.scrollTop === after?.scrollTop
+    return before?.sourceKey === after?.sourceKey && before?.index === after?.index && before?.scrollTop === after?.scrollTop &&
+      before?.anchor?.block === after?.anchor?.block && before?.anchor?.fraction === after?.anchor?.fraction
   }
   return {
     positions: positions.map(({ id, sourceKey, index }) => ({ id, sha256: sourceKey, section: index })),
@@ -87,14 +91,14 @@ export function applyBooklanePositions(matches: BooklaneMatch[]) {
   return updates.length
 }
 
-export function saveReaderPosition(id: string, index: number, sourceKey: string, top: number) {
+export function saveReaderPosition(id: string, index: number, sourceKey: string, top: number, anchor?: ReaderAnchor) {
   const scrollTop = Math.max(0, Math.min(maxScrollTop, Math.round(top)))
-  const position = { id, index, sourceKey, scrollTop }
+  const position = { id, index, sourceKey, scrollTop, anchor }
   if (!validPosition(position)) return
   try {
     const positions = loadPositions().filter(saved => saved.id !== id)
       .slice(0, maxPositions - 1)
-      .map(({ id, index, sourceKey, scrollTop }) => ({ id, index, sourceKey, scrollTop }))
+      .map(({ id, index, sourceKey, scrollTop, anchor }) => ({ id, index, sourceKey, scrollTop, anchor }))
     window.localStorage.setItem(storageKey, JSON.stringify([position, ...positions]))
   } catch {
     // Reading remains available when workspace storage is unavailable.
