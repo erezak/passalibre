@@ -101,7 +101,7 @@ export async function deliverCommunityEvent(endpoint: string, body: string, sign
   if (!address || addresses.some(item => special.check(item.address))) throw new Error('Community endpoints must resolve to public addresses.')
   await new Promise<void>((resolve, reject) => {
     const outgoing = request(target, {
-      method: 'POST', agent: false, signal, family: 4, autoSelectFamily: false,
+      method: 'POST', agent: false, signal, family: 4,
       lookup: (_hostname, _options, callback) => callback(null, address, 4),
       headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) },
     }, response => {
