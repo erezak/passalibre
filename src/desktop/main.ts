@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { appendFile } from 'node:fs/promises'
+import { appendFile, lstat, readFile } from 'node:fs/promises'
 import { basename, extname, join } from 'node:path'
 import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, safeStorage, session, shell } from 'electron'
 import { CoverCache } from './cover-cache.js'
@@ -21,6 +21,7 @@ import { bookCopyFilename } from '../library/book-storage.js'
 import { bookIdPattern, isBookFormat, parseBookEditRequest, parseBookExportRequest, parseBookFilterOptionRequest, parseBookFilters, parseBookFormatSelection, parseBookMetadata, parseBookPageRequest, parseSeriesOrderEntries, parseSeriesOrderName, parseTrashIds, type ImportResult } from '../shared/contracts.js'
 import { parseMetadataLookupRequest, parseOpenLibraryId } from '../shared/metadata-lookup.js'
 import { parseEpubChapterIndex, parseEpubPercentage } from '../shared/epub-reader.js'
+import { parsePortableWorkspace, portableWorkspaceFile, portableWorkspaceLimit } from '../shared/library-backup.js'
 import { parseBulkMetadataChange } from '../shared/bulk-metadata.js'
 import { rendererScheme, rendererUrl, serveRenderer } from './renderer-protocol.js'
 import { serveTheme, themeScheme } from './theme-protocol.js'
@@ -385,6 +386,48 @@ function registerHandlers(client: LibraryClient) {
   handlePlugin('preview-android-sync', 'android-folder-sync', async (serial, folder, ids) =>
     (await getFolderSync()).preview(serial, folder, ids === undefined ? undefined : parseTrashIds(ids)))
   handlePlugin('apply-android-sync', 'android-folder-sync', async token => (await getFolderSync()).apply(token))
+  let restoredProfile: string | undefined
+
+  async function chooseBackupFolder(owner: BrowserWindow, title: string, createDirectory = false) {
+    const result = await dialog.showOpenDialog(owner, {
+      title, properties: createDirectory ? ['openDirectory', 'createDirectory'] : ['openDirectory'],
+    })
+    return result.canceled ? undefined : result.filePaths[0]
+  }
+
+  handle('create-library-backup', state => {
+    const workspace = parsePortableWorkspace(state)
+    return withFilePicker(async owner => {
+      const parent = await chooseBackupFolder(owner, 'Choose a destination for your library backup', true)
+      return parent ? client.call('createLibraryBackup', parent, workspace) : null
+    })
+  })
+  handle('restore-library-backup', () => withFilePicker(async owner => {
+    const source = await chooseBackupFolder(owner, 'Select a Passalibre backup folder')
+    if (!source) return null
+    const parent = await chooseBackupFolder(owner, 'Choose a location for the restored library', true)
+    if (!parent) return null
+    restoredProfile = await client.call('restoreLibraryBackup', source, parent)
+    return restoredProfile
+  }))
+  handle('restored-workspace', async () => {
+    if (!customProfile) return null
+    const path = join(profile, portableWorkspaceFile)
+    const info = await lstat(path).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') return undefined
+      throw error
+    })
+    if (!info) return null
+    if (!info.isFile() || info.size > portableWorkspaceLimit) throw new Error('Invalid restored workspace file.')
+    return parsePortableWorkspace(JSON.parse(await readFile(path, 'utf8')))
+  })
+  handle('open-restored-library', () => {
+    if (!restoredProfile) throw new Error('Restore a library first.')
+    const args = process.argv.slice(1).filter(arg => !arg.startsWith('--user-data-dir='))
+    app.relaunch({ args: [...args, `--user-data-dir=${restoredProfile}`] })
+    app.quit()
+  })
+
   handle('import-books', async () => (await withFilePicker(async owner => {
     const { canceled, filePaths } = await dialog.showOpenDialog(owner, {
       title: 'Import EPUB books',

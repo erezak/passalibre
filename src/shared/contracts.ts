@@ -392,6 +392,10 @@ export interface DesktopApi {
   previewAndroidSync(serial: string, folder: string, ids?: string[]): Promise<AndroidSyncPreview>
   applyAndroidSync(token: string): Promise<AndroidSyncResult>
   workspace(): Promise<Workspace>
+  createLibraryBackup(state: Record<string, string>): Promise<string | null>
+  restoreLibraryBackup(): Promise<string | null>
+  restoredWorkspace(): Promise<Record<string, string> | null>
+  openRestoredLibrary(): Promise<void>
   bookPage(query: string, offset: number, sort?: BookSort, filters?: BookFilters): Promise<BookPage>
   bookFilterOptions(field: BookFilterField, query: string): Promise<BookFilterOption[]>
   seriesOrder(name: string): Promise<SeriesOrderBook[]>

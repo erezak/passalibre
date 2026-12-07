@@ -866,3 +866,67 @@ test('Plugins updates an older Lamp-lit Library install without enabling it', { 
     await app.close()
   }
 })
+
+test('backs up and restores a library and opens the restored workspace', { timeout: 90_000 }, async t => {
+  const folder = await mkdtemp(join(tmpdir(), 'passalibre-backup-desktop-'))
+  t.after(() => rm(folder, { recursive: true, force: true }))
+  const profile = join(folder, 'original')
+  const catalog = await Catalog.open(join(profile, 'library'))
+  try {
+    catalog.createBook({ title: 'Backup smoke book', authors: ['Ada Grove'] })
+  } finally {
+    catalog.close()
+  }
+
+  let restoredProfile
+  const app = await launchDesktop(profile)
+  try {
+    await app.evaluate(({ dialog }, destination) => {
+      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [destination] })
+    }, folder)
+    const page = await app.firstWindow()
+    await page.getByRole('button', { name: /Backup smoke book/ }).waitFor()
+    await page.getByRole('button', { name: 'New tab', exact: true }).click()
+    await page.getByRole('tab', { name: 'Library 1', selected: true }).waitFor()
+    await page.getByRole('button', { name: 'Settings', exact: true }).click()
+    await page.getByRole('button', { name: 'Library backup…' }).click()
+    const backup = page.getByRole('dialog', { name: 'Library backup' })
+    await backup.getByRole('button', { name: 'Back up library…' }).click()
+    const created = backup.getByText('Backup created.', { exact: false })
+    await created.waitFor()
+    const source = await created.locator('span').textContent()
+    ok(source)
+    await app.evaluate(({ dialog }, paths) => {
+      dialog.showOpenDialog = async (_owner, options) => ({
+        canceled: false,
+        filePaths: [options.title === 'Select a Passalibre backup folder' ? paths.source : paths.destination],
+      })
+    }, { source, destination: folder })
+    await backup.getByRole('button', { name: 'Restore to a new location…' }).click()
+    const result = backup.getByText('Restore verified.', { exact: false })
+    const error = backup.getByRole('alert')
+    await result.or(error).waitFor()
+    if (await error.count()) throw new Error(await error.textContent())
+    restoredProfile = await result.locator('span').textContent()
+    ok(restoredProfile && restoredProfile !== profile)
+    await app.evaluate(({ app }) => {
+      const quit = app.quit
+      app.relaunch = options => { globalThis.restoredRelaunch = options }
+      app.quit = () => { app.quit = quit }
+    })
+    await backup.getByRole('button', { name: 'Restart into restored library' }).click()
+    const args = await app.evaluate(() => globalThis.restoredRelaunch.args)
+    deepEqual(args.filter(arg => arg.startsWith('--user-data-dir=')), [`--user-data-dir=${restoredProfile}`])
+  } finally {
+    await app.close()
+  }
+
+  const restored = await launchDesktop(restoredProfile)
+  try {
+    const page = await restored.firstWindow()
+    await page.getByRole('button', { name: /Backup smoke book/ }).waitFor()
+    await page.getByRole('tab', { name: 'Library 1', selected: true }).waitFor()
+  } finally {
+    await restored.close()
+  }
+})

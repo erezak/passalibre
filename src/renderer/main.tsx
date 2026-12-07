@@ -11,6 +11,7 @@ import { EpubReader } from './epub-reader'
 import { BulkMetadata } from './bulk-metadata'
 import { BookConversion } from './book-conversion'
 import type { BulkMetadataChange } from '../shared/bulk-metadata'
+import { LibraryBackup, loadRestoredWorkspace } from './library-backup'
 import { NetworkSettings } from './network-settings'
 import { PluginsDialog } from './plugins-dialog'
 import { BooklaneSettings } from './booklane-settings'
@@ -410,6 +411,7 @@ function App({ api }: { api: DesktopApi }) {
   const [seriesToEdit, setSeriesToEdit] = useState<string>()
   const [bulkEdit, setBulkEdit] = useState<string[]>()
   const [pluginsOpen, setPluginsOpen] = useState(false)
+  const [backupOpen, setBackupOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [booklaneOpen, setBooklaneOpen] = useState(false)
   const [booklaneSyncOpen, setBooklaneSyncOpen] = useState(false)
@@ -511,7 +513,7 @@ function App({ api }: { api: DesktopApi }) {
   }, [activeTab.id, api, selected, refresh, trashOpen])
 
   useEffect(() => {
-    if (!selected || trashOpen || checked || reader || downloadTarget || coverTarget || conversionTarget || settingsOpen || pluginSettings) return
+    if (!selected || trashOpen || checked || reader || downloadTarget || coverTarget || conversionTarget || settingsOpen || backupOpen || pluginSettings) return
     function shortcut(event: globalThis.KeyboardEvent) {
       if (event.defaultPrevented || event.repeat || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
       if (event.key !== 'e' && event.key !== 'v') return
@@ -528,7 +530,7 @@ function App({ api }: { api: DesktopApi }) {
     }
     window.addEventListener('keydown', shortcut)
     return () => window.removeEventListener('keydown', shortcut)
-  }, [selected, trashOpen, checked, detailsId, reader, downloadTarget, coverTarget, conversionTarget, settingsOpen, pluginSettings, book?.title])
+  }, [selected, trashOpen, checked, detailsId, reader, downloadTarget, coverTarget, conversionTarget, settingsOpen, backupOpen, pluginSettings, book?.title])
 
   useEffect(() => {
     const keep = new Set([...session.tabs, ...session.closed].map(tab => tab.id))
@@ -1174,7 +1176,9 @@ function App({ api }: { api: DesktopApi }) {
       {filtersOpen && <LibraryFilters filters={filters} initialBrowse={browseFilter} loadOptions={api.bookFilterOptions} apply={applyFilters} close={() => setFiltersOpen(false)} />}
       {savedViewsOpen && <SavedViewsDialog views={savedViews} active={{ query, filters, sort, view, groupBySeries: activeTab.groupBySeries }}
         canOpen={hasTabSpace(session)} change={changeSavedViews} open={openSavedView} close={() => setSavedViewsOpen(false)} />}
-      {settingsOpen && <NetworkSettings api={api} close={() => setSettingsOpen(false)} />}
+      {settingsOpen && <NetworkSettings api={api} close={() => setSettingsOpen(false)}
+        openBackup={() => { setSettingsOpen(false); setBackupOpen(true) }} />}
+      {backupOpen && <LibraryBackup api={api} close={() => setBackupOpen(false)} />}
       {pluginsOpen && <PluginsDialog api={api} close={() => setPluginsOpen(false)} openPlugin={setPluginSettings}
         officialPlugins={officialPlugins} pluginsLoadFailed={pluginsLoadFailed} refreshPlugins={refreshPluginWorkspace}
         openAndroidSync={() => setAndroidSyncOpen(true)} openBooklane={() => setBooklaneOpen(true)} />}
@@ -1198,7 +1202,13 @@ function App({ api }: { api: DesktopApi }) {
 
 const root = document.getElementById('root')!
 if (window.passalibre) {
-  createRoot(root).render(<App api={window.passalibre} />)
+  const api = window.passalibre
+  const mount = () => createRoot(root).render(<App api={api} />)
+  if (typeof api.restoredWorkspace === 'function') {
+    void loadRestoredWorkspace(api).catch(() => {
+      console.warn('Could not initialize the restored reading workspace.')
+    }).then(mount)
+  } else mount()
 } else {
   root.querySelector('[role=status]')!.textContent = 'Passalibre could not connect to the local library. Restart the app and check application.log if the problem persists.'
 }

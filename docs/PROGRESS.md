@@ -1,5 +1,10 @@
 # Passalibre MVP progress
 
+## Library backup and restore
+
+Current source builds can back up the catalog, managed files, and portable reading and workspace state. Restore verifies the backup in a separate profile before offering to open it.
+
+
 ## Reflowable EPUB reader
 
 Current source builds render formatted chapters with images, tables, footnotes, and book-provided contents. Reading preferences are stored locally. The app keeps a chapter location when text reflows and falls back to extracted text for sections without supported rich content.

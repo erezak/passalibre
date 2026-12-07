@@ -160,6 +160,12 @@ The `library` folder and `application.log` live in Passalibre’s application da
 
 The library contains `catalog.sqlite` and `books/`, plus `extensions/` if you have manually installed community extensions.
 
+In current source builds, choose **Settings → Library backup**. Choose **Back up library…** and select a destination. The app creates a new folder containing the catalog, managed books, community extensions, and portable workspace state. Keep the whole folder together.
+
+Choose **Restore to a new location…**, select the backup folder, and select a destination for the restored profile. The app verifies the backup before reporting success. **Restart into restored library** opens that profile. To reopen it on later launches, start Passalibre with `--user-data-dir="<restored profile folder>"`. An ordinary launch opens the default profile.
+
+The backup includes saved views, workspace tabs, reading positions, and reader appearance. It excludes credentials, network configuration, official plugin installs, and unindexed older format revisions. Preview 6 uses the manual procedure below.
+
 Quit Passalibre before copying the entire `library` folder. To move it to another Passalibre profile, locate that profile's library folder the same way, quit the app, and rename the destination's existing `library` folder to keep a backup. Place the copied folder there under the name `library` and reopen Passalibre to verify your books. Paths to books are relative to the library folder. Treat `books/` as managed storage and keep personal files outside it.
 
 New libraries store EPUBs at `books/<first listed author>/<title> [<book ID>]/book.epub`. Each book has its own directory. Books without an author use `Unknown Author`. The stored path is set from the author and title at import and stays stable when you edit the displayed metadata.

@@ -441,3 +441,6 @@ button:focus-visible, input:focus-visible, select:focus-visible, .divider:focus-
 .reader-font-normal { font-style: normal; }
 .reader-font-italic { font-style: italic; }
 .reader-font-oblique { font-style: oblique; }
+
+.library-backup-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.library-backup-result span { overflow-wrap: anywhere; }
