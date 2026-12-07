@@ -9,6 +9,7 @@ import { managedBookPath } from './book-storage.js'
 
 const manifestFile = 'manifest.json'
 const catalogFile = 'library/catalog.sqlite'
+const libraryPrefix = 'library/'
 const format = 'passalibre-library-backup'
 const maxManifestBytes = 128 * 1024 * 1024
 const maxEntries = 250_000
@@ -84,8 +85,8 @@ async function readJson(root: string, entry: string, maxBytes: number): Promise<
 }
 
 async function copyEntry(source: string, destination: string | undefined, entry: string,
-  expected?: Pick<BackupEntry, 'bytes' | 'sha256'>): Promise<BackupEntry> {
-  const { handle, before } = await regularFile(source, entry)
+  expected?: Pick<BackupEntry, 'bytes' | 'sha256'>, sourceEntry = entry): Promise<BackupEntry> {
+  const { handle, before } = await regularFile(source, sourceEntry)
   try {
     const file = destination && join(destination, ...fileParts(entry))
     if (file) await mkdir(dirname(file), { recursive: true, mode: 0o700 })
@@ -126,7 +127,7 @@ async function copyEntry(source: string, destination: string | undefined, entry:
   }
 }
 
-function catalogEntries(root: string, fileRoot = root): BackupEntry[] {
+function catalogEntries(root: string, booksFolder = join(root, 'library', 'books')): BackupEntry[] {
   const database = new DatabaseSync(join(root, catalogFile), { readOnly: true })
   try {
     database.exec('PRAGMA trusted_schema = OFF; PRAGMA query_only = ON;')
@@ -164,9 +165,9 @@ function catalogEntries(root: string, fileRoot = root): BackupEntry[] {
           typeof row.sha256 !== 'string' || !sha256Pattern.test(row.sha256)) {
         throw new Error('This backup contains an invalid catalog file record.')
       }
-      const books = join(fileRoot, 'library', 'books')
-      const { file } = managedBookPath(books, row.id, row.storage_path, 'existing', row.format, row.file_revision)
-      entries.push({ path: relative(fileRoot, file).split(sep).join('/'), bytes: row.byte_length, sha256: row.sha256 })
+      const { file } = managedBookPath(booksFolder, row.id, row.storage_path, 'existing', row.format, row.file_revision)
+      const path = `library/books/${relative(booksFolder, file).split(sep).join('/')}`
+      entries.push({ path, bytes: row.byte_length, sha256: row.sha256 })
     }
     return entries
   } finally {
@@ -179,11 +180,12 @@ function isExtensionFile(path: string) {
 }
 
 async function extensionEntries(root: string) {
-  const folder = join(root, 'library', 'extensions')
+  const folder = join(root, 'extensions')
   const entries = []
   try {
     if (!(await lstat(folder)).isDirectory()) throw new Error('The extensions folder cannot be a symbolic link.')
     for (const entry of await readdir(folder, { withFileTypes: true })) {
+      if (entry.isSymbolicLink()) throw new Error('Backup files cannot use symbolic links.')
       const name = `library/extensions/${entry.name}`
       if (entry.isDirectory() && /^[a-z0-9][a-z0-9.-]*$/.test(entry.name)) {
         for (const asset of await readdir(join(folder, entry.name), { withFileTypes: true })) {
@@ -247,7 +249,6 @@ export async function createBackup(database: DatabaseSync, library: string, pare
   const workspace = JSON.stringify(parsePortableWorkspace(state))
   const destination = await directory(parent)
   if (isInside(destination, library)) throw new Error('Choose a backup destination outside this library.')
-  const source = dirname(library)
   return inFreshFolder(destination, 'backup', async stage => {
     const snapshot = join(stage, catalogFile)
     database.prepare('VACUUM INTO ?').run(snapshot)
@@ -257,15 +258,18 @@ export async function createBackup(database: DatabaseSync, library: string, pare
     } finally {
       saved.close()
     }
-    const bookEntries = catalogEntries(stage, source)
+    const bookEntries = catalogEntries(stage, join(library, 'books'))
     const entries = [await copyEntry(stage, undefined, catalogFile)]
     await writeFile(join(stage, workspaceFile), workspace, { flag: 'wx', mode: 0o600 })
     entries.push(await copyEntry(stage, undefined, workspaceFile))
-    for (const entry of bookEntries) entries.push(await copyEntry(source, stage, entry.path, entry))
-    for (const path of await extensionEntries(source)) {
-      const info = await lstat(join(source, ...fileParts(path)))
+    for (const entry of bookEntries) {
+      entries.push(await copyEntry(library, stage, entry.path, entry, entry.path.slice(libraryPrefix.length)))
+    }
+    for (const path of await extensionEntries(library)) {
+      const entry = path.slice(libraryPrefix.length)
+      const info = await lstat(join(library, ...fileParts(entry)))
       if (info.size > maxExtensionBytes) throw new Error('An extension exceeds the backup size limit.')
-      entries.push(await copyEntry(source, stage, path))
+      entries.push(await copyEntry(library, stage, path, undefined, entry))
     }
     if (entries.length > maxEntries) throw new Error('This library exceeds the backup file count limit.')
     const manifest = JSON.stringify({ format, version: 1, files: entries })

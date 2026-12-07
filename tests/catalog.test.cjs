@@ -75,60 +75,63 @@ test('backs up a live library and restores verified catalog data and files to a 
   await makeEpub(replacement, { title: 'Backup revised bytes' })
   await writeFile(pdf, '%PDF-1.4')
   const catalog = await Catalog.open(library)
-  t.after(() => catalog.close())
-  const [book] = (await catalog.importBooks([original])).imported
-  await catalog.replaceBookFile(book.id, 'epub', replacement)
-  await catalog.attachBookFile(book.id, pdf)
-  catalog.editBook(book.id, { title: 'Catalog-only title', authors: ['A. Example'],
-    additional: { series: 'Recovery', seriesIndex: 0.5 } })
-  catalog.moveBookFormatsToTrash(book.id, ['pdf'])
-  catalog.moveBooksToTrash([book.id])
-  const metadataOnly = catalog.createBook({ title: 'Future reading', authors: [] })
-  await mkdir(join(library, 'extensions'))
-  await writeFile(join(library, 'extensions', 'command.json'), '{}')
-  const state = { 'passalibre.workspace-tabs.v1': '{"tabs":[]}' }
-  const backup = await catalog.createLibraryBackup(folder, state)
-  catalog.createBook({ title: 'After backup', authors: [] })
-  const restored = await catalog.restoreLibraryBackup(backup, folder)
-
-  deepEqual(JSON.parse(await readFile(join(restored, 'workspace-state.json'), 'utf8')), state)
-  equal(await readFile(join(restored, 'library', 'extensions', 'command.json'), 'utf8'), '{}')
-  const recovered = await Catalog.open(join(restored, 'library'))
   try {
-    deepEqual(recovered.bookPage('', 0).books.map(({ id }) => id), [metadataOnly.id])
-    deepEqual(recovered.trashPage(0).books.map(({ id }) => id), [book.id])
-    recovered.restoreBooks([book.id])
-    equal(recovered.bookDetails(book.id).title, 'Catalog-only title')
-    deepEqual(recovered.bookDetails(book.id).additional, { series: 'Recovery', seriesIndex: 0.5 })
-    deepEqual(await readFile(await recovered.original(book.id, 'epub')), await readFile(replacement))
-    recovered.restoreBookFormats(book.id, ['pdf'])
-    deepEqual(await readFile(await recovered.original(book.id, 'pdf')), await readFile(pdf))
-    equal((await readdir(dirname(await recovered.original(book.id, 'epub')))).length, 2)
-  } finally {
-    recovered.close()
-  }
-  equal(catalog.workspace().bookCount, 2)
-  deepEqual(catalog.trashPage(0).books.map(({ id }) => id), [book.id])
+    const [book] = (await catalog.importBooks([original])).imported
+    await catalog.replaceBookFile(book.id, 'epub', replacement)
+    await catalog.attachBookFile(book.id, pdf)
+    catalog.editBook(book.id, { title: 'Catalog-only title', authors: ['A. Example'],
+      additional: { series: 'Recovery', seriesIndex: 0.5 } })
+    catalog.moveBookFormatsToTrash(book.id, ['pdf'])
+    catalog.moveBooksToTrash([book.id])
+    const metadataOnly = catalog.createBook({ title: 'Future reading', authors: [] })
+    await mkdir(join(library, 'extensions'))
+    await writeFile(join(library, 'extensions', 'command.json'), '{}')
+    const state = { 'passalibre.workspace-tabs.v1': '{"tabs":[]}' }
+    const backup = await catalog.createLibraryBackup(folder, state)
+    catalog.createBook({ title: 'After backup', authors: [] })
+    const restored = await catalog.restoreLibraryBackup(backup, folder)
 
-  const manifestPath = join(backup, 'manifest.json')
-  const manifest = JSON.parse(await readFile(manifestPath, 'utf8'))
-  const epub = manifest.files.find(({ path }) => path.startsWith('library/books/') && path.endsWith('.epub'))
-  const bytes = await readFile(join(backup, epub.path))
-  const altered = Buffer.from(bytes)
-  altered[0] ^= 1
-  await writeFile(join(backup, epub.path), altered)
-  await rejects(catalog.restoreLibraryBackup(backup, folder), /checksum/i)
-  await writeFile(join(backup, epub.path), bytes)
-  await writeFile(manifestPath, JSON.stringify({ ...manifest, files: [...manifest.files, { ...epub, path: '../escape' }] }))
-  await rejects(catalog.restoreLibraryBackup(backup, folder), /invalid file path/i)
-  await writeFile(manifestPath, JSON.stringify(manifest))
-  if (process.platform !== 'win32') {
-    await rm(join(backup, epub.path))
-    await symlink(replacement, join(backup, epub.path))
-    await rejects(catalog.restoreLibraryBackup(backup, folder), /regular files/i)
+    deepEqual(JSON.parse(await readFile(join(restored, 'workspace-state.json'), 'utf8')), state)
+    equal(await readFile(join(restored, 'library', 'extensions', 'command.json'), 'utf8'), '{}')
+    const recovered = await Catalog.open(join(restored, 'library'))
+    try {
+      deepEqual(recovered.bookPage('', 0).books.map(({ id }) => id), [metadataOnly.id])
+      deepEqual(recovered.trashPage(0).books.map(({ id }) => id), [book.id])
+      recovered.restoreBooks([book.id])
+      equal(recovered.bookDetails(book.id).title, 'Catalog-only title')
+      deepEqual(recovered.bookDetails(book.id).additional, { series: 'Recovery', seriesIndex: 0.5 })
+      deepEqual(await readFile(await recovered.original(book.id, 'epub')), await readFile(replacement))
+      recovered.restoreBookFormats(book.id, ['pdf'])
+      deepEqual(await readFile(await recovered.original(book.id, 'pdf')), await readFile(pdf))
+      equal((await readdir(dirname(await recovered.original(book.id, 'epub')))).length, 2)
+    } finally {
+      recovered.close()
+    }
+    equal(catalog.workspace().bookCount, 2)
+    deepEqual(catalog.trashPage(0).books.map(({ id }) => id), [book.id])
+
+    const manifestPath = join(backup, 'manifest.json')
+    const manifest = JSON.parse(await readFile(manifestPath, 'utf8'))
+    const epub = manifest.files.find(({ path }) => path.startsWith('library/books/') && path.endsWith('.epub'))
+    const bytes = await readFile(join(backup, epub.path))
+    const altered = Buffer.from(bytes)
+    altered[0] ^= 1
+    await writeFile(join(backup, epub.path), altered)
+    await rejects(catalog.restoreLibraryBackup(backup, folder), /checksum/i)
+    await writeFile(join(backup, epub.path), bytes)
+    await writeFile(manifestPath, JSON.stringify({ ...manifest, files: [...manifest.files, { ...epub, path: '../escape' }] }))
+    await rejects(catalog.restoreLibraryBackup(backup, folder), /invalid file path/i)
+    await writeFile(manifestPath, JSON.stringify(manifest))
+    if (process.platform !== 'win32') {
+      await rm(join(backup, epub.path))
+      await symlink(replacement, join(backup, epub.path))
+      await rejects(catalog.restoreLibraryBackup(backup, folder), /regular files/i)
+    }
+    equal((await readdir(folder)).some(path => path.startsWith('.passalibre-incomplete-')), false)
+    await rejects(catalog.createLibraryBackup(library, state), /outside/i)
+  } finally {
+    catalog.close()
   }
-  equal((await readdir(folder)).some(path => path.startsWith('.passalibre-incomplete-')), false)
-  await rejects(catalog.createLibraryBackup(library, state), /outside/i)
 })
 
 test('paginates catalog results by title and date added and reports the matching total', async t => {
