@@ -1,5 +1,9 @@
 # Passalibre MVP progress
 
+## OneDrive library migration
+
+Source builds can sign in to personal OneDrive, select a remote folder, detect a Calibre catalog, and preview a merge with local books. Passalibre copies and verifies the files before publishing the migration catalog in its OneDrive app folder. See the [OneDrive migration guide](ONEDRIVE.md).
+
 ## Community reading adapters and Hardcover status sync
 
 Current source builds add signed community adapters with global opt-in, per-plugin grants, and sandboxed reading event delivery. The official Hardcover plugin adds separate reading authorization and per-book status review and transfer. The updated Hardcover package installs through **Plugins** from the verified package shipped with the source build.
