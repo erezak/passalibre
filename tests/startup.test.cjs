@@ -1830,3 +1830,44 @@ test('theme protocol serves only known stylesheet and image routes', async () =>
     ['examples.lamp-lit.theme', 'paper.png'],
   ])
 })
+
+test('selecting a OneDrive folder closes the dialog and the status bar reopens the review', async () => {
+  const api = workspaceFixture()
+  const preview = Promise.withResolvers()
+  api.getNetworkProxy = async () => ({ mode: 'system' })
+  api.oneDriveConnect = async () => {}
+  api.oneDriveFolders = async parent => parent ? [] : [{ id: 'collection', name: 'Books' }]
+  api.oneDrivePreview = id => {
+    equal(id, 'collection')
+    return preview.promise
+  }
+  api.oneDriveScanProgress = async () => ({ phase: 'scanning', foldersScanned: 5, filesFound: 14 })
+  const window = await bootWorkspace(api)
+  const button = text => [...window.document.querySelectorAll('button')].find(item => item.textContent.trim() === text)
+  async function click(text) {
+    const control = await until(() => {
+      const item = button(text)
+      equal(item?.disabled, false)
+      return item
+    })
+    control.click()
+  }
+  try {
+    await click('Settings')
+    await click('OneDrive library…')
+    await click('Sign in to OneDrive')
+    await click('Books')
+    await click('Select this folder')
+    await until(() => {
+      equal(window.document.querySelector('dialog[open]'), null)
+      match(window.document.querySelector('footer .onedrive-status')?.textContent ?? '', /5 folders scanned.*14 files found/)
+    })
+    preview.resolve({ token: 'review', folder: 'Books', calibre: true, remoteFiles: 14,
+      localFiles: 1, skipped: 0, possibleMatches: [] })
+    await click('OneDrive · Ready to review')
+    await until(() => match(window.document.querySelector('dialog[open]')?.textContent ?? '', /Review the merge/))
+  } finally {
+    preview.resolve()
+    window.close()
+  }
+})

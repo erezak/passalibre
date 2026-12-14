@@ -42,7 +42,10 @@ async function readFolder(graph: Graph, folder: DriveItem, progress: OneDriveSca
     const children = await graph.list(current.id, page => {
       progress.filesFound += page.filter(item => !item.folder).length
     })
+    const calibreRoot = !current.directory && children.some(item =>
+      !item.folder && item.name.toLowerCase() === 'metadata.db')
     for (const item of children) {
+      if (calibreRoot && item.folder && ['.calnotes', '.caltrash'].includes(item.name.toLowerCase())) continue
       if (visited.has(item.id)) throw new Error('The selected OneDrive folder changed while being scanned.')
       visited.add(item.id)
       if (visited.size > treeLimit) throw new Error('The selected OneDrive folder contains too many items.')

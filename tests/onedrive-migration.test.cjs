@@ -96,7 +96,7 @@ test('Graph confines bearer authorization to Graph and verifies a OneDrive trans
         assert.equal(request.item['@microsoft.graph.conflictBehavior'], 'fail')
         return json({ uploadUrl: 'https://upload.1drv.com/upload' })
       }
-      return json({ id: 'copy', size: bytes.length, eTag: 'v1', '@microsoft.graph.downloadUrl': 'https://read.1drv.com/file' })
+      return json({ id: 'copy', size: bytes.length, eTag: 'v1' })
     }
     assert.equal(new Headers(init.headers).has('authorization'), false)
     if (parsed.hostname === 'upload.1drv.com') {
@@ -104,11 +104,16 @@ test('Graph confines bearer authorization to Graph and verifies a OneDrive trans
       return json({ id: 'copy', size: bytes.length, eTag: 'v1', name: 'book.epub' }, 201)
     }
     return new Response(bytes)
-  }, async () => 'test-token')
+  }, async () => 'test-token', async (url, authorization) => {
+    calls.push(String(url))
+    assert.equal(url.href, 'https://graph.microsoft.com/v1.0/me/drive/items/copy/content')
+    assert.equal(authorization, 'Bearer test-token')
+    return 'https://read.1drv.com/file'
+  })
   const item = await graph.upload('parent', 'book.epub', path, bytes.length)
   const verified = await graph.download(item)
   assert.equal(verified.sha256, createHash('sha256').update(bytes).digest('hex'))
-  assert.equal(calls.length, 4)
+  assert.equal(calls.length, 5)
 })
 
 test('OneDrive reports file counts while it is still waiting for folder pages', async () => {

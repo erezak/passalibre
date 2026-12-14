@@ -75,7 +75,8 @@ export async function hashFile(path: string) {
   return { sha256: digest.digest('hex'), size }
 }
 
-export function createOneDriveGraph(fetcher: typeof fetch, token: () => string | Promise<string>) {
+export function createOneDriveGraph(fetcher: typeof fetch, token: () => string | Promise<string>,
+  resolveDownloadRedirect?: (url: URL, authorization: string) => Promise<string>) {
   async function request(url: URL, init?: RequestInit) {
     if (url.origin !== graphOrigin || !url.pathname.startsWith(drivePath)) {
       throw new Error('OneDrive returned an invalid Graph link.')
@@ -144,7 +145,11 @@ export function createOneDriveGraph(fetcher: typeof fetch, token: () => string |
     const digest = createHash('sha256')
     let size = 0
     try {
-      const response = await transfer(data['@microsoft.graph.downloadUrl'])
+      let location = data['@microsoft.graph.downloadUrl']
+      if ((typeof location !== 'string' || !location) && resolveDownloadRedirect) {
+        location = await resolveDownloadRedirect(urlFor(ref(source.id) + '/content'), 'Bearer ' + await token())
+      }
+      const response = await transfer(location)
       if (!response.body && source.size) throw new Error('OneDrive returned an empty file.')
       if (response.body) for await (const chunk of response.body) {
         size += chunk.length

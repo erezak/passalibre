@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { DesktopApi } from '../shared/contracts'
 import { parseNetworkProxy, type NetworkProxy } from '../shared/network-proxy'
-import { OneDriveMigration } from './onedrive-migration'
 import { WorkspaceDialog } from './workspace-dialog'
 
 function message(error: unknown, fallback: string) {
@@ -9,8 +8,9 @@ function message(error: unknown, fallback: string) {
     ? error.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '') || fallback : fallback
 }
 
-export function NetworkSettings({ api, close }: { api: DesktopApi; close: () => void }) {
-  const [showOneDrive, setShowOneDrive] = useState(false)
+export function NetworkSettings({ api, close, openOneDrive }: {
+  api: DesktopApi; close: () => void; openOneDrive: () => void
+}) {
   const [stored, setStored] = useState<NetworkProxy>()
   const [mode, setMode] = useState<NetworkProxy['mode']>('system')
   const [url, setUrl] = useState('')
@@ -60,8 +60,6 @@ export function NetworkSettings({ api, close }: { api: DesktopApi; close: () => 
     }
   }
 
-  if (showOneDrive) return <OneDriveMigration api={api} close={() => setShowOneDrive(false)} />
-
   return <WorkspaceDialog title="Settings" description="Network proxy" close={working ? undefined : close} actions={<>
     <button type="button" className="outline" disabled={Boolean(working)} onClick={close}>Close</button>
     {stored && <button type="submit" form="network-settings-form" className="primary" disabled={Boolean(working)}>
@@ -69,7 +67,7 @@ export function NetworkSettings({ api, close }: { api: DesktopApi; close: () => 
     </button>}
   </>}>
     {typeof api.oneDriveConnect === 'function' && <button type="button" className="outline"
-      disabled={Boolean(working)} onClick={() => setShowOneDrive(true)}>OneDrive library…</button>}
+      disabled={Boolean(working)} onClick={openOneDrive}>OneDrive library…</button>}
     <form id="network-settings-form" className="metadata-editor network-settings" onSubmit={event => {
       event.preventDefault()
       void save()
