@@ -1,6 +1,15 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import type { OneDriveScanProgress } from '../shared/onedrive'
 import type { DesktopApi } from '../shared/contracts'
 import { WorkspaceDialog } from './workspace-dialog'
+
+const scanLabel = 'Scanning the selected folder…'
+const scanLabels: Record<OneDriveScanProgress['phase'], string> = {
+  opening: 'Opening OneDrive folder…',
+  scanning: 'Scanning OneDrive subfolders…',
+  calibre: 'Reading the Calibre catalog…',
+  comparing: 'Comparing with your local library…',
+}
 
 type Folder = Awaited<ReturnType<DesktopApi['oneDriveFolders']>>[number]
 
@@ -12,7 +21,30 @@ export function OneDriveMigration({ api, close }: { api: DesktopApi; close: () =
   const [result, setResult] = useState<Awaited<ReturnType<DesktopApi['oneDriveApply']>>>()
   const [working, setWorking] = useState('')
   const [error, setError] = useState('')
+  const [scan, setScan] = useState<OneDriveScanProgress | null>(null)
   const current = trail.at(-1)
+  const scanning = working === scanLabel
+
+  useEffect(() => {
+    if (!scanning) return
+    let active = true
+    let timer: ReturnType<typeof setTimeout>
+    async function poll() {
+      try {
+        const progress = await api.oneDriveScanProgress()
+        if (active) setScan(progress)
+      } catch {
+        // The preview request reports actionable errors.
+      }
+      if (active) timer = setTimeout(() => void poll(), 300)
+    }
+    void poll()
+    return () => {
+      active = false
+      clearTimeout(timer)
+      setScan(null)
+    }
+  }, [api, scanning])
 
   async function run(label: string, task: () => Promise<void>) {
     if (working) return
@@ -44,7 +76,13 @@ export function OneDriveMigration({ api, close }: { api: DesktopApi; close: () =
   </>}>
     <div className="metadata-editor">
       {error && <p role="alert" className="metadata-error">{error}</p>}
-      {working && <p role="status">{working}</p>}
+      {working && <div role="status">
+        <p>{scanning && scan ? scanLabels[scan.phase] : working}</p>
+        {scanning && <>
+          <progress aria-label="OneDrive folder scan" />
+          {scan && <p>Folders scanned: {scan.foldersScanned.toLocaleString()} · Files found: {scan.filesFound.toLocaleString()}</p>}
+        </>}
+      </div>}
       {!connected ? <>
         <p>Bring books from OneDrive and your local library together in one Passalibre library on OneDrive.</p>
         <button type="button" className="primary" disabled={Boolean(working)}
@@ -82,7 +120,7 @@ export function OneDriveMigration({ api, close }: { api: DesktopApi; close: () =
             onClick={() => void run('Loading folders…', () => navigate([...trail, folder]))}><bdi>{folder.name}</bdi></button>
         </li>)}</ul> : <p>No subfolders.</p>}
         {current && <button type="button" className="primary" disabled={Boolean(working)}
-          onClick={() => void run('Scanning the selected folder…', async () => setPreview(await api.oneDrivePreview(current.id)))}>
+          onClick={() => void run(scanLabel, async () => setPreview(await api.oneDrivePreview(current.id)))}>
           Select this folder
         </button>}
       </>}

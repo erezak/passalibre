@@ -3,7 +3,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { BookMetadata } from '../shared/contracts.js'
-import type { OneDriveMigrationResult, OneDrivePreview } from '../shared/onedrive.js'
+import type { OneDriveMigrationResult, OneDrivePreview, OneDriveScanProgress } from '../shared/onedrive.js'
 import type { LibraryClient } from './library-client.js'
 import { readCalibreCatalog } from './onedrive-calibre.js'
 import { createOneDriveGraph, hashFile, maxOneDriveFileBytes, type DriveItem } from './onedrive-graph.js'
@@ -31,13 +31,18 @@ async function inScratch<T>(operation: (path: string) => Promise<T>) {
   }
 }
 
-async function readFolder(graph: Graph, folder: DriveItem) {
+async function readFolder(graph: Graph, folder: DriveItem, progress: OneDriveScanProgress) {
+  progress.phase = 'scanning'
   const entries: { item: DriveItem; directory: string }[] = []
   const visited = new Set([folder.id])
   const folders = [{ id: folder.id, directory: '' }]
   for (let index = 0; index < folders.length; index++) {
     const current = folders[index]
-    for (const item of await graph.list(current.id)) {
+    progress.filesFound = entries.length
+    const children = await graph.list(current.id, page => {
+      progress.filesFound += page.filter(item => !item.folder).length
+    })
+    for (const item of children) {
       if (visited.has(item.id)) throw new Error('The selected OneDrive folder changed while being scanned.')
       visited.add(item.id)
       if (visited.size > treeLimit) throw new Error('The selected OneDrive folder contains too many items.')
@@ -47,14 +52,17 @@ async function readFolder(graph: Graph, folder: DriveItem) {
         entries.push({ item, directory: current.directory })
       }
     }
+    progress.foldersScanned++
+    progress.filesFound = entries.length
   }
   return entries
 }
 
-async function remoteBooks(graph: Graph, folder: DriveItem) {
-  const entries = await readFolder(graph, folder)
+async function remoteBooks(graph: Graph, folder: DriveItem, progress: OneDriveScanProgress) {
+  const entries = await readFolder(graph, folder, progress)
   const database = entries.find(entry => entry.directory === '' && entry.item.name.toLowerCase() === 'metadata.db')?.item
   const catalogue = database ? await inScratch(async dir => {
+    progress.phase = 'calibre'
     if (!database.size || database.size > 256 * 1024 * 1024) throw new Error('The Calibre catalog is too large or empty.')
     const path = join(dir, 'metadata.db')
     await graph.download(database, path)
@@ -151,24 +159,38 @@ function mergeBooks(candidates: CloudBook[]) {
 
 export function createOneDriveMigration(graph: Graph, client: LocalLibrary) {
   let plan: Plan | undefined
+  let progress: OneDriveScanProgress | null = null
   return {
+    scanProgress() { return progress ? { ...progress } : null },
     clear() { plan = undefined },
     async folders(parent?: string) {
       return (await graph.list(parent)).filter(entry => entry.folder).map(({ id, name }) => ({ id, name }))
     },
     async preview(id: string): Promise<OneDrivePreview> {
       plan = undefined
-      const folder = await graph.get(id)
-      if (!folder.folder) throw new Error('Select a OneDrive folder.')
-      const [remote, local] = await Promise.all([remoteBooks(graph, folder), localInventory(client)])
-      if (!remote.count && !local.candidates.some(book => book.files.length)) throw new Error('No supported book files were found.')
-      const localTitles = new Set(local.candidates.map(({ book }) => titleKey(book.title)))
-      const possibleMatches = [...new Set(remote.books.map(({ book }) => book.title)
-        .filter(title => localTitles.has(titleKey(title))))].sort()
-      const token = randomUUID()
-      plan = { token, folder: folder.name, remote: remote.books, localSignature: local.signature, expires: Date.now() + 60 * 60 * 1000 }
-      return { token, folder: folder.name, calibre: remote.calibre, remoteFiles: remote.count,
-        localFiles: local.candidates.reduce((count, book) => count + book.files.length, 0), skipped: remote.skipped, possibleMatches }
+      const scan: OneDriveScanProgress = { phase: 'opening', foldersScanned: 0, filesFound: 0 }
+      progress = scan
+      try {
+        const folder = await graph.get(id)
+        if (!folder.folder) throw new Error('Select a OneDrive folder.')
+        const [remote, local] = await Promise.all([
+          remoteBooks(graph, folder, scan).then(result => {
+            scan.phase = 'comparing'
+            return result
+          }),
+          localInventory(client),
+        ])
+        if (!remote.count && !local.candidates.some(book => book.files.length)) throw new Error('No supported book files were found.')
+        const localTitles = new Set(local.candidates.map(({ book }) => titleKey(book.title)))
+        const possibleMatches = [...new Set(remote.books.map(({ book }) => book.title)
+          .filter(title => localTitles.has(titleKey(title))))].sort()
+        const token = randomUUID()
+        plan = { token, folder: folder.name, remote: remote.books, localSignature: local.signature, expires: Date.now() + 60 * 60 * 1000 }
+        return { token, folder: folder.name, calibre: remote.calibre, remoteFiles: remote.count,
+          localFiles: local.candidates.reduce((count, book) => count + book.files.length, 0), skipped: remote.skipped, possibleMatches }
+      } finally {
+        progress = null
+      }
     },
     async apply(token: string): Promise<OneDriveMigrationResult> {
       const approved = plan

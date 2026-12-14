@@ -3,6 +3,12 @@ export interface OneDriveFolder {
   name: string
 }
 
+export interface OneDriveScanProgress {
+  phase: 'opening' | 'scanning' | 'calibre' | 'comparing'
+  foldersScanned: number
+  filesFound: number
+}
+
 export interface OneDrivePreview {
   token: string
   folder: string

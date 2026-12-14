@@ -297,6 +297,7 @@ function registerHandlers(client: LibraryClient) {
   }))
   handle('onedrive-folders', parent => oneDriveOperation(() => oneDrive.folders(
     parent === undefined ? undefined : driveItemId(parent))))
+  handle('onedrive-scan-progress', () => oneDrive.scanProgress())
   handle('onedrive-preview', folder => oneDriveOperation(() => oneDrive.preview(driveItemId(folder))))
   handle('onedrive-apply', token => {
     if (typeof token !== 'string' || !bookIdPattern.test(token)) throw new Error('Review the library merge again.')
