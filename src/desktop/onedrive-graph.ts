@@ -40,11 +40,21 @@ function item(value: unknown): DriveItem {
 
 function transferUrl(value: unknown) {
   if (typeof value !== 'string') throw new Error('OneDrive did not provide a transfer URL.')
-  const url = new URL(value)
-  if (url.protocol !== 'https:' || url.username || url.password || url.port || url.hash ||
-      !['1drv.com', 'onedrive.com', 'sharepoint.com', 'storage.live.com', 'files.1drv.com', 'livefilestore.com'].some(
-        host => url.hostname === host || url.hostname.endsWith('.' + host))) {
-    throw new Error('OneDrive returned an unrecognized transfer host.')
+  let url: URL
+  try {
+    url = new URL(value)
+  } catch {
+    throw new Error('OneDrive returned an invalid transfer URL.')
+  }
+  if (url.protocol !== 'https:' || url.username || url.password || url.port || url.hash) {
+    throw new Error('OneDrive returned an invalid transfer URL.')
+  }
+  const hosts = [
+    '1drv.com', 'onedrive.com', 'onedrive.live.com', 'sharepoint.com', 'storage.live.com',
+    'storage.msn.com', 'livefilestore.com', 'microsoftpersonalcontent.com',
+  ]
+  if (!hosts.some(host => url.hostname === host || url.hostname.endsWith('.' + host))) {
+    throw new Error(`OneDrive returned an unrecognized transfer host (${url.hostname}).`)
   }
   return url
 }

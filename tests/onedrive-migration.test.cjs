@@ -86,6 +86,7 @@ test('Graph confines bearer authorization to Graph and verifies a OneDrive trans
   await writeFile(path, bytes)
   const json = (body, status) => new Response(JSON.stringify(body), { status })
   const calls = []
+  let downloadLocation = 'https://my.microsoftpersonalcontent.com/personal/example/_layouts/15/download.aspx?token=fixture'
   const graph = createOneDriveGraph(async (url, init) => {
     calls.push(String(url))
     const parsed = new URL(url)
@@ -108,12 +109,19 @@ test('Graph confines bearer authorization to Graph and verifies a OneDrive trans
     calls.push(String(url))
     assert.equal(url.href, 'https://graph.microsoft.com/v1.0/me/drive/items/copy/content')
     assert.equal(authorization, 'Bearer test-token')
-    return 'https://read.1drv.com/file'
+    return downloadLocation
   })
   const item = await graph.upload('parent', 'book.epub', path, bytes.length)
   const verified = await graph.download(item)
   assert.equal(verified.sha256, createHash('sha256').update(bytes).digest('hex'))
   assert.equal(calls.length, 5)
+  downloadLocation = 'https://my.microsoftpersonalcontent.com.example.org/file?token=private-fixture'
+  await assert.rejects(graph.download(item), error => {
+    assert.match(error.message, /unrecognized transfer host \(my\.microsoftpersonalcontent\.com\.example\.org\)/)
+    assert.doesNotMatch(error.message, /private-fixture/)
+    return true
+  })
+  assert.equal(calls.length, 7)
 })
 
 test('OneDrive reports file counts while it is still waiting for folder pages', async () => {
