@@ -4,6 +4,7 @@ const { contextBridge, ipcRenderer } = require('electron') as typeof import('ele
 const api: import('../shared/contracts.js').DesktopApi = {
   oneDriveConnect: () => ipcRenderer.invoke('onedrive-connect'),
   oneDriveFolders: parent => ipcRenderer.invoke('onedrive-folders', parent),
+  oneDriveScanProgress: () => ipcRenderer.invoke('onedrive-scan-progress'),
   oneDrivePreview: folder => ipcRenderer.invoke('onedrive-preview', folder),
   oneDriveApply: token => ipcRenderer.invoke('onedrive-apply', token),
   oneDriveDisconnect: () => ipcRenderer.invoke('onedrive-disconnect'),

@@ -105,9 +105,10 @@ export function createOneDriveGraph(fetcher: typeof fetch, token: () => string |
     return response
   }
   async function get(id: string) { return item(await read(ref(id) + '?' + fields)) }
-  async function list(id?: string) {
+  async function list(id?: string, onPage?: (items: readonly DriveItem[]) => void) {
     const result: DriveItem[] = []
     let url: URL | undefined = urlFor((id ? ref(id) : 'root') + '/children?' + fields + '&$top=200')
+    let pageStart = 0
     for (let page = 0; url && page < 300; page++) {
       const data = await boundedJson(await request(url))
       if (!Array.isArray(data.value)) throw new Error('OneDrive returned an invalid file list.')
@@ -115,6 +116,8 @@ export function createOneDriveGraph(fetcher: typeof fetch, token: () => string |
         const info = object(entry)
         if (!info.remoteItem && (info.file || info.folder)) result.push(item(info))
       }
+      onPage?.(result.slice(pageStart))
+      pageStart = result.length
       url = typeof data['@odata.nextLink'] === 'string' ? new URL(data['@odata.nextLink']) : undefined
     }
     if (url) throw new Error('This OneDrive folder contains too many items.')

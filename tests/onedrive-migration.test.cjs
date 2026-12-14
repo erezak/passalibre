@@ -110,3 +110,27 @@ test('Graph confines bearer authorization to Graph and verifies a OneDrive trans
   assert.equal(verified.sha256, createHash('sha256').update(bytes).digest('hex'))
   assert.equal(calls.length, 4)
 })
+
+test('OneDrive reports file counts while it is still waiting for folder pages', async () => {
+  const folder = { id: 'source', name: 'My books', folder: true, size: 0 }
+  const book = { id: 'book', name: 'Book.epub', folder: false, size: 10 }
+  const pageSeen = Promise.withResolvers()
+  const resume = Promise.withResolvers()
+  const graph = {
+    async get() { return folder },
+    async list(_id, onPage) {
+      onPage([book])
+      pageSeen.resolve()
+      await resume.promise
+      return [book]
+    },
+  }
+  const client = { async call() { return { books: [], total: 0 } } }
+  const migration = createOneDriveMigration(graph, client)
+  const preview = migration.preview(folder.id)
+  await pageSeen.promise
+  assert.deepEqual(migration.scanProgress(), { phase: 'scanning', foldersScanned: 0, filesFound: 1 })
+  resume.resolve()
+  assert.equal((await preview).remoteFiles, 1)
+  assert.equal(migration.scanProgress(), null)
+})
