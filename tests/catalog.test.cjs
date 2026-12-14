@@ -2178,7 +2178,7 @@ test('limits chapter input and output and rejects entity declarations', async t 
 })
 
 test('OneDrive imports directly into managed author and title subfolders and reuses exact copies', async t => {
-  const folder = await mkdtemp(join(tmpdir(), 'passalibre-onedrive-local-'))
+  const folder = await mkdtemp(join(await realpath(tmpdir()), 'passalibre-onedrive-local-'))
   t.after(() => rm(folder, { force: true, recursive: true }))
   const path = join(folder, 'incoming.epub')
   await makeEpub(path, { title: 'Embedded title', authors: ['Embedded author'] })
