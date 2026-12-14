@@ -1166,7 +1166,8 @@ function App({ api }: { api: DesktopApi }) {
           <span aria-live="polite">{busy ? 'Importing EPUBs…' : exporting ? 'Exporting books…' :
             notice?.text ?? (workspace ? 'Local library' : 'Opening library…')}</span>
           {typeof api.oneDriveConnect === 'function' && <OneDriveMigration api={api} open={oneDriveOpen}
-            show={() => setOneDriveOpen(true)} close={() => setOneDriveOpen(false)} />}
+            show={() => setOneDriveOpen(true)} close={() => setOneDriveOpen(false)}
+            refreshLibrary={() => setRefresh(value => value + 1)} />}
           {!busy && !exporting && operationFailures.length > 0 &&
             <OperationFailures failures={operationFailures} operation={notice?.operation ?? 'import'} />}
         </footer>

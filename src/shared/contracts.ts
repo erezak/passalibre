@@ -410,7 +410,7 @@ export interface DesktopApi {
   oneDriveFolders(parent?: string): Promise<OneDriveFolder[]>
   oneDriveScanProgress(): Promise<OneDriveScanProgress | null>
   oneDrivePreview(folder: string): Promise<OneDrivePreview>
-  oneDriveApply(token: string): Promise<OneDriveMigrationResult>
+  oneDriveCopyLocally(token: string): Promise<OneDriveMigrationResult>
   oneDriveDisconnect(): Promise<void>
   communityPlugins(): Promise<CommunityPluginSettings>
   setCommunityPluginsEnabled(enabled: boolean): Promise<void>

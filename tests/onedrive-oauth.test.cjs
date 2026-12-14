@@ -5,7 +5,7 @@ const { test } = require('node:test')
 const { createOneDriveOAuth } = require('../dist/desktop/desktop/onedrive-oauth.js')
 
 const clientId = '01234567-89ab-4def-8123-456789abcdef'
-const scope = 'Files.Read Files.ReadWrite.AppFolder'
+const scope = 'Files.Read'
 
 function sendCallback(url, params) {
   const redirect = new URL(url.searchParams.get('redirect_uri'))

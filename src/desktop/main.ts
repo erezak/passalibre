@@ -303,11 +303,11 @@ function registerHandlers(client: LibraryClient) {
     parent === undefined ? undefined : driveItemId(parent))))
   handle('onedrive-scan-progress', () => oneDrive.scanProgress())
   handle('onedrive-preview', folder => oneDriveOperation(() => oneDrive.preview(driveItemId(folder))))
-  handle('onedrive-apply', token => {
+  handle('onedrive-copy-locally', token => {
     if (typeof token !== 'string' || !bookIdPattern.test(token)) throw new Error('Review the library merge again.')
     return oneDriveOperation(async () => {
-      const result = await oneDrive.apply(token)
-      oneDriveOAuth.disconnect()
+      const result = await oneDrive.copyLocally(token)
+      if (!result.failed) oneDriveOAuth.disconnect()
       return result
     })
   })

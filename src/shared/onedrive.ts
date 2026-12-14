@@ -20,6 +20,9 @@ export interface OneDrivePreview {
 }
 
 export interface OneDriveMigrationResult {
+  existing?: number
+  skipped?: number
+  failed?: number
   books: number
   files: number
   folder: string

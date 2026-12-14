@@ -2176,3 +2176,28 @@ test('limits chapter input and output and rejects entity declarations', async t 
   equal(chapter.blocks[0].length, 119_999)
   ok(chapter.blocks[0].endsWith('📚'))
 })
+
+test('OneDrive imports directly into managed author and title subfolders and reuses exact copies', async t => {
+  const folder = await mkdtemp(join(await realpath(tmpdir()), 'passalibre-onedrive-local-'))
+  t.after(() => rm(folder, { force: true, recursive: true }))
+  const path = join(folder, 'incoming.epub')
+  await makeEpub(path, { title: 'Embedded title', authors: ['Embedded author'] })
+  const library = join(folder, 'library')
+  const catalog = await Catalog.open(library)
+  try {
+    const metadata = { title: 'Calibre title', authors: ['Calibre author'], additional: { series: 'Shelf', seriesIndex: 2 } }
+    const initial = await catalog.importOneDriveBook(path, metadata)
+    equal(initial.imported, true)
+    equal(await catalog.original(initial.id, 'epub'),
+      join(library, 'books', 'Calibre author', `Calibre title [${initial.id}]`, 'book.epub'))
+    equal(catalog.bookDetails(initial.id).additional.seriesIndex, 2)
+    deepEqual(await catalog.importOneDriveBook(path, metadata), { id: initial.id, imported: false })
+    const pdf = join(folder, 'incoming.pdf')
+    await writeFile(pdf, '%PDF-1.7\n')
+    deepEqual(await catalog.importOneDriveBook(pdf, metadata, initial.id), { id: initial.id, imported: true })
+    deepEqual(catalog.bookDetails(initial.id).formats, ['epub', 'pdf'])
+    equal(dirname(await catalog.original(initial.id, 'pdf')), dirname(await catalog.original(initial.id, 'epub')))
+  } finally {
+    catalog.close()
+  }
+})

@@ -2,7 +2,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import { createServer } from 'node:http'
 
 const authority = 'https://login.microsoftonline.com/consumers/oauth2/v2.0'
-const scopes = 'https://graph.microsoft.com/Files.Read https://graph.microsoft.com/Files.ReadWrite.AppFolder offline_access'
+const scopes = 'https://graph.microsoft.com/Files.Read offline_access'
 type Credential = { accessToken: string; expiresAt: number; refreshToken?: string }
 const callbackPath = '/oauth/onedrive'
 const signInTimeout = 5 * 60_000
@@ -32,13 +32,13 @@ export function createOneDriveOAuth({ clientId, fetcher, openExternal }: {
     const granted = new Set(typeof token.scope === 'string' && token.scope.toLowerCase()
       .split(/\s+/).map((scope: string) => scope.replace(/^https:\/\/graph\.microsoft\.com\//, '')) || [])
     const verifiedScopes = (previous && token.scope === undefined) ||
-      (granted.has('files.read') && granted.has('files.readwrite.appfolder'))
+      granted.has('files.read')
     if (typeof token.access_token !== 'string' || !/^[a-zA-Z0-9._~+/-]+=*$/.test(token.access_token) ||
       typeof token.token_type !== 'string' || token.token_type.toLowerCase() !== 'bearer' ||
       !Number.isSafeInteger(token.expires_in) || token.expires_in <= 30 ||
       !verifiedScopes || (token.refresh_token !== undefined &&
         (typeof token.refresh_token !== 'string' || !token.refresh_token || token.refresh_token.length > 16384))) {
-      throw new Error('Microsoft did not grant the OneDrive read and app-folder permissions.')
+      throw new Error('Microsoft did not grant the OneDrive read permission.')
     }
     signal.throwIfAborted()
     return { accessToken: token.access_token, expiresAt: Date.now() + (token.expires_in - 30) * 1000,

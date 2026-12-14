@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { BookMetadata } from '../shared/contracts.js'
 import type { OneDriveMigrationResult, OneDrivePreview, OneDriveScanProgress } from '../shared/onedrive.js'
+import { bookCopyFilename } from '../library/book-storage.js'
 import type { LibraryClient } from './library-client.js'
 import { readCalibreCatalog } from './onedrive-calibre.js'
 import { createOneDriveGraph, hashFile, maxOneDriveFileBytes, type DriveItem } from './onedrive-graph.js'
@@ -13,7 +14,7 @@ type LocalLibrary = Pick<LibraryClient, 'call'>
 type Book = BookMetadata & { readingStatus?: string; lastReadAt?: string }
 type Source = { item: DriveItem } | { path: string } | { bytes: Uint8Array }
 type File = { name: string; source: Source; kind: 'book' | 'cover' }
-type Candidate = { book: Book; files: File[] }
+type Candidate = { book: Book; files: File[]; calibre?: boolean }
 type CloudFile = { name: string; sha256: string; size: number; itemId: string; kind: File['kind'] }
 type CloudBook = { book: Book; files: CloudFile[]; alternateMetadata?: Book[] }
 type Plan = { token: string; folder: string; remote: Candidate[]; localSignature: string; expires: number }
@@ -94,7 +95,7 @@ async function remoteBooks(graph: Graph, folder: DriveItem, progress: OneDriveSc
     if (record) {
       let group = groups.get(directory)
       if (!group) {
-        group = { book: record.metadata, files: [] }
+        group = { book: record.metadata, files: [], calibre: true }
         groups.set(directory, group)
       }
       group.files.push(file)
@@ -163,6 +164,10 @@ function mergeBooks(candidates: CloudBook[]) {
 export function createOneDriveMigration(graph: Graph, client: LocalLibrary) {
   let plan: Plan | undefined
   let progress: OneDriveScanProgress | null = null
+  function approvedPlan(token: string) {
+    if (!plan || plan.token !== token || plan.expires < Date.now()) throw new Error('Review the library merge again.')
+    return plan
+  }
   return {
     scanProgress() { return progress ? { ...progress } : null },
     clear() { plan = undefined },
@@ -195,11 +200,45 @@ export function createOneDriveMigration(graph: Graph, client: LocalLibrary) {
         progress = null
       }
     },
-    async apply(token: string): Promise<OneDriveMigrationResult> {
-      const approved = plan
-      if (!approved || approved.token !== token || approved.expires < Date.now()) {
-        throw new Error('Review the library merge again.')
+    async copyLocally(token: string): Promise<OneDriveMigrationResult> {
+      const approved = approvedPlan(token)
+      const books = new Set<string>()
+      let files = 0
+      let existing = 0
+      let skipped = 0
+      let failed = 0
+      for (const candidate of approved.remote) {
+        let target: string | undefined
+        for (const file of candidate.files) {
+          if (file.kind !== 'book' || !('item' in file.source)) continue
+          const match = /\.(epub|pdf)$/i.exec(file.name)
+          if (!match || file.source.item.size > 512 * 1024 * 1024) {
+            skipped++
+            continue
+          }
+          const format = match[1].toLowerCase() === 'pdf' ? 'pdf' : 'epub'
+          const item = file.source.item
+          try {
+            const result = await inScratch(async directory => {
+              const path = join(directory, bookCopyFilename(candidate.book.title, format))
+              await graph.download(item, path)
+              return client.call('importOneDriveBook', path, candidate.calibre ? candidate.book : undefined, target)
+            })
+            target ??= result.id
+            if (result.imported) {
+              books.add(result.id)
+              files++
+            } else existing++
+          } catch {
+            failed++
+          }
+        }
       }
+      if (!failed) plan = undefined
+      return { books: books.size, files, folder: 'your Passalibre library', existing, skipped, failed }
+    },
+    async apply(token: string): Promise<OneDriveMigrationResult> {
+      const approved = approvedPlan(token)
       const local = await localInventory(client)
       if (local.signature !== approved.localSignature) throw new Error('The local library changed. Review the merge again.')
       const app = await graph.appFolder()

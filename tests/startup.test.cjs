@@ -1842,6 +1842,10 @@ test('selecting a OneDrive folder closes the dialog and the status bar reopens t
     return preview.promise
   }
   api.oneDriveScanProgress = async () => ({ phase: 'scanning', foldersScanned: 5, filesFound: 14 })
+  api.oneDriveCopyLocally = async token => {
+    equal(token, 'review')
+    return { books: 1, files: 1, folder: 'your Passalibre library' }
+  }
   const window = await bootWorkspace(api)
   const button = text => [...window.document.querySelectorAll('button')].find(item => item.textContent.trim() === text)
   async function click(text) {
@@ -1866,6 +1870,9 @@ test('selecting a OneDrive folder closes the dialog and the status bar reopens t
       localFiles: 1, skipped: 0, possibleMatches: [] })
     await click('OneDrive · Ready to review')
     await until(() => match(window.document.querySelector('dialog[open]')?.textContent ?? '', /Review the merge/))
+    equal(button('Copy to OneDrive'), undefined)
+    await click('Copy')
+    await until(() => match(window.document.querySelector('dialog[open]')?.textContent ?? '', /Copy complete/))
   } finally {
     preview.resolve()
     window.close()
