@@ -5,7 +5,7 @@ Passalibre copies ebook files from a personal OneDrive folder into your active l
 1. If Calibre manages the source, close Calibre and let OneDrive finish uploading its changes.
 2. Open **Settings → OneDrive library… → Sign in to OneDrive**.
 3. Open the source folder and choose **Select this folder**. The dialog closes and the scan continues in the background.
-4. Click the OneDrive summary in the status bar, review the results, and choose **Copy**. Passalibre imports EPUB and PDF files of up to 512 MiB into its managed author and title subfolders. It reuses exact matches, and displays counts for unsupported or failed files.
+4. Click the OneDrive summary in the status bar, review the results, and choose **Copy**. The dialog closes again, and the status bar shows copy progress. Click it for details or results. Passalibre imports EPUB and PDF files of up to 512 MiB into its managed author and title subfolders. It reuses exact matches, and displays counts for unsupported or failed files.
 
 When it finds a top-level Calibre catalog, Passalibre uses the catalog's book metadata and groups supported formats under the same book when possible. The source stays on OneDrive. This workflow copies files into the active local catalog and does not upload books.
 

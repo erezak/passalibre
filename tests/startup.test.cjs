@@ -1834,6 +1834,9 @@ test('theme protocol serves only known stylesheet and image routes', async () =>
 test('selecting a OneDrive folder closes the dialog and the status bar reopens the review', async () => {
   const api = workspaceFixture()
   const preview = Promise.withResolvers()
+  const copy = Promise.withResolvers()
+  api.oneDriveCopyProgress = async () => ({ total: 14, copied: 5, existing: 1, skipped: 1, failed: 0 })
+
   api.getNetworkProxy = async () => ({ mode: 'system' })
   api.oneDriveConnect = async () => {}
   api.oneDriveFolders = async parent => parent ? [] : [{ id: 'collection', name: 'Books' }]
@@ -1844,7 +1847,7 @@ test('selecting a OneDrive folder closes the dialog and the status bar reopens t
   api.oneDriveScanProgress = async () => ({ phase: 'scanning', foldersScanned: 5, filesFound: 14 })
   api.oneDriveCopyLocally = async token => {
     equal(token, 'review')
-    return { books: 1, files: 1, folder: 'your Passalibre library' }
+    return copy.promise
   }
   const window = await bootWorkspace(api)
   const button = text => [...window.document.querySelectorAll('button')].find(item => item.textContent.trim() === text)
@@ -1872,9 +1875,20 @@ test('selecting a OneDrive folder closes the dialog and the status bar reopens t
     await until(() => match(window.document.querySelector('dialog[open]')?.textContent ?? '', /Review the merge/))
     equal(button('Copy to OneDrive'), undefined)
     await click('Copy')
+    await until(() => equal(window.document.querySelector('dialog[open]'), null))
+    await click('OneDrive · 7 / 14 files processed')
+    await until(() => {
+      const progress = window.document.querySelector('dialog[open] progress[aria-label="OneDrive copy progress"]')
+      equal(progress?.value, 7)
+      equal(progress?.max, 14)
+    })
+    await click('Hide')
+    copy.resolve({ books: 1, files: 1, folder: 'your Passalibre library' })
+    await click('OneDrive · Copy complete')
     await until(() => match(window.document.querySelector('dialog[open]')?.textContent ?? '', /Copy complete/))
   } finally {
     preview.resolve()
+    copy.resolve()
     window.close()
   }
 })

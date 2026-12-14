@@ -1,4 +1,4 @@
-import type { OneDriveFolder, OneDriveMigrationResult, OneDrivePreview, OneDriveScanProgress } from './onedrive.js'
+import type { OneDriveFolder, OneDriveCopyProgress, OneDriveMigrationResult, OneDrivePreview, OneDriveScanProgress } from './onedrive.js'
 import type { OfficialPluginId, OfficialPluginStatus } from './official-plugins.js'
 import type { BooklaneSyncPreview, BooklaneSyncProgressChoice, BooklaneSyncResult, BooklaneSyncSavedPosition } from './booklane-sync.js'
 import type { BooklanePosition, BooklanePreview } from './booklane-progress.js'
@@ -410,6 +410,7 @@ export interface DesktopApi {
   oneDriveFolders(parent?: string): Promise<OneDriveFolder[]>
   oneDriveScanProgress(): Promise<OneDriveScanProgress | null>
   oneDrivePreview(folder: string): Promise<OneDrivePreview>
+  oneDriveCopyProgress(): Promise<OneDriveCopyProgress | null>
   oneDriveCopyLocally(token: string): Promise<OneDriveMigrationResult>
   oneDriveDisconnect(): Promise<void>
   communityPlugins(): Promise<CommunityPluginSettings>

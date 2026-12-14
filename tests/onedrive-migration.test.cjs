@@ -147,3 +147,38 @@ test('OneDrive reports file counts while it is still waiting for folder pages', 
   assert.equal((await preview).remoteFiles, 1)
   assert.equal(migration.scanProgress(), null)
 })
+
+test('OneDrive counts completed copy outcomes while the next file is downloading', async () => {
+  const folder = { id: 'source', name: 'Books', folder: true, size: 0 }
+  const books = ['One.epub', 'Two.epub'].map(name => ({ id: name, name, folder: false, size: 10 }))
+  const secondStarted = Promise.withResolvers()
+  const resume = Promise.withResolvers()
+  const graph = {
+    async get() { return folder },
+    async list() { return books },
+    async download(item) {
+      if (item.id === 'Two.epub') {
+        secondStarted.resolve()
+        await resume.promise
+        throw new Error('Download failed')
+      }
+    },
+  }
+  const client = { async call(method) {
+    if (method === 'bookPage') return { books: [], total: 0 }
+    assert.equal(method, 'importOneDriveBook')
+    return { id: 'local', imported: true }
+  } }
+  const migration = createOneDriveMigration(graph, client)
+  const { token } = await migration.preview(folder.id)
+  const copy = migration.copyLocally(token)
+  try {
+    await secondStarted.promise
+    assert.deepEqual(migration.copyProgress(),
+      { total: 2, copied: 1, existing: 0, skipped: 0, failed: 0, currentFile: 'Two.epub' })
+  } finally {
+    resume.resolve()
+  }
+  assert.equal((await copy).failed, 1)
+  assert.equal(migration.copyProgress(), null)
+})
