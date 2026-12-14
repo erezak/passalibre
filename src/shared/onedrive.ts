@@ -1,0 +1,20 @@
+export interface OneDriveFolder {
+  id: string
+  name: string
+}
+
+export interface OneDrivePreview {
+  token: string
+  folder: string
+  calibre: boolean
+  remoteFiles: number
+  localFiles: number
+  skipped: number
+  possibleMatches: string[]
+}
+
+export interface OneDriveMigrationResult {
+  books: number
+  files: number
+  folder: string
+}

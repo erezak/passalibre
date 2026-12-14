@@ -1,0 +1,112 @@
+const { test } = require('node:test')
+const assert = require('node:assert/strict')
+const { mkdtemp, readFile, rm, writeFile } = require('node:fs/promises')
+const { tmpdir } = require('node:os')
+const { join } = require('node:path')
+const { createHash } = require('node:crypto')
+const { createOneDriveMigration } = require('../dist/desktop/desktop/onedrive-migration.js')
+const { createOneDriveGraph } = require('../dist/desktop/desktop/onedrive-graph.js')
+
+test('OneDrive migration previews before writing, merges exact files, verifies readback and retries safely', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'passalibre-onedrive-test-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const localPath = join(dir, 'local.epub')
+  const content = Buffer.from('same edition bytes')
+  await writeFile(localPath, content)
+  const local = { id: 'one', title: 'Local title', authors: ['Reader'], lastModified: '1',
+    additional: { tags: ['Local'] }, formats: ['epub'], hasCover: false }
+  const client = { async call(method) {
+    if (method === 'bookPage') return { books: [local], total: 1 }
+    if (method === 'bookDetails') return local
+    if (method === 'original') return localPath
+    assert.fail(method)
+  } }
+  const folder = { id: 'source', name: 'My books', folder: true, size: 0 }
+  const source = { id: 'source-book', name: 'Cloud title.epub', folder: false, size: content.length, etag: 'v1' }
+  const app = { id: 'app', name: 'Passalibre', folder: true, size: 0 }
+  const items = new Map([[folder.id, folder], [source.id, source], [app.id, app]])
+  const files = new Map([[source.id, content]])
+  const children = new Map([[folder.id, [source]], [app.id, []]])
+  let uploads = 0
+  let failReadback = true
+  const graph = {
+    async get(id) { return items.get(id) },
+    async list(id) { return children.get(id) ?? [] },
+    async appFolder() { return app },
+    async childFolder(id, name) {
+      const found = children.get(id).find(item => item.name === name)
+      if (found) return found
+      const entry = { id: name, folder: true, name, size: 0 }
+      children.get(id).push(entry)
+      children.set(entry.id, [])
+      return entry
+    },
+    async download(item, path) {
+      let bytes = files.get(item.id)
+      if (path) await writeFile(path, bytes)
+      if (failReadback && !path && item.name.endsWith('.epub')) bytes = Buffer.from('corrupted')
+      return { size: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') }
+    },
+    async upload(parent, name, path, size) {
+      uploads++
+      const item = { id: name, name, size, folder: false }
+      files.set(item.id, await readFile(path))
+      children.get(parent).push(item)
+      return item
+    },
+  }
+  const migration = createOneDriveMigration(graph, client)
+  const review = await migration.preview(folder.id)
+  assert.deepEqual({ ...review, token: undefined }, {
+    folder: 'My books', calibre: false, localFiles: 1, remoteFiles: 1, skipped: 0, possibleMatches: [], token: undefined,
+  })
+  assert.equal(uploads, 0)
+  await assert.rejects(migration.apply('wrong-approval'), /Review/)
+  local.lastModified = '2'
+  await assert.rejects(migration.apply(review.token), /changed/)
+  local.lastModified = '1'
+  await assert.rejects(migration.apply(review.token), /failed verification/)
+  assert.equal(children.get('Library').some(item => item.name.endsWith('.json')), false)
+  failReadback = false
+  assert.deepEqual(await migration.apply(review.token), { books: 1, files: 1, folder: 'Library' })
+  assert.equal(uploads, 2)
+  const manifest = [...files].find(([name]) => name.endsWith('.json'))[1]
+  const catalog = JSON.parse(manifest)
+  assert.equal(catalog.books[0].book.title, 'Local title')
+  assert.equal(catalog.books[0].alternateMetadata[0].title, 'Cloud title')
+  assert.deepEqual(await readFile(localPath), content)
+  assert.equal(children.get(folder.id)[0], source)
+})
+
+test('Graph confines bearer authorization to Graph and verifies a OneDrive transfer without forwarding the bearer', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'passalibre-graph-test-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const path = join(dir, 'book.epub')
+  const bytes = Buffer.from('ebook data')
+  await writeFile(path, bytes)
+  const json = (body, status) => new Response(JSON.stringify(body), { status })
+  const calls = []
+  const graph = createOneDriveGraph(async (url, init) => {
+    calls.push(String(url))
+    const parsed = new URL(url)
+    if (parsed.hostname === 'graph.microsoft.com') {
+      assert.equal(new Headers(init.headers).get('authorization'), 'Bearer test-token')
+      if (parsed.pathname.endsWith('/createUploadSession')) {
+        const request = JSON.parse(init.body)
+        assert.equal(request.item['@microsoft.graph.conflictBehavior'], 'fail')
+        return json({ uploadUrl: 'https://upload.1drv.com/upload' })
+      }
+      return json({ id: 'copy', size: bytes.length, eTag: 'v1', '@microsoft.graph.downloadUrl': 'https://read.1drv.com/file' })
+    }
+    assert.equal(new Headers(init.headers).has('authorization'), false)
+    if (parsed.hostname === 'upload.1drv.com') {
+      assert.deepEqual(init.body, bytes)
+      return json({ id: 'copy', size: bytes.length, eTag: 'v1', name: 'book.epub' }, 201)
+    }
+    return new Response(bytes)
+  }, async () => 'test-token')
+  const item = await graph.upload('parent', 'book.epub', path, bytes.length)
+  const verified = await graph.download(item)
+  assert.equal(verified.sha256, createHash('sha256').update(bytes).digest('hex'))
+  assert.equal(calls.length, 4)
+})

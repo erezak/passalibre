@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { DesktopApi } from '../shared/contracts'
 import { parseNetworkProxy, type NetworkProxy } from '../shared/network-proxy'
+import { OneDriveMigration } from './onedrive-migration'
 import { WorkspaceDialog } from './workspace-dialog'
 
 function message(error: unknown, fallback: string) {
@@ -9,6 +10,7 @@ function message(error: unknown, fallback: string) {
 }
 
 export function NetworkSettings({ api, close }: { api: DesktopApi; close: () => void }) {
+  const [showOneDrive, setShowOneDrive] = useState(false)
   const [stored, setStored] = useState<NetworkProxy>()
   const [mode, setMode] = useState<NetworkProxy['mode']>('system')
   const [url, setUrl] = useState('')
@@ -58,12 +60,16 @@ export function NetworkSettings({ api, close }: { api: DesktopApi; close: () => 
     }
   }
 
+  if (showOneDrive) return <OneDriveMigration api={api} close={() => setShowOneDrive(false)} />
+
   return <WorkspaceDialog title="Settings" description="Network proxy" close={working ? undefined : close} actions={<>
     <button type="button" className="outline" disabled={Boolean(working)} onClick={close}>Close</button>
     {stored && <button type="submit" form="network-settings-form" className="primary" disabled={Boolean(working)}>
       {working === 'save' ? 'Saving…' : 'Save changes'}
     </button>}
   </>}>
+    {typeof api.oneDriveConnect === 'function' && <button type="button" className="outline"
+      disabled={Boolean(working)} onClick={() => setShowOneDrive(true)}>OneDrive library…</button>}
     <form id="network-settings-form" className="metadata-editor network-settings" onSubmit={event => {
       event.preventDefault()
       void save()

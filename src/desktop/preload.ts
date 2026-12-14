@@ -2,6 +2,11 @@
 const { contextBridge, ipcRenderer } = require('electron') as typeof import('electron')
 
 const api: import('../shared/contracts.js').DesktopApi = {
+  oneDriveConnect: () => ipcRenderer.invoke('onedrive-connect'),
+  oneDriveFolders: parent => ipcRenderer.invoke('onedrive-folders', parent),
+  oneDrivePreview: folder => ipcRenderer.invoke('onedrive-preview', folder),
+  oneDriveApply: token => ipcRenderer.invoke('onedrive-apply', token),
+  oneDriveDisconnect: () => ipcRenderer.invoke('onedrive-disconnect'),
   communityPlugins: () => ipcRenderer.invoke('community-plugins'),
   setCommunityPluginsEnabled: enabled => ipcRenderer.invoke('set-community-plugins-enabled', enabled),
   installCommunityPlugin: () => ipcRenderer.invoke('install-community-plugin'),

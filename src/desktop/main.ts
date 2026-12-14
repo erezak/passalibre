@@ -1,3 +1,6 @@
+import { createOneDriveOAuth } from './onedrive-oauth.js'
+import { createOneDriveGraph, driveItemId } from './onedrive-graph.js'
+import { createOneDriveMigration } from './onedrive-migration.js'
 import { randomUUID } from 'node:crypto'
 import { appendFile, readFile } from 'node:fs/promises'
 import { basename, extname, join } from 'node:path'
@@ -181,6 +184,29 @@ function registerHandlers(client: LibraryClient) {
     },
     fetchCoverRedirect: (url, init) => fetchCoverRedirect(providerSession, url, init),
   })
+  const oneDriveFetch: typeof fetch = async (input, init) => {
+    await network.ready
+    if (!network.isConfigured()) throw new Error('Check your network settings before using OneDrive.')
+    return providerSession.fetch(String(input), {
+      ...init, credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer', bypassCustomProtocolHandlers: true,
+    })
+  }
+  const oneDriveOAuth = createOneDriveOAuth({
+    clientId: process.env.PASSALIBRE_ONEDRIVE_CLIENT_ID?.trim() || '1931b802-8635-41de-887f-cc6638229884',
+    fetcher: oneDriveFetch,
+    openExternal: url => shell.openExternal(url),
+  })
+  const oneDrive = createOneDriveMigration(createOneDriveGraph(oneDriveFetch, oneDriveOAuth.token), client)
+  let oneDriveBusy = false
+  async function oneDriveOperation<T>(operation: () => Promise<T>) {
+    if (oneDriveBusy) throw new Error('Wait for the current OneDrive action to finish.')
+    oneDriveBusy = true
+    try {
+      return await operation()
+    } finally {
+      oneDriveBusy = false
+    }
+  }
   const workerFile = app.isPackaged
     ? join(process.resourcesPath, 'app.asar.unpacked', 'dist', 'desktop', 'desktop', 'community-worker.js')
     : join(__dirname, 'community-worker.js')
@@ -265,6 +291,25 @@ function registerHandlers(client: LibraryClient) {
     }
     return id
   }
+  handle('onedrive-connect', () => oneDriveOperation(async () => {
+    oneDrive.clear()
+    await oneDriveOAuth.connect()
+  }))
+  handle('onedrive-folders', parent => oneDriveOperation(() => oneDrive.folders(
+    parent === undefined ? undefined : driveItemId(parent))))
+  handle('onedrive-preview', folder => oneDriveOperation(() => oneDrive.preview(driveItemId(folder))))
+  handle('onedrive-apply', token => {
+    if (typeof token !== 'string' || !bookIdPattern.test(token)) throw new Error('Review the library merge again.')
+    return oneDriveOperation(async () => {
+      const result = await oneDrive.apply(token)
+      oneDriveOAuth.disconnect()
+      return result
+    })
+  })
+  handle('onedrive-disconnect', () => oneDriveOperation(async () => {
+    oneDrive.clear()
+    oneDriveOAuth.disconnect()
+  }))
   handle('community-plugins', () => community.list())
   handle('set-community-plugins-enabled', enabled => {
     if (typeof enabled !== 'boolean') throw new Error('Invalid community plugin setting.')
