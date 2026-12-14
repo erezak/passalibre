@@ -1050,6 +1050,16 @@ export class Catalog {
     `).all().map(row => `.${row.format}:${row.sha256}`)
   }
 
+  async importOneDriveBook(file: string, metadata: BookMetadata | undefined, target?: string) {
+    const format = extname(file).slice(1).toLowerCase()
+    if (!isBookFormat(format)) throw new Error('Passalibre can import EPUB and PDF files.')
+    const result = await this.importBook(file, format, {
+      metadata: metadata && parseBookMetadata(metadata), attachTo: target,
+    })
+    if (result.status === 'review') throw new Error('Unexpected duplicate review.')
+    return { id: result.book.id, imported: result.status === 'imported' }
+  }
+
   async importDeviceBook(file: string) {
     const format = extname(file).slice(1).toLowerCase()
     if (!isBookFormat(format)) throw new Error('Select an EPUB or PDF file.')
@@ -1210,7 +1220,7 @@ export class Catalog {
   }
 
   private async importBook(file: string, format: BookFormat = 'epub',
-    review?: { name?: string; expectedDigest?: string; booklaneSync?: boolean }): Promise<ImportOutcome> {
+    review?: { name?: string; expectedDigest?: string; booklaneSync?: boolean; metadata?: BookMetadata; attachTo?: string }): Promise<ImportOutcome> {
     const inspect = this.extensions.formats.get(extname(file).slice(1).toLowerCase())
     if (format === 'epub' && !inspect) throw new Error('Select an EPUB file.')
     const id = randomUUID()
@@ -1230,7 +1240,14 @@ export class Catalog {
         if (!existing) {
           const titleFallback = basename(file, extname(file)).trim().slice(0, 500) || 'Untitled PDF'
           parsed ??= format === 'pdf' ? { title: titleFallback, authors: [], cover: undefined, metadata: undefined } : await inspect!(pending, titleFallback)
-          const { title, authors, cover, metadata: additional = {} } = parsed
+          const target = review?.attachTo ? this.bookDetails(review.attachTo) : null
+          if (target && !target.formats.includes(format) && !target.trashedFormats?.includes(format)) {
+            const book = await this.attachBookFile(target.id, file)
+            return { status: 'imported', book }
+          }
+          const { cover } = parsed
+          const { title, authors, additional = {} } = review?.metadata ??
+            { title: parsed.title, authors: parsed.authors, additional: parsed.metadata }
           if (review?.name) {
             const duplicate = this.proposeImportDuplicate(file, review.name, sha256, title, authors)
             if (duplicate) return { status: 'review', duplicate }
@@ -1248,7 +1265,7 @@ export class Catalog {
             // An import may have committed while this file was being inspected.
             existing = this.findFingerprint(byteLength, sha256, format, invalid)
             if (existing) return
-            const importedAt = new Date().toISOString()
+            const importedAt = review?.metadata?.importedAt ?? new Date().toISOString()
             managedBookPath(this.booksFolder, id, storagePath, 'existing', format)
             renameSync(pending, managed)
             moved = true

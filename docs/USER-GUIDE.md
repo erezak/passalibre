@@ -189,6 +189,6 @@ Follow these steps if Passalibre reports that the library uses an unsupported ol
 
 Create `library/extensions/` under the application data directory and copy in a manifest such as [Clear library search](../examples/plugins/clear-search.json). Restart Passalibre to see the command in the sidebar. To deactivate the extension, remove its manifest from the extensions folder and restart. See [Extension manifests](EXTENSIONS.md).
 
-## Migrate a library to OneDrive
+## Copy books from OneDrive
 
-In source builds, choose **Settings → OneDrive library…** to combine an online OneDrive folder with your local collection. See the [OneDrive migration guide](ONEDRIVE.md) for setup, file handling, and recovery after a failed copy.
+In source builds, choose **Settings → OneDrive library…** to copy books from an online OneDrive folder into your local library. See the [OneDrive migration guide](ONEDRIVE.md) for setup, file handling, and recovery after a failed copy.

@@ -13,14 +13,14 @@ const scanLabels: Record<OneDriveScanProgress['phase'], string> = {
 
 type Folder = Awaited<ReturnType<DesktopApi['oneDriveFolders']>>[number]
 
-export function OneDriveMigration({ api, open, show, close }: {
-  api: DesktopApi; open: boolean; show: () => void; close: () => void
+export function OneDriveMigration({ api, open, show, close, refreshLibrary }: {
+  api: DesktopApi; open: boolean; show: () => void; close: () => void; refreshLibrary: () => void
 }) {
   const [connected, setConnected] = useState(false)
   const [trail, setTrail] = useState<Folder[]>([])
   const [folders, setFolders] = useState<Folder[]>([])
   const [preview, setPreview] = useState<Awaited<ReturnType<DesktopApi['oneDrivePreview']>>>()
-  const [result, setResult] = useState<Awaited<ReturnType<DesktopApi['oneDriveApply']>>>()
+  const [result, setResult] = useState<Awaited<ReturnType<DesktopApi['oneDriveCopyLocally']>>>()
   const [working, setWorking] = useState('')
   const [error, setError] = useState('')
   const [scan, setScan] = useState<OneDriveScanProgress | null>(null)
@@ -74,7 +74,7 @@ export function OneDriveMigration({ api, open, show, close }: {
     : 'OneDrive · Starting scan…')
     : working ? `OneDrive · ${working}`
     : error ? 'OneDrive · Action needed'
-    : result ? 'OneDrive · Migration complete'
+    : result ? 'OneDrive · Copy complete'
     : preview ? 'OneDrive · Ready to review'
     : ''
   const closeDisabled = Boolean(working) && !scanning
@@ -83,10 +83,13 @@ export function OneDriveMigration({ api, open, show, close }: {
     {summary && <button type="button" className="text-button onedrive-status" onClick={show}>{summary}</button>}
     {open && <WorkspaceDialog title="OneDrive library" close={closeDisabled ? undefined : close} actions={<>
     <button type="button" className="outline" data-dialog-focus disabled={closeDisabled} onClick={close}>{scanning ? 'Hide' : 'Close'}</button>
-    {preview && !result && <button type="button" className="primary" disabled={Boolean(working)}
-      onClick={() => void run('Copying and verifying books…', async () => setResult(await api.oneDriveApply(preview.token)))}>
-      Copy and verify
-    </button>}
+    {preview && (!result || (result.failed ?? 0) > 0) && <>
+      <button type="button" className="primary" disabled={Boolean(working)}
+        onClick={() => void run('Copying to your library…', async () => {
+          setResult(await api.oneDriveCopyLocally(preview.token))
+          refreshLibrary()
+        })}>Copy</button>
+    </>}
   </>}>
     <div className="metadata-editor">
       {error && <p role="alert" className="metadata-error">{error}</p>}
@@ -98,7 +101,7 @@ export function OneDriveMigration({ api, open, show, close }: {
         </>}
       </div>}
       {!connected ? <>
-        <p>Bring books from OneDrive and your local library together in one Passalibre library on OneDrive.</p>
+        <p>Copy books from OneDrive into your Passalibre library.</p>
         <button type="button" className="primary" disabled={Boolean(working)}
           onClick={() => void run('Connecting to OneDrive…', async () => {
             await api.oneDriveConnect()
@@ -108,10 +111,14 @@ export function OneDriveMigration({ api, open, show, close }: {
       </> : scanning ? <>
         <p>Scanning <bdi>{current?.name}</bdi>. You can keep using Passalibre and reopen this scan from the status bar.</p>
       </> : result ? <>
-        <h3>Migration complete</h3>
-        <p>{result.books} books and {result.files} files were verified in {result.folder}.</p>
+        <h3>{result.failed ? 'Copy finished with errors' : 'Copy complete'}</h3>
+        <p>{result.books} books and {result.files} files were copied into {result.folder}.</p>
+        {!!result.existing && <p>{result.existing} files already in your library.</p>}
+        {!!result.skipped && <p>{result.skipped} files skipped because their format or size is unsupported locally.</p>}
+        {!!result.failed && <p>{result.failed} files could not be copied. Choose Copy to retry.</p>}
       </> : preview ? <>
         <h3>Review the merge</h3>
+        <p>Copy adds EPUB and PDF books to your Passalibre library.</p>
         <p>Source · <bdi>{preview.folder}</bdi></p>
         {preview.calibre && <p>Calibre catalog detected.</p>}
         <dl>

@@ -1,7 +1,7 @@
 import { parentPort, workerData } from 'node:worker_threads'
 import { Catalog } from './catalog.js'
 
-export type Calls = Pick<Catalog, 'workspace' | 'readingShelf' | 'setReadingStatus' | 'recordReadingOpen' | 'bookPage' | 'bookFilterOptions' | 'seriesOrder' | 'saveSeriesOrder' | 'bookDetails' | 'editBook' | 'editBooks' | 'createBook' | 'attachBookFile' | 'replaceBookFile' | 'importBooks' | 'resolveImportDuplicate' | 'discardImportDuplicates' | 'importDeviceBook' | 'deviceTrashFingerprints' | 'importFolder' | 'original' | 'cover' | 'setBookCover' | 'applyDownloadedCover' | 'readEpubChapter' | 'readEpubAtPercentage' | 'matchBooklaneProgress' | 'booklaneSyncInventory' | 'booklaneSyncLocation' | 'importBooklaneSyncEpub' | 'epubExportSource' | 'preparePdfConversion' | 'attachConvertedPdf' | 'setTheme' | 'setOfficialThemes' | 'themeResource' | 'trashPage' | 'moveBooksToTrash' | 'restoreBooks' | 'moveBookFormatsToTrash' | 'restoreBookFormats'>
+export type Calls = Pick<Catalog, 'workspace' | 'readingShelf' | 'setReadingStatus' | 'recordReadingOpen' | 'bookPage' | 'bookFilterOptions' | 'seriesOrder' | 'saveSeriesOrder' | 'bookDetails' | 'editBook' | 'editBooks' | 'createBook' | 'attachBookFile' | 'replaceBookFile' | 'importBooks' | 'resolveImportDuplicate' | 'discardImportDuplicates' | 'importDeviceBook' | 'importOneDriveBook' | 'deviceTrashFingerprints' | 'importFolder' | 'original' | 'cover' | 'setBookCover' | 'applyDownloadedCover' | 'readEpubChapter' | 'readEpubAtPercentage' | 'matchBooklaneProgress' | 'booklaneSyncInventory' | 'booklaneSyncLocation' | 'importBooklaneSyncEpub' | 'epubExportSource' | 'preparePdfConversion' | 'attachConvertedPdf' | 'setTheme' | 'setOfficialThemes' | 'themeResource' | 'trashPage' | 'moveBooksToTrash' | 'restoreBooks' | 'moveBookFormatsToTrash' | 'restoreBookFormats'>
 type Request = { [Key in keyof Calls]: { id: number; method: Key; args: Parameters<Calls[Key]> } }[keyof Calls]
 
 const port = parentPort
@@ -50,6 +50,7 @@ port.on('message', async (request: Request) => {
       case 'resolveImportDuplicate':
       case 'discardImportDuplicates':
       case 'importBooks':
+      case 'importOneDriveBook':
       case 'importDeviceBook':
       case 'importBooklaneSyncEpub':
       case 'attachBookFile':
@@ -61,6 +62,7 @@ port.on('message', async (request: Request) => {
             case 'discardImportDuplicates': return service.discardImportDuplicates()
             case 'importBooks': return service.importBooks(...request.args)
             case 'importBooklaneSyncEpub': return service.importBooklaneSyncEpub(...request.args)
+            case 'importOneDriveBook': return service.importOneDriveBook(...request.args)
             case 'importDeviceBook': return service.importDeviceBook(...request.args)
             case 'importFolder': return service.importFolder(...request.args)
             case 'attachBookFile': return service.attachBookFile(...request.args)
