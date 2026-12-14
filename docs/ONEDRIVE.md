@@ -4,7 +4,7 @@ Available in source builds containing the OneDrive migration feature. This is a 
 
 1. If the source is managed by Calibre, close Calibre and confirm all changes have reached OneDrive.
 2. In Passalibre, open **Settings → OneDrive library… → Sign in to OneDrive**.
-3. Under **Select OneDrive folder**, open the folder you want and choose **Select this folder**. The scan shows how many folders it has checked and how many files it has found. Passalibre scans subfolders and detects a Calibre catalog at the selected folder's top level.
+3. Under **Select OneDrive folder**, open the folder you want and choose **Select this folder**. The dialog closes and the scan continues in the background. Click the OneDrive summary in the status bar to view progress or review the completed scan. Passalibre scans subfolders and detects a Calibre catalog at the selected folder's top level.
 4. **Review the merge** shows the file counts, exclusions, and titles shared by the two collections. Choose **Copy and verify** to start transferring.
 5. The destination is **Apps → Passalibre → Library** in OneDrive when the registration's display name is Passalibre. The migration writes a verified JSON catalog and stores the original book and cover bytes under **Files**. Exact book byte matches share a stored file, and matching catalog entries retain alternate metadata. Different editions are preserved.
 

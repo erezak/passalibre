@@ -1,3 +1,4 @@
+import { resolveOneDriveRedirect } from './onedrive-redirect.js'
 import { createOneDriveOAuth } from './onedrive-oauth.js'
 import { createOneDriveGraph, driveItemId } from './onedrive-graph.js'
 import { createOneDriveMigration } from './onedrive-migration.js'
@@ -196,7 +197,10 @@ function registerHandlers(client: LibraryClient) {
     fetcher: oneDriveFetch,
     openExternal: url => shell.openExternal(url),
   })
-  const oneDrive = createOneDriveMigration(createOneDriveGraph(oneDriveFetch, oneDriveOAuth.token), client)
+  const oneDrive = createOneDriveMigration(createOneDriveGraph(oneDriveFetch, oneDriveOAuth.token, (url, authorization) => {
+    if (!network.isConfigured()) throw new Error('Check your network settings before using OneDrive.')
+    return resolveOneDriveRedirect(providerSession, url, authorization)
+  }), client)
   let oneDriveBusy = false
   async function oneDriveOperation<T>(operation: () => Promise<T>) {
     if (oneDriveBusy) throw new Error('Wait for the current OneDrive action to finish.')

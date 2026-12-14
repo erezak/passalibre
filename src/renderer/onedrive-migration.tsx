@@ -13,7 +13,9 @@ const scanLabels: Record<OneDriveScanProgress['phase'], string> = {
 
 type Folder = Awaited<ReturnType<DesktopApi['oneDriveFolders']>>[number]
 
-export function OneDriveMigration({ api, close }: { api: DesktopApi; close: () => void }) {
+export function OneDriveMigration({ api, open, show, close }: {
+  api: DesktopApi; open: boolean; show: () => void; close: () => void
+}) {
   const [connected, setConnected] = useState(false)
   const [trail, setTrail] = useState<Folder[]>([])
   const [folders, setFolders] = useState<Folder[]>([])
@@ -67,8 +69,20 @@ export function OneDriveMigration({ api, close }: { api: DesktopApi; close: () =
     setPreview(undefined)
   }
 
-  return <WorkspaceDialog title="OneDrive library" close={working ? undefined : close} actions={<>
-    <button type="button" className="outline" data-dialog-focus disabled={Boolean(working)} onClick={close}>Close</button>
+  const summary = scanning ? (scan
+    ? `OneDrive · ${scan.foldersScanned.toLocaleString()} folders scanned · ${scan.filesFound.toLocaleString()} files found`
+    : 'OneDrive · Starting scan…')
+    : working ? `OneDrive · ${working}`
+    : error ? 'OneDrive · Action needed'
+    : result ? 'OneDrive · Migration complete'
+    : preview ? 'OneDrive · Ready to review'
+    : ''
+  const closeDisabled = Boolean(working) && !scanning
+
+  return <>
+    {summary && <button type="button" className="text-button onedrive-status" onClick={show}>{summary}</button>}
+    {open && <WorkspaceDialog title="OneDrive library" close={closeDisabled ? undefined : close} actions={<>
+    <button type="button" className="outline" data-dialog-focus disabled={closeDisabled} onClick={close}>{scanning ? 'Hide' : 'Close'}</button>
     {preview && !result && <button type="button" className="primary" disabled={Boolean(working)}
       onClick={() => void run('Copying and verifying books…', async () => setResult(await api.oneDriveApply(preview.token)))}>
       Copy and verify
@@ -91,6 +105,8 @@ export function OneDriveMigration({ api, close }: { api: DesktopApi; close: () =
             await navigate([])
             setConnected(true)
           })}>Sign in to OneDrive</button>
+      </> : scanning ? <>
+        <p>Scanning <bdi>{current?.name}</bdi>. You can keep using Passalibre and reopen this scan from the status bar.</p>
       </> : result ? <>
         <h3>Migration complete</h3>
         <p>{result.books} books and {result.files} files were verified in {result.folder}.</p>
@@ -120,7 +136,10 @@ export function OneDriveMigration({ api, close }: { api: DesktopApi; close: () =
             onClick={() => void run('Loading folders…', () => navigate([...trail, folder]))}><bdi>{folder.name}</bdi></button>
         </li>)}</ul> : <p>No subfolders.</p>}
         {current && <button type="button" className="primary" disabled={Boolean(working)}
-          onClick={() => void run(scanLabel, async () => setPreview(await api.oneDrivePreview(current.id)))}>
+          onClick={() => {
+            close()
+            void run(scanLabel, async () => setPreview(await api.oneDrivePreview(current.id)))
+          }}>
           Select this folder
         </button>}
       </>}
@@ -131,5 +150,6 @@ export function OneDriveMigration({ api, close }: { api: DesktopApi; close: () =
         setResult(undefined)
       })}>Disconnect OneDrive</button>}
     </div>
-  </WorkspaceDialog>
+  </WorkspaceDialog>}
+  </>
 }

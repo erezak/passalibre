@@ -13,6 +13,7 @@ import { BookConversion } from './book-conversion'
 import type { BulkMetadataChange } from '../shared/bulk-metadata'
 import { ReadingDashboard, ReadingStatusSelect } from './reading-dashboard'
 import { HardcoverReadingSync } from './hardcover-reading-sync'
+import { OneDriveMigration } from './onedrive-migration'
 import { NetworkSettings } from './network-settings'
 import { PluginsDialog } from './plugins-dialog'
 import { BooklaneSettings } from './booklane-settings'
@@ -415,6 +416,7 @@ function App({ api }: { api: DesktopApi }) {
   const [bulkEdit, setBulkEdit] = useState<string[]>()
   const [pluginsOpen, setPluginsOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [oneDriveOpen, setOneDriveOpen] = useState(false)
   const [booklaneOpen, setBooklaneOpen] = useState(false)
   const [booklaneSyncOpen, setBooklaneSyncOpen] = useState(false)
   const [androidSyncOpen, setAndroidSyncOpen] = useState(false)
@@ -515,7 +517,7 @@ function App({ api }: { api: DesktopApi }) {
   }, [activeTab.id, api, selected, refresh, trashOpen])
 
   useEffect(() => {
-    if (!selected || trashOpen || checked || reader || downloadTarget || coverTarget || conversionTarget || settingsOpen || readingOpen || pluginSettings) return
+    if (!selected || trashOpen || checked || reader || downloadTarget || coverTarget || conversionTarget || settingsOpen || oneDriveOpen || readingOpen || pluginSettings) return
     function shortcut(event: globalThis.KeyboardEvent) {
       if (event.defaultPrevented || event.repeat || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
       if (event.key !== 'e' && event.key !== 'v') return
@@ -532,7 +534,7 @@ function App({ api }: { api: DesktopApi }) {
     }
     window.addEventListener('keydown', shortcut)
     return () => window.removeEventListener('keydown', shortcut)
-  }, [selected, trashOpen, checked, detailsId, reader, downloadTarget, coverTarget, conversionTarget, settingsOpen, readingOpen, pluginSettings, book?.title, book?.readingStatus])
+  }, [selected, trashOpen, checked, detailsId, reader, downloadTarget, coverTarget, conversionTarget, settingsOpen, oneDriveOpen, readingOpen, pluginSettings, book?.title, book?.readingStatus])
 
   useEffect(() => {
     const keep = new Set([...session.tabs, ...session.closed].map(tab => tab.id))
@@ -1163,6 +1165,8 @@ function App({ api }: { api: DesktopApi }) {
         <footer className="status" data-tone={!busy && !exporting ? notice?.tone : undefined}>
           <span aria-live="polite">{busy ? 'Importing EPUBs…' : exporting ? 'Exporting books…' :
             notice?.text ?? (workspace ? 'Local library' : 'Opening library…')}</span>
+          {typeof api.oneDriveConnect === 'function' && <OneDriveMigration api={api} open={oneDriveOpen}
+            show={() => setOneDriveOpen(true)} close={() => setOneDriveOpen(false)} />}
           {!busy && !exporting && operationFailures.length > 0 &&
             <OperationFailures failures={operationFailures} operation={notice?.operation ?? 'import'} />}
         </footer>
@@ -1232,7 +1236,10 @@ function App({ api }: { api: DesktopApi }) {
       {filtersOpen && <LibraryFilters filters={filters} initialBrowse={browseFilter} loadOptions={api.bookFilterOptions} apply={applyFilters} close={() => setFiltersOpen(false)} />}
       {savedViewsOpen && <SavedViewsDialog views={savedViews} active={{ query, filters, sort, view, groupBySeries: activeTab.groupBySeries }}
         canOpen={hasTabSpace(session)} change={changeSavedViews} open={openSavedView} close={() => setSavedViewsOpen(false)} />}
-      {settingsOpen && <NetworkSettings api={api} close={() => setSettingsOpen(false)} />}
+      {settingsOpen && <NetworkSettings api={api} close={() => setSettingsOpen(false)} openOneDrive={() => {
+        setSettingsOpen(false)
+        setOneDriveOpen(true)
+      }} />}
       {pluginsOpen && <PluginsDialog api={api} close={() => setPluginsOpen(false)} openPlugin={setPluginSettings}
         officialPlugins={officialPlugins} pluginsLoadFailed={pluginsLoadFailed} refreshPlugins={refreshPluginWorkspace}
         openAndroidSync={() => setAndroidSyncOpen(true)} openBooklane={() => setBooklaneOpen(true)} />}
