@@ -19,6 +19,15 @@ export interface OneDrivePreview {
   possibleMatches: string[]
 }
 
+export interface OneDriveCopyProgress {
+  total: number
+  copied: number
+  existing: number
+  skipped: number
+  failed: number
+  currentFile?: string
+}
+
 export interface OneDriveMigrationResult {
   existing?: number
   skipped?: number

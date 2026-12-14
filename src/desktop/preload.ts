@@ -6,6 +6,7 @@ const api: import('../shared/contracts.js').DesktopApi = {
   oneDriveFolders: parent => ipcRenderer.invoke('onedrive-folders', parent),
   oneDriveScanProgress: () => ipcRenderer.invoke('onedrive-scan-progress'),
   oneDrivePreview: folder => ipcRenderer.invoke('onedrive-preview', folder),
+  oneDriveCopyProgress: () => ipcRenderer.invoke('onedrive-copy-progress'),
   oneDriveCopyLocally: token => ipcRenderer.invoke('onedrive-copy-locally', token),
   oneDriveDisconnect: () => ipcRenderer.invoke('onedrive-disconnect'),
   communityPlugins: () => ipcRenderer.invoke('community-plugins'),
