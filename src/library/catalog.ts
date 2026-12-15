@@ -1,3 +1,4 @@
+import type { CatalogGroup } from '../shared/library-grouping.js'
 import type { BooklaneSyncLocalBook } from '../shared/booklane-sync.js'
 import { canonicalBooklaneIsbn, type BooklaneMatch, type BooklanePosition } from '../shared/booklane-progress.js'
 import { createHash, randomUUID } from 'node:crypto'
@@ -59,6 +60,28 @@ const bookOrders: Record<BookSort, string> = {
   'added-desc': 'ORDER BY imported_at DESC, id DESC',
   series: `ORDER BY ${seriesKey} IS NULL, ${seriesKey}, ${seriesNumber} NULLS LAST, ${canonicalTitle}, id`,
 }
+const primaryAuthor = "NULLIF(trim(json_extract(authors_json, '$[0]')), '')"
+const readingStatusRank = `CASE reading_status
+  WHEN 'reading' THEN 0 WHEN 'want-to-read' THEN 1 WHEN 'finished' THEN 2 ELSE 3 END`
+const readingStatusName = `CASE reading_status
+  WHEN 'reading' THEN 'Reading' WHEN 'want-to-read' THEN 'Want to read'
+  WHEN 'finished' THEN 'Finished' ELSE 'No read status' END`
+const identifierRank = `CASE WHEN EXISTS (
+  SELECT 1 FROM json_each(metadata_json, '$.identifiers') AS identifier
+  WHERE identifier.type = 'object'
+    AND lower(json_extract(identifier.value, '$.type')) = (SELECT type FROM group_identifier)
+    AND NULLIF(trim(json_extract(identifier.value, '$.value')), '') IS NOT NULL
+) THEN 0 ELSE 1 END`
+
+function groupExpressions(group: CatalogGroup) {
+  switch (group) {
+    case 'series': return { key: seriesKey, name: seriesName }
+    case 'author': return { key: `book_search_key(${primaryAuthor})`, name: `coalesce(${primaryAuthor}, 'Unknown author')` }
+    case 'reading-status': return { key: readingStatusRank, name: readingStatusName }
+    default: return { key: identifierRank, name: `CASE ${identifierRank} WHEN 0 THEN 'With ID' ELSE 'Without ID' END` }
+  }
+}
+
 const bookFilterConditions = {
   author: `json_type(books.authors_json) = 'array' AND EXISTS (
     SELECT 1 FROM json_each(books.authors_json) WHERE type = 'text' AND book_search_key(value) = ?
@@ -331,7 +354,7 @@ export class Catalog {
     return this.bookCount
   }
 
-  bookPage(query: string, offset: number, sort?: BookSort, filters?: BookFilters): BookPage {
+  bookPage(query: string, offset: number, sort?: BookSort, filters?: BookFilters, group?: CatalogGroup): BookPage {
     const request = parseBookPageRequest(query, offset, sort)
     const bookFilters = parseBookFilters(filters)
     const key = searchKey(query.trim())
@@ -358,22 +381,28 @@ export class Catalog {
       }
     }
     const page: BookPage = { books: [], total }
-    if (request.sort === 'series' && offset === 0) {
+    const grouping = group ?? (request.sort === 'series' ? 'series' : undefined)
+    const expressions = grouping && groupExpressions(grouping)
+    const withIdentifier = typeof grouping === 'object' ? 'WITH group_identifier(type) AS (VALUES (?))' : ''
+    const bindings = typeof grouping === 'object' ? [grouping.identifier, ...parameters] : parameters
+    if (expressions && offset === 0) {
       page.groups = this.database.prepare(`
-        WITH matching AS (
-          SELECT ${seriesKey} AS series_key, ${seriesName} AS series_name FROM books ${where}
-        )
-        SELECT min(series_name) AS name, count(*) AS count FROM matching
-        GROUP BY series_key ORDER BY series_key NULLS LAST
-      `).all(...parameters).map(({ name, count }) => ({
+        ${withIdentifier}
+        SELECT min(${expressions.name}) AS name, count(*) AS count FROM books ${where}
+        GROUP BY ${expressions.key} ORDER BY ${expressions.key} NULLS LAST
+      `).all(...bindings).map(({ name, count }) => ({
         name: typeof name === 'string' ? name : null, count: Number(count),
       }))
     }
     if (offset < total) {
+      const order = grouping === 'series' ? bookOrders.series : expressions
+        ? `ORDER BY ${expressions.key} NULLS LAST, ${canonicalTitle}, id`
+        : bookOrders[request.sort]
       const rows = this.database.prepare(`
+        ${withIdentifier}
         SELECT ${bookProjection} FROM books ${where}
-        ${bookOrders[request.sort]} LIMIT ? OFFSET ?
-      `).all(...parameters, bookPageSize, offset)
+        ${order} LIMIT ? OFFSET ?
+      `).all(...bindings, bookPageSize, offset)
       page.books = (rows as unknown as BookRow[]).map(bookFromRow)
     }
     return page

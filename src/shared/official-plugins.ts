@@ -26,6 +26,7 @@ export interface OfficialPluginStatus {
   enabled: boolean
   version?: string
   updateAvailable?: boolean
+  groupBy?: { label: string; identifier: string }
   view?: { actionLabel: string; description: string }
 }
 

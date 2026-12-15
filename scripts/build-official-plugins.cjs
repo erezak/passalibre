@@ -1,5 +1,5 @@
 const { createHash } = require('node:crypto')
-const { mkdirSync, readFileSync, writeFileSync } = require('node:fs')
+const { existsSync, mkdirSync, readFileSync, writeFileSync } = require('node:fs')
 const { join } = require('node:path')
 const ts = require('typescript')
 
@@ -30,8 +30,10 @@ for (const [id, filenames] of Object.entries({ ...officialPluginModules, ...offi
   const view = officialPluginRuntimes[id]?.renderer
     ? JSON.parse(readFileSync(join(__dirname, '..', 'src', 'renderer', 'plugins', id + '-ui.json'), 'utf8'))
     : undefined
+  const groupingFile = join(__dirname, '..', 'resources', 'official-plugins', id, 'group-by.json')
+  const groupBy = existsSync(groupingFile) ? JSON.parse(readFileSync(groupingFile, 'utf8')) : undefined
   const payload = Buffer.from(JSON.stringify({
-    format: officialPluginFormat, id, version: officialPluginRelease(id), view, [isTheme ? 'files' : 'modules']: entries,
+    format: officialPluginFormat, id, version: officialPluginRelease(id), view, groupBy, [isTheme ? 'files' : 'modules']: entries,
   }) + '\n')
   if (payload.length > maxOfficialPluginBytes) throw new Error(`Official plugin ${id} exceeds the package size limit.`)
   writeFileSync(join(destination, `${id}.passalibre-plugin.json`), payload)

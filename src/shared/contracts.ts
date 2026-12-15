@@ -1,3 +1,4 @@
+import type { LibraryGroup } from './library-grouping.js'
 import type { OfficialPluginId, OfficialPluginStatus } from './official-plugins.js'
 import type { BooklaneSyncPreview, BooklaneSyncProgressChoice, BooklaneSyncResult, BooklaneSyncSavedPosition } from './booklane-sync.js'
 import type { BooklanePosition, BooklanePreview } from './booklane-progress.js'
@@ -432,7 +433,7 @@ export interface DesktopApi {
   previewAndroidSync(serial: string, folder: string, ids?: string[]): Promise<AndroidSyncPreview>
   applyAndroidSync(token: string): Promise<AndroidSyncResult>
   workspace(): Promise<Workspace>
-  bookPage(query: string, offset: number, sort?: BookSort, filters?: BookFilters): Promise<BookPage>
+  bookPage(query: string, offset: number, sort?: BookSort, filters?: BookFilters, group?: LibraryGroup): Promise<BookPage>
   bookFilterOptions(field: BookFilterField, query: string): Promise<BookFilterOption[]>
   seriesOrder(name: string): Promise<SeriesOrderBook[]>
   saveSeriesOrder(name: string, entries: SeriesOrderEntry[]): Promise<number>

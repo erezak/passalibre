@@ -1,3 +1,4 @@
+import { groupingPlugin, isBuiltInLibraryGroup, isLibraryGroup } from '../shared/library-grouping.js'
 import { resolvePluginRedirect } from './plugin-network.js'
 import { officialPluginRuntimes } from './official-plugin-catalog.js'
 import type { OfficialDesktopPlugin, OfficialDesktopModule, OfficialPluginHost } from './official-plugin-runtime.js'
@@ -370,9 +371,14 @@ function registerHandlers(client: LibraryClient) {
     return installed
   })
   handle('workspace', () => client.call('workspace'))
-  handle('book-page', (query, offset, sort, filters) => {
+  handle('book-page', async (query, offset, sort, filters, group) => {
     const request = parseBookPageRequest(query, offset, sort)
-    return client.call('bookPage', request.query, request.offset, request.sort, parseBookFilters(filters))
+    if (group !== undefined && !isLibraryGroup(group)) throw new Error('Invalid book grouping.')
+    const plugin = typeof group === 'string' ? groupingPlugin(group) : undefined
+    const status = plugin && await pluginStore.status(plugin)
+    const contribution = status && status.installed && status.enabled && !status.updateAvailable && status.groupBy
+    const catalogGroup = isBuiltInLibraryGroup(group) ? group : contribution ? { identifier: contribution.identifier } : undefined
+    return client.call('bookPage', request.query, request.offset, request.sort, parseBookFilters(filters), catalogGroup)
   })
   handle('book-filter-options', (field, query) => {
     const request = parseBookFilterOptionRequest(field, query)
