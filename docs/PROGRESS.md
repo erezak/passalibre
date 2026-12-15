@@ -18,6 +18,10 @@ Current source builds show Continue Reading, Want to Read, Reading, and Finished
 Current source builds render formatted chapters with images, tables, footnotes, and book-provided contents. Reading preferences are stored locally. The app keeps a chapter location when text reflows and falls back to extracted text for sections without supported rich content.
 
 
+## Hardcover background sync
+
+Current source builds can sync the Hardcover library after reading access is authorized. The plugin owns matching, checkpoints, status reconciliation, and the status-bar view. Group By can use namespaced plugin fields, including Hardcover match status.
+
 ## Library grouping
 
 Current source builds group covers by read status, primary author, or series. The verified Hardcover package adds grouping by whether a book contains a Hardcover identifier. Group headers and pages share the same ordering and filtering, and older views saved with series grouping still open by series.

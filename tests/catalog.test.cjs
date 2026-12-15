@@ -219,6 +219,16 @@ test('groups filtered pages by read status, primary author, and identifier prese
     const identifiers = catalog.bookPage('Atlas', 0, 'title-asc', {}, { identifier: 'hardcover' })
     deepEqual(identifiers.groups, [{ name: 'With ID', count: 1 }, { name: 'Without ID', count: 3 }])
     deepEqual(identifiers.books.map(book => book.id), [reading.id, finished.id, unknown.id, wanted.id])
+    catalog.setPluginBookFields(reading.id, 'hardcover', { 'match-status': 'Matched' })
+    catalog.setPluginBookFields(finished.id, 'hardcover', { 'match-status': 'Not found' })
+    catalog.setPluginBookFields(unknown.id, 'booklane', { 'match-status': 'Other namespace' })
+    const customGroups = catalog.bookPage('Atlas', 0, 'title-asc', {}, { pluginId: 'hardcover', field: 'match-status' })
+    deepEqual(customGroups.groups, [
+      { name: 'Matched', count: 1 }, { name: 'Not found', count: 1 }, { name: 'Unassigned', count: 2 },
+    ])
+    deepEqual(customGroups.books.map(book => book.id), [reading.id, finished.id, unknown.id, wanted.id])
+    deepEqual(catalog.getPluginBookFields(unknown.id, 'hardcover'), {})
+
   } finally {
     catalog.close()
   }
@@ -904,7 +914,7 @@ test('migrates v3 EPUB records and their fingerprints in place', async t => {
   }
   const migrated = new DatabaseSync(join(library, 'catalog.sqlite'), { readOnly: true })
   try {
-    equal(migrated.prepare('PRAGMA user_version').get().user_version, 10)
+    equal(migrated.prepare('PRAGMA user_version').get().user_version, 11)
   } finally {
     migrated.close()
   }
@@ -945,6 +955,7 @@ test('upgrades v4 records with a PDF and keeps numeric IDs across database maint
       ALTER TABLE books DROP COLUMN last_modified;
       ALTER TABLE books DROP COLUMN cover_revision;
       CREATE INDEX books_title ON books(title COLLATE NOCASE, id);
+      DROP TABLE book_plugin_fields;
       PRAGMA user_version = 4;
     `)
   } finally {
@@ -1105,6 +1116,7 @@ test('upgrades a v5 attachment journal and removes only unindexed attachment lin
       ALTER TABLE book_formats DROP COLUMN file_revision;
       ALTER TABLE pending_book_files DROP COLUMN replacement;
       ALTER TABLE pending_books DROP COLUMN format;
+      DROP TABLE book_plugin_fields;
       PRAGMA user_version = 5;
     `)
     const insert = database.prepare('INSERT INTO pending_book_files (stage_id, process_id, book_id, format, storage_path) VALUES (?, ?, ?, ?, ?)')

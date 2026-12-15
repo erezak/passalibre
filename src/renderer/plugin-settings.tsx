@@ -59,7 +59,8 @@ export function PluginSettings({ api, plugin, close }: {
     <button type="button" className="outline" disabled={Boolean(working)} onClick={close}>Close</button>
   }>
     <div className="metadata-editor network-settings">
-      <p>Metadata searches send the ISBN or title and author to Hardcover. Reading status sync needs separate authorization. You choose which status to copy each time.</p>
+      <p>Metadata searches send the ISBN or title and author to Hardcover. Reading status sync needs separate authorization.</p>
+      <p>Reading access starts background sync. Matched local books are added to Hardcover, and Hardcover-only books appear here as fileless entries.</p>
       <p role="status">{working === 'reading' ? 'Approve reading status access in your browser…' : working === 'browser' ? 'Approve catalog access in your browser…' :
         connected === undefined ? 'Checking connection…' : connected ? (readingAuthorized ? 'Signed in · Reading status access authorized' : 'Signed in · Metadata access') : 'Disconnected'}</p>
       <div className="connection-test">

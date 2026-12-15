@@ -1,3 +1,4 @@
+import type { CommunityPluginSettings } from '../shared/community-plugins'
 import { isBuiltInLibraryGroup, isLibraryGroup, libraryGroups } from '../shared/library-grouping'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -429,6 +430,15 @@ function App({ api }: { api: DesktopApi }) {
   const [androidSyncOpen, setAndroidSyncOpen] = useState(false)
   const [androidSendIds, setAndroidSendIds] = useState<string[]>()
   const [pluginSettings, setPluginSettings] = useState<MetadataPluginId>()
+  const [communityPlugins, setCommunityPlugins] = useState<CommunityPluginSettings>()
+  const loadCommunityPlugins = useCallback(async () => {
+    if (typeof api.communityPlugins !== 'function') return
+    try {
+      setCommunityPlugins(await api.communityPlugins())
+    } catch {
+      setCommunityPlugins(undefined)
+    }
+  }, [api])
   const [officialPlugins, setOfficialPlugins] = useState<OfficialPluginStatus[]>()
   const [pluginsLoadFailed, setPluginsLoadFailed] = useState(false)
   const loadOfficialPlugins = useCallback(async () => {
@@ -445,10 +455,13 @@ function App({ api }: { api: DesktopApi }) {
   }, [api])
   const pluginEnabled = (id: OfficialPluginId) =>
     officialPlugins?.some(plugin => plugin.id === id && plugin.installed && plugin.enabled && !plugin.updateAvailable) ?? false
-  const pluginGroups = (officialPlugins ?? []).flatMap(plugin =>
+  const officialGroups = (officialPlugins ?? []).flatMap(plugin =>
     plugin.installed && plugin.enabled && !plugin.updateAvailable && plugin.groupBy
       ? [{ value: `plugin:${plugin.id}` as const, label: plugin.groupBy.label }]
       : [])
+  const communityGroups = communityPlugins?.enabled ? communityPlugins.plugins.flatMap(plugin =>
+    plugin.enabled && plugin.groupBy ? [{ value: `plugin:${plugin.id}` as const, label: plugin.groupBy.label }] : []) : []
+  const pluginGroups = [...officialGroups, ...communityGroups]
   const savedGroup = activeTab.groupBy
   const group = view === 'covers' && (isBuiltInLibraryGroup(savedGroup) ||
     pluginGroups.some(option => option.value === savedGroup)) ? savedGroup : undefined
@@ -482,7 +495,8 @@ function App({ api }: { api: DesktopApi }) {
 
   useEffect(() => {
     void loadOfficialPlugins()
-  }, [loadOfficialPlugins])
+    void loadCommunityPlugins()
+  }, [loadOfficialPlugins, loadCommunityPlugins])
 
   useEffect(() => {
     let active = true
@@ -1265,7 +1279,7 @@ function App({ api }: { api: DesktopApi }) {
         canOpen={hasTabSpace(session)} change={changeSavedViews} open={openSavedView} close={() => setSavedViewsOpen(false)} />}
       {settingsOpen && <NetworkSettings api={api} close={() => setSettingsOpen(false)} />}
       {pluginsOpen && <PluginsDialog api={api} close={() => setPluginsOpen(false)} openPlugin={setPluginSettings}
-        officialPlugins={officialPlugins} pluginsLoadFailed={pluginsLoadFailed} refreshPlugins={refreshPluginWorkspace}
+        officialPlugins={officialPlugins} pluginsLoadFailed={pluginsLoadFailed} refreshPlugins={refreshPluginWorkspace} refreshCommunity={loadCommunityPlugins}
         openAndroidSync={() => setAndroidSyncOpen(true)} openBooklane={() => setBooklaneOpen(true)}
         openPluginView={showPluginView} />}
       {booklaneEnabled && booklaneOpen && <BooklaneSettings api={api} close={() => setBooklaneOpen(false)} />}

@@ -2,7 +2,7 @@ import { hasCommentHtml } from '../../shared/comment-format.js'
 import { maxBookAuthors, maxBookCommentsLength, maxBookMetadataLength, parseAdditionalBookMetadata, type ReadingStatus } from '../../shared/contracts.js'
 import { isBookIsbn, normalizeIsbn, parseMetadataLookupRequest, type MetadataLookupRequest, type MetadataMatch } from '../../shared/metadata-lookup.js'
 
-import type { ReadingService, RemoteReadingStatus } from '../../shared/reading-service.js'
+import type { ReadingService, ReadingServiceBook, RemoteReadingStatus } from '../../shared/reading-service.js'
 
 const endpoint = 'https://api.hardcover.app/v1/graphql'
 const resultLimit = 6
@@ -54,6 +54,37 @@ const readingStatusQuery = `query HardcoverReadingStatus($accountId: Int!, $book
     limit: 2
   ) { id user_id book_id status_id }
 }`
+const libraryPageSize = 40
+const libraryLimit = 50_000
+const libraryAccount = 'query HardcoverLibraryAccount { me(limit: 2) { id } }'
+const libraryPage = `query HardcoverLibraryPage($accountId: Int!, $after: Int!) {
+  user_books(where: { user_id: { _eq: $accountId }, id: { _gt: $after } },
+    order_by: { id: asc }, limit: ${libraryPageSize}) {
+    id user_id book_id status_id
+    book {
+      id title
+      contributions(limit: ${maxBookAuthors}, order_by: { id: asc }) { contribution author { name } }
+      editions(limit: 32, order_by: { id: asc }) { isbn_10 isbn_13 }
+    }
+  }
+}`
+
+export interface HardcoverLibraryCandidate {
+  bookId: number
+  title: string
+  authors: string[]
+  isbns: string[]
+}
+
+export interface HardcoverLibraryEntry extends HardcoverLibraryCandidate {
+  userBookId: number
+  statusId: number | null
+  status: Exclude<RemoteReadingStatus, null>
+}
+
+type ExpectedMembership = Pick<ReadingStatusSnapshot, 'userBookId' | 'statusId'>
+type LocalCandidate = Pick<ReadingServiceBook, 'title' | 'authors' | 'identifiers'>
+
 const addReadingStatus = `mutation AddHardcoverReadingStatus($object: UserBookCreateInput!) {
   insert_user_book(object: $object) { id error user_book { id user_id book_id status_id } }
 }`
@@ -71,7 +102,7 @@ interface ReadingStatusSnapshot {
   status: RemoteReadingStatus
 }
 
-function readingStatus(value: number): RemoteReadingStatus {
+function readingStatus(value: number | null): Exclude<RemoteReadingStatus, null> {
   if (value === remoteStatusIds['want-to-read']) return 'want-to-read'
   if (value === remoteStatusIds.reading) return 'reading'
   if (value === remoteStatusIds.finished) return 'finished'
@@ -279,7 +310,104 @@ export function createHardcoverPlugin(fetcher = fetch) {
     return status
   }
 
-  return {
+  async function account(token: string, signal: AbortSignal) {
+    const data = await request(libraryAccount, {}, token, signal)
+    if (!Array.isArray(data.me) || data.me.length !== 1) throw new Error(rejectedToken)
+    const id = record(data.me[0])?.id
+    if (!bookId(id)) throw new Error(invalidResponse)
+    return id
+  }
+
+  function isbnList(editions: unknown[]) {
+    return [...new Set(editions.flatMap(edition => {
+      const value = record(edition)
+      return [value?.isbn_13, value?.isbn_10].flatMap(isbn => {
+        const normalized = typeof isbn === 'string' && isbn.length <= 32 ? normalizeIsbn(isbn) : undefined
+        return normalized ? equivalentIsbns(normalized) : []
+      })
+    }))]
+  }
+
+  const plugin = {
+    libraryService(getToken: () => Promise<string>) {
+      return {
+        async list(): Promise<{ accountId: number; books: HardcoverLibraryEntry[] }> {
+          const accountId = await account(await getToken(), AbortSignal.timeout(requestTimeout))
+          const books: HardcoverLibraryEntry[] = []
+          let after = 0
+          while (true) {
+            const data = await request(libraryPage, { accountId, after }, await getToken(), AbortSignal.timeout(requestTimeout))
+            if (!Array.isArray(data.user_books) || data.user_books.length > libraryPageSize) throw new Error(invalidResponse)
+            for (const value of data.user_books) {
+              const row = record(value)
+              const book = record(row?.book)
+              const title = text(book?.title)
+              if (!bookId(row?.id) || row.id <= after || row.user_id !== accountId ||
+                !bookId(row.book_id) || book?.id !== row.book_id || !title ||
+                !(row.status_id === null || bookId(row.status_id)) || !Array.isArray(book.editions)) throw new Error(invalidResponse)
+              after = row.id
+              books.push({ bookId: row.book_id, title, authors: authorNames(book.contributions),
+                isbns: isbnList(book.editions), userBookId: row.id, statusId: row.status_id,
+                status: readingStatus(row.status_id) })
+              if (books.length > libraryLimit) throw new Error('The Hardcover library exceeds the supported sync size.')
+            }
+            if (data.user_books.length < libraryPageSize) return { accountId, books }
+          }
+        },
+        async candidates(book: LocalCandidate): Promise<HardcoverLibraryCandidate[]> {
+          const isbns = [...new Set(book.identifiers.filter(isBookIsbn).flatMap(({ value }) => {
+            const isbn = normalizeIsbn(value)
+            return isbn ? equivalentIsbns(isbn) : []
+          }))]
+          if (isbns.length) {
+            const data = await request(readingMatchQuery, { isbns }, await getToken(), AbortSignal.timeout(requestTimeout))
+            if (!Array.isArray(data.editions)) throw new Error(invalidResponse)
+            if (data.editions.length >= statusMatchLimit) throw new Error('This ISBN matches too many Hardcover editions to verify.')
+            const candidates = new Map<number, HardcoverLibraryCandidate>()
+            for (const value of data.editions) {
+              const edition = record(value)
+              const remote = record(edition?.book)
+              const title = text(remote?.title)
+              if (!edition || !bookId(remote?.id) || !title || !editionIsbns(edition, isbns).length) throw new Error(invalidResponse)
+              const candidate = candidates.get(remote.id)
+              candidates.set(remote.id, { bookId: remote.id, title, authors: [], isbns: [...new Set([
+                ...(candidate?.isbns ?? []), ...isbnList([edition]),
+              ])] })
+            }
+            if (candidates.size) return [...candidates.values()]
+          }
+          const matches = await plugin.lookup({ kind: 'title', title: book.title, author: book.authors[0] }, await getToken())
+          const key = (value: string) => value.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
+          const authors = new Set(book.authors.map(key))
+          return matches.flatMap(match => {
+            if (key(match.title) !== key(book.title) || (authors.size && !match.authors?.some(author => authors.has(key(author))))) return []
+            const bookId = Number(match.additional.identifiers?.find(identifier => identifier.type === 'hardcover')?.value)
+            return bookId ? [{ bookId, title: match.title, authors: match.authors ?? [], isbns: [] }] : []
+          })
+        },
+        async put(accountId: number, id: number, status: ReadingStatus, expected?: ExpectedMembership): Promise<number> {
+          if (!bookId(accountId) || !bookId(id) || !Object.hasOwn(remoteStatusIds, status)) throw new Error(invalidResponse)
+          const token = await getToken()
+          if (await account(token, AbortSignal.timeout(requestTimeout)) !== accountId) throw new Error('The Hardcover account changed.')
+          const signal = AbortSignal.timeout(requestTimeout)
+          const result = await request(readingStatusQuery, { accountId, bookId: id }, token, signal)
+          if (!Array.isArray(result.user_books) || result.user_books.length > 1) throw new Error(invalidResponse)
+          const entry = record(result.user_books[0])
+          if (result.user_books.length && (!bookId(entry?.id) || entry.user_id !== accountId || entry.book_id !== id ||
+            !(entry.status_id === null || bookId(entry.status_id)))) throw new Error(invalidResponse)
+          const userBookId = (entry?.id as number | undefined) ?? null
+          const statusId = (entry?.status_id as number | null | undefined) ?? null
+          if (userBookId !== null && statusId === remoteStatusIds[status]) return statusId
+          if (userBookId !== null && readingStatus(statusId) === 'unsupported') throw new Error('This Hardcover reading status cannot be synced.')
+          if (expected && (expected.userBookId !== userBookId || expected.statusId !== statusId)) {
+            throw new Error('The Hardcover status changed. Review it again before syncing.')
+          }
+          await pushReadingStatus({ bookId: id, accountId, userBookId, statusId, title: '',
+            status: userBookId !== null ? readingStatus(statusId) : null }, status, token, signal)
+          return remoteStatusIds[status]
+        },
+      }
+    },
     readingService(getToken: () => Promise<string>): ReadingService {
       return {
         async preview(book) {
@@ -359,4 +487,5 @@ export function createHardcoverPlugin(fetcher = fetch) {
       return ids.flatMap(id => matches.get(id) ?? [])
     },
   }
+  return plugin
 }

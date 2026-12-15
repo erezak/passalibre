@@ -7,7 +7,7 @@ const fieldNames: Record<CommunityReadingField, string> = {
   status: 'reading status', lastReadAt: 'last opened time',
 }
 
-export function CommunityPluginSettingsPanel({ api }: { api: DesktopApi }) {
+export function CommunityPluginSettingsPanel({ api, onChanged }: { api: DesktopApi; onChanged?(): Promise<void> }) {
   const [settings, setSettings] = useState<CommunityPluginSettings>()
   const [approval, setApproval] = useState<CommunityPluginStatus>()
   const [working, setWorking] = useState(false)
@@ -31,6 +31,7 @@ export function CommunityPluginSettingsPanel({ api }: { api: DesktopApi }) {
       await action()
       setApproval(undefined)
       setSettings(await api.communityPlugins())
+      await onChanged?.()
     } catch (error) {
       setError(error instanceof Error
         ? error.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '')
@@ -68,6 +69,7 @@ export function CommunityPluginSettingsPanel({ api }: { api: DesktopApi }) {
                 {plugin.events.includes('book-opened') && ' when you open an EPUB'}
                 {plugin.events.length === 2 && ' or'}
                 {plugin.events.includes('status-changed') && ' when a reading status changes'}?</p>
+              {approval.groupBy && 'field' in approval.groupBy && <p>This plugin can also save its own book field for {approval.groupBy.label}.</p>}
               <button type="button" className="primary" disabled={working}
                 onClick={() => void change(() => api.setCommunityPluginEnabled(approval.id, approval.revision, true))}>Allow and enable</button>
               <button type="button" className="outline" disabled={working} onClick={() => setApproval(undefined)}>Cancel</button>

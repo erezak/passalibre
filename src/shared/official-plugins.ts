@@ -1,3 +1,5 @@
+import type { PluginGrouping } from './library-grouping.js'
+
 export const officialPlugins = [
   { id: 'hardcover', name: 'Hardcover' },
   { id: 'android-folder-sync', name: 'Android Folder Sync' },
@@ -26,7 +28,7 @@ export interface OfficialPluginStatus {
   enabled: boolean
   version?: string
   updateAvailable?: boolean
-  groupBy?: { label: string; identifier: string }
+  groupBy?: PluginGrouping
   view?: { actionLabel: string; description: string }
 }
 

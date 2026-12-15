@@ -18,7 +18,7 @@ Duplicate review runs for manual file and folder imports.
 
 Use **Search library** to find books by title, author, or other metadata such as series, tags, or ISBN. Choose **Covers** for the cover grid or **List** for a compact title and author view. In **List**, use Up and Down to move between books, or Home and End to jump to the first or last result. The **Sort books** control orders the entire result set by title or date added. When a book has an explicit title sort value, title sorting uses that value.
 
-In current source builds, use **Group by** in **Covers** to browse filtered results by series, read status, or primary author. Read status includes Reading, Want to read, Finished, and No read status. Primary author uses the first listed author for each book. The enabled Hardcover plugin adds **Hardcover match**, which groups books by whether their metadata contains a Hardcover ID.
+In current source builds, use **Group by** in **Covers** to browse filtered results by series, read status, or primary author. Read status includes Reading, Want to read, Finished, and No read status. Primary author uses the first listed author for each book. The enabled Hardcover plugin adds **Hardcover match**, which groups books by matching outcome.
 
 When grouping by series, numbered books come first in volume order, followed by books without a volume number. Books without a series appear under **Ungrouped**. Workspace tabs and saved views remember grouping. Choose **Edit series order** beside a series heading to edit the volume numbers for the entire series, including books outside the current search or filter. For consecutive numbering, select **Renumber consecutively from 1**, drag books or use the move buttons, review the proposed numbers, and save.
 
@@ -194,3 +194,12 @@ Create `library/extensions/` under the application data directory and copy in a 
 ## Copy books from OneDrive
 
 In source builds, choose **Plugins → OneDrive** to copy books from an online OneDrive folder into your local library. See the [OneDrive plugin guide](ONEDRIVE.md) for setup, file handling, and recovery after a failed copy.
+
+
+### Hardcover background sync
+
+In current source builds, enable Hardcover and authorize reading access to start syncing automatically. The status-bar button reports progress and opens match choices, recent failures, and a retry action. Hardcover searches by ISBN first, then by title and author. When several matches remain, it prefers the sole entry already on your Hardcover shelves. Choose among any remaining candidates in the status-bar review. Only a completed search with no match marks a book **Not found**.
+
+Matched local books are added to Hardcover using their local status, or **Want to Read** when blank. Every Hardcover-only book appears as a fileless Passalibre entry. A status change on one side syncs to the other. On first sync and when both sides change, Hardcover wins. Unsupported Hardcover statuses remain intact and appear blank locally. Clearing a local status preserves the Hardcover status.
+
+A removal stays in the app where you made it. A book removed from Hardcover stays in Passalibre, and a book in Passalibre Trash stays in Hardcover.

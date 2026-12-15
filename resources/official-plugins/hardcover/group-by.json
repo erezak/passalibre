@@ -1,4 +1,4 @@
 {
   "label": "Hardcover match",
-  "identifier": "hardcover"
+  "field": "match-status"
 }

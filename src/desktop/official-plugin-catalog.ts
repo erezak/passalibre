@@ -2,7 +2,7 @@ import type { OfficialPluginId, OfficialThemePluginId } from '../shared/official
 
 export function officialPluginRelease(id: OfficialPluginId) {
   if (id === 'onedrive') return 'onedrive-v3'
-  if (id === 'hardcover') return 'hardcover-v2'
+  if (id === 'hardcover') return 'hardcover-v3'
   return id === 'lamp-lit-library' ? 'v0.1.0-preview.6' : 'v0.1.0-preview.5'
 }
 export const officialPluginFormat = 'passalibre-official-plugin'
@@ -11,12 +11,13 @@ export const maxOfficialPluginBytes = 1024 * 1024
 export const officialPluginModules = {
   onedrive: ['onedrive-plugin.js', 'onedrive-credentials.js', 'onedrive-oauth.js', 'onedrive-graph.js',
     'onedrive-calibre.js', 'onedrive-migration.js', 'onedrive-job-store.js'],
-  hardcover: ['hardcover.js', 'hardcover-oauth.js', 'hardcover-credentials.js'],
+  hardcover: ['hardcover.js', 'hardcover-oauth.js', 'hardcover-credentials.js', 'hardcover-background.js'],
   'android-folder-sync': ['android-folder-sync.js', 'folder-sync.js'],
   booklane: ['booklane-library-sync.js', 'booklane-transport.js', 'booklane-progress.js', 'booklane-discovery.js'],
 } satisfies Record<Exclude<OfficialPluginId, OfficialThemePluginId>, readonly string[]>
 
 export const officialPluginRuntimes: Partial<Record<OfficialPluginId, { desktop: string; renderer: string }>> = {
+  hardcover: { desktop: 'hardcover-background.js', renderer: 'ui.js' },
   onedrive: { desktop: 'onedrive-plugin.js', renderer: 'ui.js' },
 }
 
@@ -45,6 +46,7 @@ export const previousOfficialPluginPins: Partial<Record<OfficialPluginId, (Offic
     },
   ],
   hardcover: [
+    { version: 'hardcover-v2', bytes: 39968, sha256: 'f6a4115a0d5a55b632b6d26865cd2492cd3bc2609678b3f83176f6b485a37f9e' },
     {
       version: 'v0.1.0-preview.7',
       bytes: 39909,

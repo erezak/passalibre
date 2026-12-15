@@ -1,3 +1,5 @@
+import { isCommunityPluginId, pluginFieldPattern } from '../shared/library-grouping.js'
+import { isOfficialPluginId } from '../shared/official-plugins.js'
 import type { CatalogGroup } from '../shared/library-grouping.js'
 import type { BooklaneSyncLocalBook } from '../shared/booklane-sync.js'
 import { canonicalBooklaneIsbn, type BooklaneMatch, type BooklanePosition } from '../shared/booklane-progress.js'
@@ -73,7 +75,14 @@ const identifierRank = `CASE WHEN EXISTS (
     AND NULLIF(trim(json_extract(identifier.value, '$.value')), '') IS NOT NULL
 ) THEN 0 ELSE 1 END`
 
+const pluginGroupValue = `(SELECT NULLIF(trim(value), '') FROM book_plugin_fields
+  WHERE book_id = books.id AND plugin_id = (SELECT plugin_id FROM group_field)
+  AND field = (SELECT field FROM group_field))`
+
 function groupExpressions(group: CatalogGroup) {
+  if (typeof group === 'object' && 'pluginId' in group) {
+    return { key: `book_search_key(${pluginGroupValue})`, name: `coalesce(${pluginGroupValue}, 'Unassigned')` }
+  }
   switch (group) {
     case 'series': return { key: seriesKey, name: seriesName }
     case 'author': return { key: `book_search_key(${primaryAuthor})`, name: `coalesce(${primaryAuthor}, 'Unknown author')` }
@@ -227,7 +236,7 @@ export class Catalog {
       database.exec('BEGIN IMMEDIATE')
       const version = Number(database.prepare('PRAGMA user_version').get()?.user_version)
       if (version === 1 || version === 2) throw new Error(legacyLibraryMessage)
-      if (![0, 3, 4, 5, 6, 7, 8, 9, 10].includes(version)) throw new Error('This library requires a newer version of Passalibre.')
+      if (![0, 3, 4, 5, 6, 7, 8, 9, 10, 11].includes(version)) throw new Error('This library requires a newer version of Passalibre.')
       requireDirectory(booksFolder, true)
       if (version === 0) database.exec(`
         CREATE TABLE books (
@@ -303,6 +312,17 @@ export class Catalog {
         CREATE INDEX books_recent_reading ON books(last_read_at DESC, id)
           WHERE trashed_at IS NULL AND reading_status = 'reading' AND last_read_at IS NOT NULL;
         PRAGMA user_version = 10;
+      `)
+      if (version < 11) database.exec(`
+        CREATE TABLE book_plugin_fields (
+          book_id TEXT NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+          plugin_id TEXT NOT NULL,
+          field TEXT NOT NULL,
+          value TEXT NOT NULL,
+          PRIMARY KEY (book_id, plugin_id, field)
+        ) STRICT;
+        CREATE INDEX plugin_fields_value ON book_plugin_fields(plugin_id, field, value);
+        PRAGMA user_version = 11;
       `)
       database.exec('CREATE INDEX IF NOT EXISTS books_imported_at ON books(imported_at, id) WHERE trashed_at IS NULL')
       const pendingFiles = database.prepare('SELECT * FROM pending_book_files').all() as unknown as PendingBookFile[]
@@ -383,11 +403,15 @@ export class Catalog {
     const page: BookPage = { books: [], total }
     const grouping = group ?? (request.sort === 'series' ? 'series' : undefined)
     const expressions = grouping && groupExpressions(grouping)
-    const withIdentifier = typeof grouping === 'object' ? 'WITH group_identifier(type) AS (VALUES (?))' : ''
-    const bindings = typeof grouping === 'object' ? [grouping.identifier, ...parameters] : parameters
+    const groupField = typeof grouping === 'object' && 'pluginId' in grouping ? grouping : undefined
+    const groupIdentifier = typeof grouping === 'object' && 'identifier' in grouping ? grouping.identifier : undefined
+    const groupingCte = groupField ? 'WITH group_field(plugin_id, field) AS (VALUES (?, ?))'
+      : groupIdentifier ? 'WITH group_identifier(type) AS (VALUES (?))' : ''
+    const bindings = groupField ? [groupField.pluginId, groupField.field, ...parameters]
+      : groupIdentifier ? [groupIdentifier, ...parameters] : parameters
     if (expressions && offset === 0) {
       page.groups = this.database.prepare(`
-        ${withIdentifier}
+        ${groupingCte}
         SELECT min(${expressions.name}) AS name, count(*) AS count FROM books ${where}
         GROUP BY ${expressions.key} ORDER BY ${expressions.key} NULLS LAST
       `).all(...bindings).map(({ name, count }) => ({
@@ -399,7 +423,7 @@ export class Catalog {
         ? `ORDER BY ${expressions.key} NULLS LAST, ${canonicalTitle}, id`
         : bookOrders[request.sort]
       const rows = this.database.prepare(`
-        ${withIdentifier}
+        ${groupingCte}
         SELECT ${bookProjection} FROM books ${where}
         ${order} LIMIT ? OFFSET ?
       `).all(...bindings, bookPageSize, offset)
@@ -555,7 +579,56 @@ export class Catalog {
     return { changed, bookCount: this.countAllBooks() }
   }
 
+  private validatePluginId(pluginId: string) {
+    if (!isOfficialPluginId(pluginId) && !isCommunityPluginId(pluginId)) throw new Error('Invalid plugin ID.')
+  }
+
+  getPluginBookFields(bookId: string, pluginId: string): Record<string, string> {
+    this.validatePluginId(pluginId)
+    if (!bookIdPattern.test(bookId)) throw new Error('Invalid book ID.')
+    const rows = this.database.prepare(`
+      SELECT field, value FROM book_plugin_fields WHERE book_id = ? AND plugin_id = ?
+    `).all(bookId, pluginId) as { field: string; value: string }[]
+    return Object.fromEntries(rows.map(({ field, value }) => [field, value]))
+  }
+
+  setPluginBookFields(bookId: string, pluginId: string, fields: Record<string, string | null>): void {
+    this.validatePluginId(pluginId)
+    if (!bookIdPattern.test(bookId)) throw new Error('Invalid book ID.')
+    const entries = Object.entries(fields)
+    if (entries.length > 32 || entries.some(([field, value]) => !pluginFieldPattern.test(field) ||
+      (value !== null && (typeof value !== 'string' || value.length > 2048 || value.includes('\0'))))) {
+      throw new Error('Invalid book plugin fields.')
+    }
+    this.transaction(() => {
+      const set = this.database.prepare(`
+        INSERT INTO book_plugin_fields (book_id, plugin_id, field, value) VALUES (?, ?, ?, ?)
+        ON CONFLICT (book_id, plugin_id, field) DO UPDATE SET value = excluded.value
+      `)
+      const remove = this.database.prepare('DELETE FROM book_plugin_fields WHERE book_id = ? AND plugin_id = ? AND field = ?')
+      for (const [field, value] of entries) {
+        if (value === null) remove.run(bookId, pluginId, field)
+        else set.run(bookId, pluginId, field, value)
+      }
+    })
+  }
+
+  pluginBookInventory(offset: number, pluginId: string): { book: BookDetails; trashed: boolean; fields: Record<string, string> }[] {
+    this.validatePluginId(pluginId)
+    const request = parseBookPageRequest('', offset)
+    return this.database.prepare('SELECT id, trashed_at FROM books ORDER BY id LIMIT ? OFFSET ?')
+      .all(bookPageSize, request.offset).map(row => ({
+        book: this.readBookDetails(String(row.id), true)!,
+        trashed: row.trashed_at !== null,
+        fields: this.getPluginBookFields(String(row.id), pluginId),
+      }))
+  }
+
   bookDetails(id: string): BookDetails | null {
+    return this.readBookDetails(id, false)
+  }
+
+  private readBookDetails(id: string, includeTrashed: boolean): BookDetails | null {
     if (!bookIdPattern.test(id)) throw new Error('Invalid book ID.')
     const row = this.database.prepare(`
       SELECT ${bookProjection}, metadata_json,
@@ -565,8 +638,8 @@ export class Catalog {
           WHERE book_id = books.id AND trashed_at IS NULL) AS sizes,
         (SELECT json_group_array(format ORDER BY format) FROM book_formats
           WHERE book_id = books.id AND trashed_at IS NOT NULL) AS trashed_formats
-      FROM books WHERE id = ? AND trashed_at IS NULL
-    `).get(id)
+      FROM books WHERE id = ? AND (? OR trashed_at IS NULL)
+    `).get(id, Number(includeTrashed))
     if (!row) return null
     const trashedFormats = JSON.parse(String(row.trashed_formats)) as BookFormat[]
     return {

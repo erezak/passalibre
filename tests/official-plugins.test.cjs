@@ -30,7 +30,8 @@ test('official packages install on demand, verify before loading and persist exp
 
   assert.deepEqual(await store.install('hardcover'), {
     id: 'hardcover', installed: true, enabled: true, version: officialPluginRelease('hardcover'),
-    groupBy: { label: 'Hardcover match', identifier: 'hardcover' },
+    groupBy: { label: 'Hardcover match', field: 'match-status' },
+    view: { actionLabel: 'Hardcover sync…', description: 'Review background reading sync and choose between matching books.' },
   })
   assert.deepEqual(downloads, [
     `https://github.com/erezak/passalibre/releases/download/${officialPluginRelease('hardcover')}/hardcover.passalibre-plugin.json`,
@@ -43,7 +44,7 @@ test('official packages install on demand, verify before loading and persist exp
   await assert.rejects(reopened.load('hardcover', 'hardcover.js'), /Enable/)
   assert.equal((await reopened.list())[0].enabled, false)
   assert.equal((await reopened.installFile(packageFile('hardcover'))).enabled, false)
-  const grouping = { label: 'Hardcover match', identifier: 'hardcover' }
+  const grouping = { label: 'Hardcover match', field: 'match-status' }
   assert.equal((await reopened.status('hardcover')).groupBy, undefined)
   assert.deepEqual((await reopened.setEnabled('hardcover', true)).groupBy, grouping)
   assert.deepEqual((await reopened.status('hardcover')).groupBy, grouping)
@@ -87,6 +88,7 @@ test('official plugin downloads reject altered and oversized payloads before rep
   await assert.rejects(store.install('hardcover'), /exceeded its expected size/)
   assert.deepEqual((await store.list())[0], {
     id: 'hardcover', installed: true, enabled: false, version: officialPluginRelease('hardcover'),
+    view: { actionLabel: 'Hardcover sync…', description: 'Review background reading sync and choose between matching books.' },
   })
 })
 

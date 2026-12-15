@@ -102,6 +102,14 @@ export function createMetadataNetwork(profile: string, metadataSession: Pick<Ses
     return hardcover ??= await targets.hardcover(request)
   }
 
+  async function getReadingToken() {
+    const connection = await getHardcover()
+    const credential = await connection.oauth.getReadingStatusCredential()
+    if (!credential) throw new Error('Authorize reading status sync in Hardcover settings first.')
+    return credential()
+  }
+
+
   async function apply(proxy: NetworkProxy) {
     const config = proxyConfig(proxy)
     const sessions = [metadataSession, ...targets.sessions ?? []]
@@ -198,15 +206,9 @@ export function createMetadataNetwork(profile: string, metadataSession: Pick<Ses
       return run(async () => Boolean(await (await getHardcover()).oauth.getReadingStatusCredential()))
     },
     hardcoverReadingService() {
-      const getToken = async () => {
-        const connection = await getHardcover()
-        const credential = await connection.oauth.getReadingStatusCredential()
-        if (!credential) throw new Error('Authorize reading status sync in Hardcover settings first.')
-        return credential()
-      }
       return run(async () => {
         if (!configured) throw new Error(unavailable)
-        const service = (await getHardcover()).lookup.readingService(getToken)
+        const service = (await getHardcover()).lookup.readingService(getReadingToken)
         return {
           preview: (book: Parameters<typeof service.preview>[0]) => run(async () => {
             if (!configured) throw new Error(unavailable)
@@ -216,6 +218,23 @@ export function createMetadataNetwork(profile: string, metadataSession: Pick<Ses
               return review.apply(direction)
             }) }
           }),
+        }
+      })
+    },
+
+    hardcoverLibraryService() {
+      return run(async () => {
+        if (!configured) throw new Error(unavailable)
+        const service = (await getHardcover()).lookup.libraryService(getReadingToken)
+        const invoke = <Args extends unknown[], Result>(operation: (...args: Args) => Promise<Result>) =>
+          (...args: Args) => run(async () => {
+            if (!configured) throw new Error(unavailable)
+            return operation(...args)
+          })
+        return {
+          list: invoke(service.list),
+          candidates: invoke(service.candidates),
+          put: invoke(service.put),
         }
       })
     },
