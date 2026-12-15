@@ -12,7 +12,7 @@ import { maxOfficialPluginBytes, officialPluginFormat, officialPluginModules, of
 const releaseBase = 'https://github.com/erezak/passalibre/releases/download'
 const builtins = new Set([
   'node:crypto', 'node:fs', 'node:fs/promises', 'node:http', 'node:os',
-  'node:sqlite', 'node:path', 'node:stream', 'node:stream/promises', 'node:util', 'node:net', 'node:tls',
+  'node:sqlite', 'node:timers/promises', 'node:path', 'node:stream', 'node:stream/promises', 'node:util', 'node:net', 'node:tls',
 ])
 
 // Keys match the imports relative to the desktop plugin source files.

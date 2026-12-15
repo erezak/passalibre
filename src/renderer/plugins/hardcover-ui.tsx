@@ -3,7 +3,8 @@ import type { OfficialPluginViewProps } from '../../shared/official-plugin-runti
 import type { WorkspaceDialog } from '../workspace-dialog'
 
 interface SyncStatus {
-  phase: 'idle' | 'working' | 'disconnected' | 'error'
+  retryAt: number
+  phase: 'waiting' | 'idle' | 'working' | 'disconnected' | 'error'
   processed: number
   total: number
   revision: number
@@ -42,6 +43,7 @@ export function createPluginView(React: typeof ReactAPI, Dialog: typeof Workspac
     }
     const pending = status?.reviews.length ?? 0
     const label = status?.phase === 'working' ? 'Hardcover syncing…'
+      : status?.phase === 'waiting' ? 'Hardcover · waiting to retry'
       : status?.phase === 'error' ? 'Hardcover sync issues'
       : pending ? `Hardcover · ${pending} to review` : 'Hardcover sync'
     return <>
@@ -49,14 +51,15 @@ export function createPluginView(React: typeof ReactAPI, Dialog: typeof Workspac
         <button type="button" className="quiet-control" onClick={show}>{label}</button>}
       {open && <Dialog title="Hardcover sync" close={close} actions={<>
         <button type="button" className="outline" onClick={close}>Close</button>
-        <button type="button" className="primary" disabled={status?.phase === 'working' || status?.phase === 'disconnected'}
+        <button type="button" className="primary" disabled={status?.phase === 'working' || status?.phase === 'disconnected' || status?.phase === 'waiting'}
           onClick={() => void action('retry')}>Sync now and retry matches</button>
       </>}>
         <p role="status">{status?.phase === 'disconnected' ? 'Sign in with reading access in Hardcover settings to start syncing.'
+          : status?.phase === 'waiting' ? `Hardcover rate limit reached. Sync resumes automatically at ${new Date(status.retryAt).toLocaleString()}.`
           : status?.phase === 'working' ? `Checking books · ${status.processed} of ${status.total}` : label}</p>
         {status?.lastSuccess && <p>Last successful sync {new Date(status.lastSuccess).toLocaleString()}</p>}
         {error && <p role="alert">Could not apply that sync action.</p>}
-        {!!status?.failures.length && <details><summary>{status.failures.length} sync issues</summary>
+        {!!status?.failures.length && <details><summary>{status.failures.length} sync {status.failures.length === 1 ? 'issue' : 'issues'}</summary>
           <ul>{status.failures.map((failure, index) => <li key={index}>{failure}</li>)}</ul>
         </details>}
         {status?.reviews.map(review => <section key={review.id}>

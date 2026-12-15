@@ -170,7 +170,7 @@ function registerHandlers(client: LibraryClient) {
       })
       return {
         oauth: createHardcoverOAuth({ clientId, fetcher, openExternal: url => shell.openExternal(url), store }),
-        lookup: createHardcoverPlugin(fetcher),
+        lookup: createHardcoverPlugin(fetcher, 1500),
         useCustomCallback: useHardcoverCustomCallback,
         async checkStorage() {
           try {

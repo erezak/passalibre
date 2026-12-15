@@ -59,7 +59,8 @@ export function createHardcoverBackground(host: HardcoverBackgroundHost) {
   let timer: ReturnType<typeof setTimeout> | undefined
   let lastSuccess: string | undefined
   let revision = 0
-  let phase: 'idle' | 'working' | 'disconnected' | 'error' = 'idle'
+  let retryAt = 0
+  let phase: 'waiting' | 'idle' | 'working' | 'disconnected' | 'error' = 'idle'
   let processed = 0
   let total = 0
   let failures: string[] = []
@@ -67,12 +68,14 @@ export function createHardcoverBackground(host: HardcoverBackgroundHost) {
   const choices = new Map<string, { id: number; account: number; fingerprint: string }>()
   let rerun = false
   let retryMisses = false
+  const candidateCache = new Map<string, { expires: number; candidates: HardcoverLibraryCandidate[] }>()
 
   function status() {
-    return { phase, processed, total, failures: [...failures], reviews: [...reviews], lastSuccess, revision }
+    return { phase, processed, total, failures: [...failures], reviews: [...reviews], lastSuccess, revision, retryAt }
   }
 
   async function sync() {
+    if (Date.now() < retryAt) return
     if (!await host.authorized()) { phase = 'disconnected'; return }
     phase = 'working'
     processed = 0
@@ -132,7 +135,16 @@ export function createHardcoverBackground(host: HardcoverBackgroundHost) {
           if (saved.missing && saved.fingerprint === key && !retry && !shelfMatches.length) continue
           let candidates: HardcoverLibraryCandidate[]
           try {
-            candidates = await remote.candidates({ title: book.title, authors: book.authors, identifiers: book.additional.identifiers ?? [] })
+            const cached = candidateCache.get(key)
+            if (isbnMatches.length === 1) candidates = isbnMatches
+            else if (!retry && cached && cached.expires > Date.now()) candidates = cached.candidates
+            else {
+              candidates = await remote.candidates({ title: book.title, authors: book.authors, identifiers: book.additional.identifiers ?? [] })
+              if (candidates.length > 1) {
+                if (candidateCache.size >= 2000) candidateCache.clear()
+                candidateCache.set(key, { expires: Date.now() + 10 * 60_000, candidates })
+              }
+            }
           } catch (error) {
             incompleteMatching = true
             throw error
@@ -207,6 +219,7 @@ export function createHardcoverBackground(host: HardcoverBackgroundHost) {
           revision++
         }
       } catch (error) {
+        if (error instanceof Error && error.name === 'HardcoverRateLimit') throw error
         const reason = error instanceof Error ? error.message : 'could not sync'
         failures.push(`${book.title}: ${reason}`)
         if (/temporarily busy|Could not reach Hardcover|could not authenticate|current network action/.test(reason)) {
@@ -251,15 +264,21 @@ export function createHardcoverBackground(host: HardcoverBackgroundHost) {
     clearTimeout(timer)
     timer = setTimeout(() => {
       run = sync().catch(error => {
-        phase = 'error'
-        failures = [error instanceof Error ? error.message : 'Could not sync with Hardcover.']
+        if (error instanceof Error && error.name === 'HardcoverRateLimit' &&
+          'retryAt' in error && typeof error.retryAt === 'number') {
+          retryAt = error.retryAt
+          phase = 'waiting'
+        } else {
+          phase = 'error'
+          failures = [error instanceof Error ? error.message : 'Could not sync with Hardcover.']
+        }
       }).finally(() => {
         run = undefined
         const delay = rerun ? 0 : phase === 'error' ? 120_000 : 60_000
         rerun = false
         schedule(delay)
       })
-    }, delay)
+    }, Math.min(2_147_483_647, Math.max(delay, retryAt - Date.now())))
     timer.unref()
   }
 
@@ -276,6 +295,7 @@ export function createHardcoverBackground(host: HardcoverBackgroundHost) {
       schedule(0)
     },
     retry() {
+      if (Date.now() < retryAt) return
       retryMisses = true
       schedule(0)
     },

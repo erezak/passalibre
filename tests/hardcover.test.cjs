@@ -84,7 +84,7 @@ test('Hardcover returns only public error messages for unsuccessful lookups', as
   const cases = [
     [async () => { throw new Error(sensitive) }, /Could not reach Hardcover/],
     [async () => new Response(sensitive, { status: 401 }), /Sign in again/],
-    [async () => new Response(sensitive, { status: 429 }), /temporarily busy/],
+    [async () => new Response(sensitive, { status: 429 }), /rate limit reached/],
     [async () => Response.json({ errors: [{ message: sensitive, extensions: { code: 'invalid-jwt' } }] }), /Sign in again/],
     [async () => Response.json({ errors: [{ message: sensitive }] }), /invalid response/],
     [async () => graphql({}), /invalid response/],
@@ -308,4 +308,34 @@ test('Hardcover library provider retains unsupported statuses and verifies a wri
   assert.equal(await provider.put(4, 77, 'want-to-read', { userBookId: null, statusId: null }), 1)
   await assert.rejects(provider.put(9, 77, 'reading'), /account changed/)
   assert.equal(calls.filter(query => query.startsWith('mutation')).length, 1)
+})
+
+test('Hardcover honors Retry-After and resumes the shelf scan at the interrupted page', async t => {
+  let now = Date.now()
+  t.mock.method(Date, 'now', () => now)
+  const offsets = []
+  let requests = 0
+  const provider = createHardcoverPlugin(async (_url, request) => {
+    requests++
+    const { query, variables } = JSON.parse(request.body)
+    if (query.startsWith('query HardcoverLibraryAccount')) return graphql({ me: [{ id: 4 }] })
+    offsets.push(variables.after)
+    if (!variables.after) return graphql({
+      user_books: Array.from({ length: 40 }, (_, i) => ({
+        id: i + 1, user_id: 4, book_id: i + 1, status_id: 1,
+        book: { id: i + 1, title: 'Book ' + i, contributions: [], editions: [] },
+      })),
+    })
+    if (offsets.length === 2) return new Response(null, { status: 429, headers: { 'Retry-After': '180' } })
+    return graphql({ user_books: [] })
+  }).libraryService(async () => token)
+  await assert.rejects(provider.list(), { name: 'HardcoverRateLimit', retryAt: now + 180_000 })
+  const before = requests
+  now += 179_000
+  await assert.rejects(provider.list(), { name: 'HardcoverRateLimit' })
+  assert.equal(requests, before)
+  now += 1000
+  const snapshot = await provider.list()
+  assert.deepEqual(offsets, [0, 40, 40])
+  assert.equal(snapshot.books.length, 40)
 })
