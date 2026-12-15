@@ -61,6 +61,7 @@ export function createHardcoverBackground(host: HardcoverBackgroundHost) {
   let revision = 0
   let retryAt = 0
   let phase: 'waiting' | 'idle' | 'working' | 'disconnected' | 'error' = 'idle'
+  let currentBook: { title: string; action: 'checking' | 'importing' } | undefined
   let processed = 0
   let total = 0
   let failures: string[] = []
@@ -71,7 +72,7 @@ export function createHardcoverBackground(host: HardcoverBackgroundHost) {
   const candidateCache = new Map<string, { expires: number; candidates: HardcoverLibraryCandidate[] }>()
 
   function status() {
-    return { phase, processed, total, failures: [...failures], reviews: [...reviews], lastSuccess, revision, retryAt }
+    return { phase, currentBook, processed, total, failures: [...failures], reviews: [...reviews], lastSuccess, revision, retryAt }
   }
 
   async function sync() {
@@ -122,6 +123,7 @@ export function createHardcoverBackground(host: HardcoverBackgroundHost) {
         .filter(candidate => candidate.authors.some(author => localAuthors.has(titleKey(author))))
       const shelfMatches = isbnMatches.length ? isbnMatches : titleMatches
       if (!active) return
+      if (!trashed) currentBook = { title: book.title, action: 'checking' }
       const saved = checkpoint(fields[stateField])
       const localStatus = book.readingStatus ?? null
       let id = saved.bookId ?? identifier(book)
@@ -227,6 +229,7 @@ export function createHardcoverBackground(host: HardcoverBackgroundHost) {
           break
         }
       } finally {
+        currentBook = undefined
         processed++
       }
     }
@@ -238,6 +241,7 @@ export function createHardcoverBackground(host: HardcoverBackgroundHost) {
           failures.push(`Hardcover book ${entry.bookId} has no usable title and could not be imported.`)
           continue
         }
+        currentBook = { title: entry.title, action: 'importing' }
         try {
           const book = await host.create({
             title: entry.title, authors: entry.authors,
@@ -251,6 +255,8 @@ export function createHardcoverBackground(host: HardcoverBackgroundHost) {
             [stateField]: JSON.stringify({ bookId: entry.bookId, local: localStatus, remote: entry.statusId }) })
         } catch (error) {
           failures.push(`${entry.title}: ${error instanceof Error ? error.message : 'could not import'}`)
+        } finally {
+          currentBook = undefined
         }
       }
     }

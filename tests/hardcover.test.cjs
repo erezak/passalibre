@@ -223,6 +223,7 @@ test('background sync reconciles, imports, preserves clears and removals, and re
     remote: async () => ({
       list: async () => ({ accountId: 1, books: [...shelf.values()] }),
       candidates: async ({ title }) => {
+        assert.deepEqual(sync.status().currentBook, { title, action: 'checking' })
         lookups.push(title)
         return title === 'New' ? [candidate(3)] : title === 'Ambiguous' ? [candidate(5), candidate(6)] : []
       },
@@ -234,7 +235,10 @@ test('background sync reconciles, imports, preserves clears and removals, and re
     }),
     inventory: async () => structuredClone([...local.values()]),
     fields: async (id, patch) => Object.assign(local.get(id).fields, patch),
-    create: async metadata => add(metadata.title, metadata.title, undefined, metadata.additional.identifiers).book,
+    create: async metadata => {
+      assert.deepEqual(sync.status().currentBook, { title: metadata.title, action: 'importing' })
+      return add(metadata.title, metadata.title, undefined, metadata.additional.identifiers).book
+    },
     apply: async (book, status) => { local.get(book.id).book.readingStatus = status ?? undefined },
     current: async book => !local.get(book.id).trashed,
   }
@@ -254,6 +258,7 @@ test('background sync reconciles, imports, preserves clears and removals, and re
   let sync = createHardcoverBackground(host)
   try {
     await cycle(sync.start)
+    assert.equal(sync.status().currentBook, undefined)
     assert.equal(matched.book.readingStatus, 'reading')
     assert.equal(missing.fields['match-status'], 'Not found')
     assert.equal(ambiguous.fields['match-status'], 'Needs review')

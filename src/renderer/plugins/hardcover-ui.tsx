@@ -5,6 +5,7 @@ import type { WorkspaceDialog } from '../workspace-dialog'
 interface SyncStatus {
   retryAt: number
   phase: 'waiting' | 'idle' | 'working' | 'disconnected' | 'error'
+  currentBook?: { title: string; action: 'checking' | 'importing' }
   processed: number
   total: number
   revision: number
@@ -42,6 +43,7 @@ export function createPluginView(React: typeof ReactAPI, Dialog: typeof Workspac
       try { await call(name, ...args) } catch { setError(true) }
     }
     const pending = status?.reviews.length ?? 0
+    const book = status?.phase === 'working' ? status.currentBook : undefined
     const label = status?.phase === 'working' ? 'Hardcover syncing…'
       : status?.phase === 'waiting' ? 'Hardcover · waiting to retry'
       : status?.phase === 'error' ? 'Hardcover sync issues'
@@ -56,7 +58,10 @@ export function createPluginView(React: typeof ReactAPI, Dialog: typeof Workspac
       </>}>
         <p role="status">{status?.phase === 'disconnected' ? 'Sign in with reading access in Hardcover settings to start syncing.'
           : status?.phase === 'waiting' ? `Hardcover rate limit reached. Sync resumes automatically at ${new Date(status.retryAt).toLocaleString()}.`
-          : status?.phase === 'working' ? `Checking books · ${status.processed} of ${status.total}` : label}</p>
+          : status?.phase === 'working' ? book?.action === 'importing' ? 'Importing books from Hardcover…'
+            : status.total ? `Checking books · ${status.processed} of ${status.total}` : 'Loading Hardcover shelves…'
+          : label}</p>
+        {book && <p dir="auto">{book.title}</p>}
         {status?.lastSuccess && <p>Last successful sync {new Date(status.lastSuccess).toLocaleString()}</p>}
         {error && <p role="alert">Could not apply that sync action.</p>}
         {!!status?.failures.length && <details><summary>{status.failures.length} sync {status.failures.length === 1 ? 'issue' : 'issues'}</summary>

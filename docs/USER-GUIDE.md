@@ -198,7 +198,7 @@ In source builds, choose **Plugins → OneDrive** to copy books from an online O
 
 ### Hardcover background sync
 
-In current source builds, enable Hardcover and authorize reading access to start syncing automatically. The status-bar button reports progress and opens match choices, recent failures, and a retry action. Hardcover searches by ISBN first, then by title and author. When several matches remain, it prefers the sole entry already on your Hardcover shelves. Choose among any remaining candidates in the status-bar review. Only a completed search with no match marks a book **Not found**.
+In current source builds, enable Hardcover and authorize reading access to start syncing automatically. The status-bar button opens sync progress, including the title of the book being checked or imported. It also opens match choices, recent failures, and a retry action. Hardcover searches by ISBN first, then by title and author. When several matches remain, it prefers the sole entry already on your Hardcover shelves. Choose among any remaining candidates in the status-bar review. Only a completed search with no match marks a book **Not found**.
 
 Matched local books are added to Hardcover using their local status, or **Want to Read** when blank. Every Hardcover-only book appears as a fileless Passalibre entry. A status change on one side syncs to the other. On first sync and when both sides change, Hardcover wins. Unsupported Hardcover statuses remain intact and appear blank locally. Clearing a local status preserves the Hardcover status.
 
