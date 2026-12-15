@@ -7,7 +7,7 @@ import { CommunityPluginSettingsPanel } from './community-plugin-settings'
 import { WorkspaceDialog } from './workspace-dialog'
 
 const descriptions: Partial<Record<OfficialPluginId, string>> = {
-  hardcover: 'Look up book metadata and review reading statuses with Hardcover.',
+  hardcover: 'Look up book metadata and sync your Hardcover library in the background.',
   'android-folder-sync': 'Copy EPUBs and PDFs between your library and an Android folder over USB.',
   booklane: 'Sync EPUBs and reading progress with Booklane for Android.',
   'copper-paper': 'A light theme with a copper accent. Choose it under Appearance after installing.',
@@ -15,7 +15,7 @@ const descriptions: Partial<Record<OfficialPluginId, string>> = {
 }
 
 export function PluginsDialog({
-  api, close, openPlugin, openAndroidSync, openBooklane, openPluginView, officialPlugins, pluginsLoadFailed, refreshPlugins,
+  api, close, openPlugin, openAndroidSync, openBooklane, openPluginView, officialPlugins, pluginsLoadFailed, refreshPlugins, refreshCommunity,
 }: {
   api: DesktopApi
   close: () => void
@@ -25,6 +25,7 @@ export function PluginsDialog({
   openPluginView: (id: OfficialPluginId) => void
   officialPlugins: OfficialPluginStatus[] | undefined
   pluginsLoadFailed: boolean
+  refreshCommunity?(): Promise<void>
   refreshPlugins: () => Promise<void>
 }) {
   const [pluginsWorking, setPluginsWorking] = useState(false)
@@ -90,6 +91,8 @@ export function PluginsDialog({
                     onClick={() => void changePlugins(() => api.setOfficialPluginEnabled(id, !enabled))}>{enabled ? 'Disable' : 'Enable'}</button>}
                   <button type="button" className="outline" disabled={pluginsWorking}
                     aria-label={`Remove ${name}`} onClick={() => void changePlugins(() => api.removeOfficialPlugin(id))}>Remove</button>
+                  {id === 'hardcover' && enabled && !updateAvailable && state?.view && typeof api.pluginCall === 'function' &&
+                    <button type="button" className="outline" onClick={() => openPlugin('hardcover')}>Hardcover settings…</button>}
                   {enabled && !updateAvailable && action && <button type="button" className="outline" disabled={pluginsWorking} onClick={event => {
                     event.currentTarget.focus({ preventScroll: true })
                     action.open()
@@ -100,7 +103,7 @@ export function PluginsDialog({
           })}
         </ul>
       </>}
-      <CommunityPluginSettingsPanel api={api} />
+      <CommunityPluginSettingsPanel api={api} onChanged={refreshCommunity} />
     </div>
   </WorkspaceDialog>
 }

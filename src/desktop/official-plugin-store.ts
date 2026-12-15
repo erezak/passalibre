@@ -1,3 +1,4 @@
+import { parsePluginGrouping } from '../shared/library-grouping.js'
 import { createHash, randomUUID } from 'node:crypto'
 import { constants } from 'node:fs'
 import { lstat, mkdir, open, rename, rm } from 'node:fs/promises'
@@ -61,11 +62,8 @@ function verifiedPackage(bytes: Buffer, expectedId?: OfficialPluginId) {
     : view !== undefined) {
     throw new Error('The official plugin package has an invalid workspace contribution.')
   }
-  if (groupBy !== undefined && (isTheme || !groupBy || !text(groupBy.label, 80) ||
-    typeof groupBy.identifier !== 'string' || !/^[a-z][a-z0-9_-]{0,31}$/.test(groupBy.identifier))) {
-    throw new Error('The official plugin package has an invalid grouping contribution.')
-  }
-  return { id, groupBy: groupBy && { label: groupBy.label as string, identifier: groupBy.identifier as string },
+  const grouping = groupBy === undefined ? undefined : parsePluginGrouping(groupBy)
+  return { id, groupBy: grouping,
     view: view ? { actionLabel: view.actionLabel as string, description: view.description as string } : undefined,
     entries: new Map<string, string>(names.map(name => [name, entries[name]])) }
 }

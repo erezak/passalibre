@@ -24,7 +24,7 @@ import { convertBookToPdf } from './pdf-conversion.js'
 import { saveBookCopy, saveUpdatedEpub } from './save-book-copy.js'
 import { exportSelectedBooks } from './book-export.js'
 import { bookCopyFilename } from '../library/book-storage.js'
-import { bookIdPattern, isBookFormat, parseBookEditRequest, parseBookExportRequest, parseBookFilterOptionRequest, parseBookFilters, parseBookFormatSelection, parseBookMetadata, parseBookPageRequest, parseReadingShelfRequest, parseReadingStatusRequest, parseSeriesOrderEntries, parseSeriesOrderName, parseTrashIds, type ImportResult } from '../shared/contracts.js'
+import { bookIdPattern, bookPageSize, isBookFormat, parseBookEditRequest, parseBookExportRequest, parseBookFilterOptionRequest, parseBookFilters, parseBookFormatSelection, parseBookMetadata, parseBookPageRequest, parseReadingShelfRequest, parseReadingStatusRequest, parseSeriesOrderEntries, parseSeriesOrderName, parseTrashIds, type ImportResult } from '../shared/contracts.js'
 import type { ReadingEvent } from '../shared/reading-service.js'
 import { parseMetadataLookupRequest, parseOpenLibraryId } from '../shared/metadata-lookup.js'
 import { parseEpubChapterIndex, parseEpubPercentage } from '../shared/epub-reader.js'
@@ -190,7 +190,7 @@ function registerHandlers(client: LibraryClient) {
     return pluginStore.readRenderer(id, version)
   }))
   const pluginInstances = new Map<OfficialPluginId, Promise<OfficialDesktopPlugin>>()
-  const pluginHost: OfficialPluginHost = {
+  const pluginHost: Omit<OfficialPluginHost, 'bookFields'> = {
     profile, client,
     async fetcher(input, init) {
       await network.ready
@@ -216,12 +216,59 @@ function registerHandlers(client: LibraryClient) {
     if (!runtime) throw new Error('This plugin has no workspace actions.')
     let instance = pluginInstances.get(id)
     if (!instance) {
+      const host: OfficialPluginHost = {
+        ...pluginHost,
+        bookFields: {
+          read: bookId => client.call('getPluginBookFields', bookId, id),
+          write: (bookId, values) => client.call('setPluginBookFields', bookId, id, values),
+        },
+      }
       instance = pluginStore.load<OfficialDesktopModule>(id, runtime.desktop)
-        .then(module => module.createDesktopPlugin(pluginHost))
+        .then(module => module.createDesktopPlugin(id === 'hardcover' ? {
+          ...host,
+          hardcoverBackground: {
+            authorized: network.isHardcoverReadingAuthorized,
+            remote: network.hardcoverLibraryService,
+            async inventory() {
+              const rows = []
+              for (let offset = 0; ; offset += bookPageSize) {
+                const page = await client.call('pluginBookInventory', offset, id)
+                rows.push(...page)
+                if (page.length < bookPageSize) return rows
+              }
+            },
+            fields: host.bookFields.write,
+            create: metadata => client.call('createBook', metadata),
+            async current(book) {
+              const current = await client.call('bookDetails', book.id)
+              return !!current && current.lastModified === book.lastModified &&
+                current.readingStatus === book.readingStatus && current.lastReadAt === book.lastReadAt
+            },
+            async apply(book, status) {
+              const updated = await client.call('setReadingStatus', book.id, status, {
+                status: book.readingStatus ?? null, lastReadAt: book.lastReadAt, lastModified: book.lastModified,
+              })
+              emitReadingEvent({ kind: 'status-changed', source: id,
+                previousStatus: book.readingStatus ?? null, book: readingServiceBook(updated) })
+            },
+          },
+        } : host))
         .catch(error => { pluginInstances.delete(id); throw error })
       pluginInstances.set(id, instance)
     }
     return instance
+  }
+  function wakeHardcover() {
+    if (!enabledPlugins.has('hardcover') || changingPlugins) return
+    void getDesktopPlugin('hardcover').then(plugin => plugin.wake?.()).catch(() => log('Could not wake Hardcover sync.'))
+  }
+
+  function startHardcover() {
+    if (enabledPlugins.has('hardcover')) {
+      void getDesktopPlugin('hardcover').then(plugin => {
+        if (enabledPlugins.has('hardcover') && !changingPlugins) plugin.start?.()
+      }).catch(() => log('Could not start Hardcover sync.'))
+    }
   }
   const workerFile = app.isPackaged
     ? join(process.resourcesPath, 'app.asar.unpacked', 'dist', 'desktop', 'desktop', 'community-worker.js')
@@ -233,7 +280,7 @@ function registerHandlers(client: LibraryClient) {
       throw new Error('Community adapters require a direct connection permitted by your proxy settings.')
     }
     await deliverCommunityEvent(endpoint, body, signal)
-  }, workerFile)
+  }, workerFile, (id, bookId, field, value) => client.call('setPluginBookFields', bookId, id, { [field]: value }))
   const hasReadingSubscribers = () => community.hasSubscribers() || readingServices.hasEventSubscribers()
   function emitReadingEvent(event: ReadingEvent) {
     void readingServices.emit(event)
@@ -259,6 +306,7 @@ function registerHandlers(client: LibraryClient) {
     if (changingPlugins || pluginOperations) throw new Error('Wait for the current plugin action to finish.')
     changingPlugins = true
     try {
+      await (await pluginInstances.get('hardcover'))?.stop?.()
       await change()
       await refreshPlugins()
       for (const id of pluginInstances.keys()) if (!enabledPlugins.has(id)) pluginInstances.delete(id)
@@ -270,6 +318,7 @@ function registerHandlers(client: LibraryClient) {
       }
     } finally {
       changingPlugins = false
+      startHardcover()
     }
   }
   acceptHardcoverCallback = network.acceptHardcoverCallback
@@ -375,9 +424,17 @@ function registerHandlers(client: LibraryClient) {
     const request = parseBookPageRequest(query, offset, sort)
     if (group !== undefined && !isLibraryGroup(group)) throw new Error('Invalid book grouping.')
     const plugin = typeof group === 'string' ? groupingPlugin(group) : undefined
-    const status = plugin && await pluginStore.status(plugin)
-    const contribution = status && status.installed && status.enabled && !status.updateAvailable && status.groupBy
-    const catalogGroup = isBuiltInLibraryGroup(group) ? group : contribution ? { identifier: contribution.identifier } : undefined
+    let contribution
+    if (isOfficialPluginId(plugin)) {
+      const state = await pluginStore.status(plugin)
+      if (state.enabled && !state.updateAvailable) contribution = state.groupBy
+    } else if (plugin) {
+      const settings = await community.list()
+      if (settings.enabled) contribution = settings.plugins.find(item => item.id === plugin && item.enabled)?.groupBy
+    }
+    const catalogGroup = isBuiltInLibraryGroup(group) ? group
+      : plugin && contribution ? 'field' in contribution ? { pluginId: plugin, field: contribution.field }
+        : { identifier: contribution.identifier } : undefined
     return client.call('bookPage', request.query, request.offset, request.sort, parseBookFilters(filters), catalogGroup)
   })
   handle('book-filter-options', (field, query) => {
@@ -398,12 +455,14 @@ function registerHandlers(client: LibraryClient) {
     if (previous && previous.readingStatus !== updated.readingStatus) emitReadingEvent({
       kind: 'status-changed', source: 'local', previousStatus: previous.readingStatus ?? null, book: readingServiceBook(updated),
     })
+    wakeHardcover()
     return updated
   })
   handle('record-reading-open', async id => {
     if (typeof id !== 'string' || !bookIdPattern.test(id)) throw new Error('Invalid book ID.')
     const previous = hasReadingSubscribers() ? await client.call('bookDetails', id) : null
     await client.call('recordReadingOpen', id)
+    wakeHardcover()
     if (previous?.formats.includes('epub')) {
       const updated = await client.call('bookDetails', id)
       if (updated?.formats.includes('epub')) emitReadingEvent({
@@ -461,15 +520,25 @@ function registerHandlers(client: LibraryClient) {
   handle('lookup-book-metadata', request => network.lookupBookMetadata(parseMetadataLookupRequest(request)))
   handlePlugin('is-hardcover-reading-authorized', 'hardcover', () => network.isHardcoverReadingAuthorized())
   handlePlugin('is-metadata-plugin-connected', 'hardcover', id => network.isMetadataPluginConnected(id))
-  handlePlugin('connect-metadata-plugin-with-browser', 'hardcover', (id, authorizeReading) => {
+  handlePlugin('connect-metadata-plugin-with-browser', 'hardcover', async (id, authorizeReading) => {
     if (authorizeReading !== undefined && typeof authorizeReading !== 'boolean') throw new Error('Invalid authorization request.')
     readingServices.invalidate()
-    return network.connectMetadataPluginWithBrowser(id, authorizeReading)
+    try {
+      await (await pluginInstances.get('hardcover'))?.stop?.()
+      await network.connectMetadataPluginWithBrowser(id, authorizeReading)
+    } finally {
+      startHardcover()
+    }
   })
   handlePlugin('cancel-metadata-plugin-sign-in', 'hardcover', id => network.cancelMetadataPluginSignIn(id))
-  handlePlugin('disconnect-metadata-plugin', 'hardcover', id => {
+  handlePlugin('disconnect-metadata-plugin', 'hardcover', async id => {
     readingServices.invalidate()
-    return network.disconnectMetadataPlugin(id)
+    try {
+      await (await pluginInstances.get('hardcover'))?.stop?.()
+      await network.disconnectMetadataPlugin(id)
+    } finally {
+      startHardcover()
+    }
   })
   handlePlugin('lookup-plugin-metadata', 'hardcover', (id, request) => network.lookupPluginMetadata(id, parseMetadataLookupRequest(request)))
   handle('load-metadata-match', id => network.loadMetadataMatch(parseOpenLibraryId(id)))
@@ -768,7 +837,7 @@ function registerHandlers(client: LibraryClient) {
       return new Response(null, { status: 503 })
     }
   })
-  return Promise.all([network.ready, community.list().catch(() => log('Could not load community plugins.')), refreshPlugins().catch(() => log('Could not load official themes.'))])
+  return Promise.all([network.ready, community.list().catch(() => log('Could not load community plugins.')), refreshPlugins().then(startHardcover).catch(() => log('Could not load official plugins.'))])
 }
 
 const customProfile = app.commandLine.getSwitchValue('user-data-dir')

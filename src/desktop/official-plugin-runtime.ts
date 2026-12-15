@@ -1,8 +1,14 @@
+import type { HardcoverBackgroundHost } from './plugins/hardcover-background.js'
 import type { LibraryClient } from './library-client.js'
 
 export interface OfficialPluginHost {
   profile: string
   client: LibraryClient
+  bookFields: {
+    read(bookId: string): Promise<Record<string, string>>
+    write(bookId: string, fields: Record<string, string | null>): Promise<void>
+  }
+  hardcoverBackground?: HardcoverBackgroundHost
   fetcher: typeof fetch
   openExternal(url: string): Promise<void>
   resolveRedirect(url: URL, authorization: string): Promise<string>
@@ -13,6 +19,9 @@ export interface OfficialPluginHost {
 }
 
 export interface OfficialDesktopPlugin {
+  start?(): void
+  stop?(): Promise<void>
+  wake?(): void
   call(action: string, args: unknown[]): unknown
 }
 

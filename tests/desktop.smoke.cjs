@@ -130,7 +130,7 @@ test('metadata lookup fits a zoomed window and its saved proxy handles the conne
     equal(await pluginsButton.evaluate(button => button === document.activeElement), true)
     const grouping = page.getByRole('combobox', { name: 'Group books' })
     await grouping.selectOption('plugin:hardcover')
-    await page.getByRole('heading', { name: 'Without ID', exact: true }).waitFor()
+    await page.getByRole('heading', { name: 'Unassigned', exact: true }).waitFor()
     await grouping.selectOption('reading-status')
     await page.getByRole('heading', { name: 'No read status', exact: true }).waitFor()
     await grouping.selectOption('author')

@@ -1,3 +1,4 @@
+import { parsePluginGrouping } from '../shared/library-grouping.js'
 import { createHash, createPublicKey, randomUUID, verify } from 'node:crypto'
 import { lookup } from 'node:dns/promises'
 import { constants } from 'node:fs'
@@ -62,6 +63,7 @@ function parsePackage(bytes: Buffer) {
   const status: Omit<CommunityPluginStatus, 'enabled'> = {
     id: `community:${publisher}:${data.id}`, name: data.name, version: data.release, publisher,
     endpoint: endpoint.href, events: choices(data.events, events), fields: choices(data.fields, fields),
+    ...(data.groupBy !== undefined && { groupBy: parsePluginGrouping(data.groupBy) }),
     revision: createHash('sha256').update(payload).digest('hex'),
   }
   return { status, wasm }
@@ -137,7 +139,8 @@ function runAdapter(workerFile: string, wasm: Buffer, input: Buffer, signal: Abo
 }
 
 export function createCommunityPlugins(profile: string, send: typeof deliverCommunityEvent,
-  workerFile = join(__dirname, 'community-worker.js')) {
+  workerFile = join(__dirname, 'community-worker.js'),
+  writeField?: (pluginId: string, bookId: string, field: string, value: string | null) => Promise<void>) {
   const file = join(profile, 'community-plugins.json')
   let state: Profile = { enabled: false, plugins: [] }
   const active = new Map<string, AbortController>()
@@ -219,7 +222,21 @@ export function createCommunityPlugins(profile: string, send: typeof deliverComm
           const output = await runAdapter(workerFile, wasm, input, signal)
           if (output !== null && !paused && !suspended.has(id) && state.enabled && state.plugins.includes(item)) {
             signal.throwIfAborted()
-            await send(status.endpoint, JSON.stringify(JSON.parse(output)), signal)
+            const result: unknown = JSON.parse(output)
+            const grouping = status.groupBy
+            if (grouping && 'field' in grouping && result && typeof result === 'object' &&
+                Object.hasOwn(result, 'customFields')) {
+              const envelope = record(result)
+              const customFields = record(envelope.customFields)
+              const value = customFields[grouping.field]
+              if (Object.keys(customFields).length !== 1 || (value !== null && typeof value !== 'string')) {
+                throw new Error('Invalid community custom field output.')
+              }
+              await writeField?.(status.id, event.book.id, grouping.field, value)
+              if (Object.hasOwn(envelope, 'payload')) await send(status.endpoint, JSON.stringify(envelope.payload), signal)
+            } else {
+              await send(status.endpoint, JSON.stringify(result), signal)
+            }
           }
         } catch {
           // Delivery is best effort. Do not keep or replay a reading history.
@@ -256,6 +273,7 @@ export function createCommunityPlugins(profile: string, send: typeof deliverComm
         if (!existing && current.plugins.length >= pluginLimit) throw new Error('The community plugin limit was reached.')
         const previous = existing && parsed(existing).status
         const enabled = Boolean(existing?.enabled && previous && previous.endpoint === status.endpoint &&
+          JSON.stringify(previous.groupBy) === JSON.stringify(status.groupBy) &&
           status.fields.every(field => previous.fields.includes(field)) &&
           status.events.every(event => previous.events.includes(event)))
         stop(status.id)

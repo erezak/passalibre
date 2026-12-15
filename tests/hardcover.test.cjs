@@ -195,3 +195,117 @@ test('Hardcover reading sync refuses ambiguous ISBNs, changed account or shelf, 
   for (const action of ['push', 'pull']) await assert.rejects(unsupportedPreview.apply(action), /cannot be synced/i)
   assert.equal(unsupported.calls.length, 2)
 })
+
+test('background sync reconciles, imports, preserves clears and removals, and resumes from catalog fields', async () => {
+  const { createHardcoverBackground } = require('../dist/desktop/desktop/plugins/hardcover-background.js')
+  const { setTimeout: delay } = require('node:timers/promises')
+  const statuses = { 'want-to-read': 1, reading: 2, finished: 3 }
+  const entry = (id, status) => ({ bookId: id, title: 'Remote ' + id, authors: [], isbns: [],
+    userBookId: 100 + id, statusId: statuses[status] ?? 9, status })
+  const shelf = new Map([[1, entry(1, 'reading')], [2, entry(2, 'unsupported')], [7, entry(7, 'finished')]])
+  const local = new Map()
+  const sent = []
+  const lookups = []
+  const add = (id, title, status, identifiers = []) => {
+    const row = { book: { id, title, authors: [], readingStatus: status, additional: { identifiers } }, fields: {}, trashed: false }
+    local.set(id, row)
+    return row
+  }
+  const matched = add('linked', 'Known', 'finished', [{ type: 'hardcover', value: '1' }])
+  const newBook = add('new', 'New')
+  const missing = add('missing', 'Missing')
+  const ambiguous = add('ambiguous', 'Ambiguous')
+  const trashed = add('trashed', 'Trashed', undefined, [{ type: 'hardcover', value: '7' }])
+  trashed.trashed = true
+  const candidate = id => entry(id, 'finished')
+  const host = {
+    authorized: async () => true,
+    remote: async () => ({
+      list: async () => ({ accountId: 1, books: [...shelf.values()] }),
+      candidates: async ({ title }) => {
+        lookups.push(title)
+        return title === 'New' ? [candidate(3)] : title === 'Ambiguous' ? [candidate(5), candidate(6)] : []
+      },
+      put: async (_account, id, status) => {
+        sent.push([id, status])
+        shelf.set(id, entry(id, status))
+        return statuses[status]
+      },
+    }),
+    inventory: async () => structuredClone([...local.values()]),
+    fields: async (id, patch) => Object.assign(local.get(id).fields, patch),
+    create: async metadata => add(metadata.title, metadata.title, undefined, metadata.additional.identifiers).book,
+    apply: async (book, status) => { local.get(book.id).book.readingStatus = status ?? undefined },
+    current: async book => !local.get(book.id).trashed,
+  }
+
+  async function cycle(action) {
+    const previous = sync.status().lastSuccess
+    action()
+    for (let count = 0; count < 100; count++) {
+      await delay(5)
+      const status = sync.status()
+      if (status.phase === 'error') assert.fail(status.failures.join('\n'))
+      if (status.lastSuccess && status.lastSuccess !== previous) return
+    }
+    assert.fail('Sync did not finish')
+  }
+
+  let sync = createHardcoverBackground(host)
+  try {
+    await cycle(sync.start)
+    assert.equal(matched.book.readingStatus, 'reading')
+    assert.equal(missing.fields['match-status'], 'Not found')
+    assert.equal(ambiguous.fields['match-status'], 'Needs review')
+    assert.equal(local.get('Remote 2').book.readingStatus, undefined)
+    assert.equal(local.has('Remote 7'), false)
+    assert.deepEqual(sent, [[3, 'want-to-read']])
+
+    // Resume from the persisted checkpoints and retain a local clear.
+    await sync.stop()
+    sync = createHardcoverBackground(host)
+    matched.book.readingStatus = undefined
+    shelf.delete(3)
+    await cycle(sync.start)
+    assert.equal(newBook.fields['match-status'], 'Removed from Hardcover')
+    assert.equal(matched.book.readingStatus, undefined)
+    assert.equal(shelf.get(1).status, 'reading')
+    assert.equal(lookups.filter(title => title === 'Missing').length, 1)
+    assert.deepEqual(sent, [[3, 'want-to-read']])
+
+    matched.book.readingStatus = 'want-to-read'
+    shelf.set(1, entry(1, 'finished'))
+    await cycle(() => sync.choose('ambiguous', '6'))
+    assert.equal(matched.book.readingStatus, 'finished')
+    assert.deepEqual(sent, [[3, 'want-to-read'], [6, 'want-to-read']])
+  } finally {
+    await sync.stop()
+  }
+})
+
+test('Hardcover library provider retains unsupported statuses and verifies a write against the active account', async () => {
+  const calls = []
+  const entry = { id: 7, user_id: 4, book_id: 51, status_id: 9 }
+  const provider = createHardcoverPlugin(async (_url, request) => {
+    const { query, variables } = JSON.parse(request.body)
+    calls.push(query)
+    if (query.startsWith('query HardcoverLibraryAccount')) return graphql({ me: [{ id: 4 }] })
+    if (query.startsWith('query HardcoverLibraryPage')) {
+      assert.deepEqual(variables, { accountId: 4, after: 0 })
+      return graphql({ user_books: [{ ...entry, book: { id: 51, title: 'A Book', contributions: [], editions: [] } }] })
+    }
+    if (query.includes('user_books(')) {
+      assert.deepEqual(variables, { accountId: 4, bookId: 77 })
+      return graphql({ user_books: [] })
+    }
+    assert.match(query, /^mutation AddHardcoverReadingStatus/)
+    assert.deepEqual(variables, { object: { book_id: 77, status_id: 1 } })
+    return graphql({ insert_user_book: { id: 8, user_book: { id: 8, user_id: 4, book_id: 77, status_id: 1 } } })
+  }).libraryService(async () => token)
+  const library = await provider.list()
+  assert.equal(library.accountId, 4)
+  assert.equal(library.books[0].status, 'unsupported')
+  assert.equal(await provider.put(4, 77, 'want-to-read', { userBookId: null, statusId: null }), 1)
+  await assert.rejects(provider.put(9, 77, 'reading'), /account changed/)
+  assert.equal(calls.filter(query => query.startsWith('mutation')).length, 1)
+})

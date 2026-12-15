@@ -84,4 +84,6 @@ Use lowercase basenames up to 48 characters before their suffix, with letters, n
 
 ### Library grouping contributions
 
-An official plugin package can declare `groupBy` with a display `label` and a metadata `identifier` type. Passalibre exposes the option while the verified current package is enabled. The catalog uses the declared identifier type to split filtered results into **With ID** and **Without ID**. Hardcover declares the `hardcover` identifier in its package. Grouping uses the local catalog and works offline.
+An official or signed community package can declare `groupBy` with a display `label` and either an `identifier` type or a custom `field` name. Enabled packages appear in **Group by**. Identifier groups show presence or absence. Custom-field groups show stored values, with blank values under **Unassigned**. The catalog scopes a custom field to the package identity, so two plugins can independently declare the same field name. Hardcover declares `match-status` and uses local values such as **Matched**, **Needs review**, and **Not found**.
+
+A community adapter with a custom grouping field can return an object with `customFields` containing that declared field and optionally `payload` containing its normal delivery body. Values are strings or null to clear. The host writes the field on the book that triggered the event. An omitted payload skips delivery. A package update that changes its grouping declaration requires permission review.
