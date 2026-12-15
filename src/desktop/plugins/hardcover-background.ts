@@ -3,12 +3,12 @@ import { join } from 'node:path'
 import { createHash } from 'node:crypto'
 import type { BookDetails, BookMetadata, ReadingStatus } from '../../shared/contracts.js'
 import { isBookIsbn, normalizeIsbn } from '../../shared/metadata-lookup.js'
-import type { HardcoverLibraryCandidate, HardcoverLibraryEntry } from './hardcover.js'
+import type { HardcoverLibraryCandidate, HardcoverLibraryEntry, HardcoverShelfProgress } from './hardcover.js'
 
 export interface HardcoverBackgroundHost {
   authorized(): Promise<boolean>
   remote(): Promise<{
-    list(): Promise<{ accountId: number; books: HardcoverLibraryEntry[] }>
+    list(onProgress?: (progress: HardcoverShelfProgress) => void): Promise<{ accountId: number; books: HardcoverLibraryEntry[] }>
     candidates(book: { title: string; authors: string[]; identifiers: { type: string; value: string }[] }): Promise<HardcoverLibraryCandidate[]>
     put(accountId: number, bookId: number, status: ReadingStatus, expected: { userBookId: number | null; statusId: number | null }): Promise<number>
   }>
@@ -78,6 +78,8 @@ export function createHardcoverBackground(host: HardcoverBackgroundHost, cadence
   let revision = 0
   let phase: 'waiting' | 'idle' | 'working' | 'disconnected' | 'error' = 'idle'
   let currentBook: { title: string; action: 'checking' | 'importing' } | undefined
+  let shelfProgress: HardcoverShelfProgress | undefined
+  let loadingShelves = false
   let processed = 0
   let total = 0
   let failures: string[] = []
@@ -88,7 +90,7 @@ export function createHardcoverBackground(host: HardcoverBackgroundHost, cadence
   const candidateCache = new Map<string, { expires: number; candidates: HardcoverLibraryCandidate[] }>()
 
   function status() {
-    return { phase, currentBook, processed, total, failures: [...failures], reviews: [...reviews], lastSuccess, revision, retryAt,
+    return { phase, currentBook, shelfProgress, loadingShelves, processed, total, failures: [...failures], reviews: [...reviews], lastSuccess, revision, retryAt,
       nextAutomaticAt: lastAttempt ? Math.max(lastAttempt + automaticInterval, retryAt) : undefined }
   }
 
@@ -106,8 +108,12 @@ export function createHardcoverBackground(host: HardcoverBackgroundHost, cadence
     processed = 0
     total = 0
     failures = []
+    shelfProgress = undefined
+    loadingShelves = true
     const remote = await host.remote()
-    const { accountId, books } = await remote.list()
+    const { accountId, books } = await remote.list(progress => { shelfProgress = progress })
+    loadingShelves = false
+    shelfProgress = undefined
     if (!active) return
     const stateField = `sync-${accountId}`
     const local = await host.inventory()

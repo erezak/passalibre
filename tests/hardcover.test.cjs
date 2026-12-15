@@ -319,6 +319,7 @@ test('Hardcover honors Retry-After and resumes the shelf scan at the interrupted
   let now = Date.now()
   t.mock.method(Date, 'now', () => now)
   const offsets = []
+  const progress = []
   let requests = 0
   const provider = createHardcoverPlugin(async (_url, request) => {
     requests++
@@ -334,13 +335,18 @@ test('Hardcover honors Retry-After and resumes the shelf scan at the interrupted
     if (offsets.length === 2) return new Response(null, { status: 429, headers: { 'Retry-After': '180' } })
     return graphql({ user_books: [] })
   }).libraryService(async () => token)
-  await assert.rejects(provider.list(), { name: 'HardcoverRateLimit', retryAt: now + 180_000 })
+  await assert.rejects(provider.list(update => progress.push(update)), { name: 'HardcoverRateLimit', retryAt: now + 180_000 })
   const before = requests
   now += 179_000
   await assert.rejects(provider.list(), { name: 'HardcoverRateLimit' })
   assert.equal(requests, before)
   now += 1000
-  const snapshot = await provider.list()
+  const snapshot = await provider.list(update => progress.push(update))
+  assert.deepEqual(progress, [
+    { booksLoaded: 0, pagesLoaded: 0, activePage: 1 },
+    { booksLoaded: 40, pagesLoaded: 1, activePage: 2 },
+    { booksLoaded: 40, pagesLoaded: 1, activePage: 2 },
+  ])
   assert.deepEqual(offsets, [0, 40, 40])
   assert.equal(snapshot.books.length, 40)
 })

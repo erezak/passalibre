@@ -79,6 +79,12 @@ export interface HardcoverLibraryCandidate {
   isbns: string[]
 }
 
+export interface HardcoverShelfProgress {
+  booksLoaded: number
+  pagesLoaded: number
+  activePage: number
+}
+
 export interface HardcoverLibraryEntry extends HardcoverLibraryCandidate {
   userBookId: number
   missingTitle?: true
@@ -240,7 +246,7 @@ export function createHardcoverPlugin(fetcher = fetch, requestSpacing = 0) {
   let nextRequest = 0
   let retryAt = 0
   let throttleCount = 0
-  let scan: { accountId: number; startedAt: number; after: number; books: HardcoverLibraryEntry[] } | undefined
+  let scan: { accountId: number; startedAt: number; after: number; pagesLoaded: number; books: HardcoverLibraryEntry[] } | undefined
 
   const limited = () => Object.assign(new Error('Hardcover rate limit reached.'), { name: 'HardcoverRateLimit', retryAt })
 
@@ -365,13 +371,18 @@ export function createHardcoverPlugin(fetcher = fetch, requestSpacing = 0) {
   const plugin = {
     libraryService(getToken: () => Promise<string>) {
       return {
-        async list(): Promise<{ accountId: number; books: HardcoverLibraryEntry[] }> {
+        async list(onProgress?: (progress: HardcoverShelfProgress) => void): Promise<{ accountId: number; books: HardcoverLibraryEntry[] }> {
           const accountId = await account(await getToken(), AbortSignal.timeout(requestTimeout))
           if (!scan || scan.accountId !== accountId || Date.now() - scan.startedAt > 24 * 60 * 60_000) {
-            scan = { accountId, startedAt: Date.now(), after: 0, books: [] }
+            scan = { accountId, startedAt: Date.now(), after: 0, pagesLoaded: 0, books: [] }
           }
           const current = scan
           while (true) {
+            onProgress?.({
+              booksLoaded: current.books.length,
+              pagesLoaded: current.pagesLoaded,
+              activePage: current.pagesLoaded + 1,
+            })
             let after = current.after
             const data = await request(libraryPage, { accountId, after }, await getToken(), AbortSignal.timeout(requestTimeout))
             if (!Array.isArray(data.user_books) || data.user_books.length > libraryPageSize) {
@@ -397,6 +408,7 @@ export function createHardcoverPlugin(fetcher = fetch, requestSpacing = 0) {
             if (current.books.length + page.length > libraryLimit) throw new Error('The Hardcover library exceeds the supported sync size.')
             current.books.push(...page)
             current.after = after
+            current.pagesLoaded++
             if (page.length < libraryPageSize) {
               scan = undefined
               return { accountId, books: current.books }
