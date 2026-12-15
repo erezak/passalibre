@@ -1,4 +1,6 @@
-import { resolveOneDriveRedirect } from './onedrive-redirect.js'
+import { resolvePluginRedirect } from './plugin-network.js'
+import { officialPluginRuntimes } from './official-plugin-catalog.js'
+import type { OfficialDesktopPlugin, OfficialDesktopModule, OfficialPluginHost } from './official-plugin-runtime.js'
 import { randomUUID } from 'node:crypto'
 import { appendFile, readFile } from 'node:fs/promises'
 import { basename, extname, join } from 'node:path'
@@ -182,43 +184,43 @@ function registerHandlers(client: LibraryClient) {
     },
     fetchCoverRedirect: (url, init) => fetchCoverRedirect(providerSession, url, init),
   })
-  const oneDriveFetch: typeof fetch = async (input, init) => {
-    await network.ready
-    if (!network.isConfigured()) throw new Error('Check your network settings before using OneDrive.')
-    return providerSession.fetch(String(input), {
-      ...init, credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer', bypassCustomProtocolHandlers: true,
-    })
+  protocol.handle(rendererScheme, serveRenderer(join(__dirname, '../../renderer'), async (id, version) => {
+    if (!isOfficialPluginId(id) || !enabledPlugins.has(id) || changingPlugins) return undefined
+    return pluginStore.readRenderer(id, version)
+  }))
+  const pluginInstances = new Map<OfficialPluginId, Promise<OfficialDesktopPlugin>>()
+  const pluginHost: OfficialPluginHost = {
+    profile, client,
+    async fetcher(input, init) {
+      await network.ready
+      if (!network.isConfigured()) throw new Error('Check your network settings before using this plugin.')
+      return providerSession.fetch(String(input), {
+        ...init, credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer', bypassCustomProtocolHandlers: true,
+      })
+    },
+    openExternal: url => shell.openExternal(url),
+    resolveRedirect(url, authorization) {
+      if (!network.isConfigured()) throw new Error('Check your network settings before using this plugin.')
+      return resolvePluginRedirect(providerSession, url, authorization)
+    },
+    encryption: {
+      encrypt,
+      async decrypt(bytes) {
+        return (await safeStorage.decryptStringAsync(requireSecureCredentialCiphertext(bytes))).result
+      },
+    },
   }
-  type OneDrivePlugin = ReturnType<typeof import('./onedrive-plugin.js').createOneDrivePlugin>
-  let oneDrive: Promise<OneDrivePlugin> | undefined
-  function getOneDrive() {
-    return oneDrive ??= pluginStore.load<typeof import('./onedrive-plugin.js')>('onedrive', 'onedrive-plugin.js')
-      .then(module => module.createOneDrivePlugin({
-        profile, client,
-        clientId: process.env.PASSALIBRE_ONEDRIVE_CLIENT_ID?.trim() || '1931b802-8635-41de-887f-cc6638229884',
-        fetcher: oneDriveFetch,
-        openExternal: url => shell.openExternal(url),
-        resolveRedirect(url, authorization) {
-          if (!network.isConfigured()) throw new Error('Check your network settings before using OneDrive.')
-          return resolveOneDriveRedirect(providerSession, url, authorization)
-        },
-        encryption: {
-          encrypt,
-          async decrypt(bytes) {
-            return (await safeStorage.decryptStringAsync(requireSecureCredentialCiphertext(bytes))).result
-          },
-        },
-      })).catch(error => { oneDrive = undefined; throw error })
-  }
-  let oneDriveBusy = false
-  async function oneDriveOperation<T>(operation: () => Promise<T>) {
-    if (oneDriveBusy) throw new Error('Wait for the current OneDrive action to finish.')
-    oneDriveBusy = true
-    try {
-      return await operation()
-    } finally {
-      oneDriveBusy = false
+  function getDesktopPlugin(id: OfficialPluginId) {
+    const runtime = officialPluginRuntimes[id]
+    if (!runtime) throw new Error('This plugin has no workspace actions.')
+    let instance = pluginInstances.get(id)
+    if (!instance) {
+      instance = pluginStore.load<OfficialDesktopModule>(id, runtime.desktop)
+        .then(module => module.createDesktopPlugin(pluginHost))
+        .catch(error => { pluginInstances.delete(id); throw error })
+      pluginInstances.set(id, instance)
     }
+    return instance
   }
   const workerFile = app.isPackaged
     ? join(process.resourcesPath, 'app.asar.unpacked', 'dist', 'desktop', 'desktop', 'community-worker.js')
@@ -258,7 +260,7 @@ function registerHandlers(client: LibraryClient) {
     try {
       await change()
       await refreshPlugins()
-      if (!enabledPlugins.has('onedrive')) oneDrive = undefined
+      for (const id of pluginInstances.keys()) if (!enabledPlugins.has(id)) pluginInstances.delete(id)
       if (!enabledPlugins.has('hardcover')) network.resetHardcover()
       if (!enabledPlugins.has('android-folder-sync')) folderSync = undefined
       if (!enabledPlugins.has('booklane')) {
@@ -305,21 +307,22 @@ function registerHandlers(client: LibraryClient) {
     }
     return id
   }
-  handlePlugin('onedrive-connect', 'onedrive', () => oneDriveOperation(async () => (await getOneDrive()).connect()))
-  handlePlugin('onedrive-is-connected', 'onedrive', async () => (await getOneDrive()).isConnected())
-  handlePlugin('onedrive-status', 'onedrive', async () => (await getOneDrive()).status())
-  handlePlugin('onedrive-folders', 'onedrive', parent => oneDriveOperation(async () => (await getOneDrive()).folders(parent)))
-  handlePlugin('onedrive-scan-progress', 'onedrive', async () => (await getOneDrive()).scanProgress())
-  handlePlugin('onedrive-preview', 'onedrive', folder => oneDriveOperation(async () => (await getOneDrive()).preview(folder)))
-  handlePlugin('onedrive-copy-progress', 'onedrive', async () => (await getOneDrive()).copyProgress())
-  handlePlugin('onedrive-copy-locally', 'onedrive', token => {
-    if (typeof token !== 'string' || !bookIdPattern.test(token)) throw new Error('Review the library merge again.')
-    return oneDriveOperation(async () => (await getOneDrive()).copyLocally(token))
+  handle('official-plugin-call', async (rawId, action, args) => {
+    if (changingPlugins) throw new Error('Wait for the plugin settings change to finish.')
+    const id = pluginId(rawId)
+    requirePlugin(id)
+    if (typeof action !== 'string' || !/^[a-zA-Z][a-zA-Z0-9]{0,47}$/.test(action) ||
+        !Array.isArray(args) || args.length > 8 ||
+        args.some(value => value !== undefined && (typeof value !== 'string' || value.length > 1024))) {
+      throw new Error('Invalid plugin request.')
+    }
+    pluginOperations++
+    try {
+      return await (await getDesktopPlugin(id)).call(action, args)
+    } finally {
+      pluginOperations--
+    }
   })
-  handlePlugin('onedrive-end-copy', 'onedrive', () => oneDriveOperation(async () => (await getOneDrive()).endCopy()))
-  handlePlugin('onedrive-resume-copy', 'onedrive', () => oneDriveOperation(async () => (await getOneDrive()).resumeCopy()))
-  handlePlugin('onedrive-backup', 'onedrive', () => oneDriveOperation(async () => (await getOneDrive()).backup()))
-  handlePlugin('onedrive-disconnect', 'onedrive', () => oneDriveOperation(async () => (await getOneDrive()).disconnect()))
   handle('community-plugins', () => community.list())
   handle('set-community-plugins-enabled', enabled => {
     if (typeof enabled !== 'boolean') throw new Error('Invalid community plugin setting.')
@@ -796,7 +799,6 @@ if (!app.requestSingleInstanceLock()) {
     }
     libraryFolder = join(app.getPath('userData'), 'library')
     library = new LibraryClient(libraryFolder)
-    protocol.handle(rendererScheme, serveRenderer(join(__dirname, '../../renderer')))
     await registerHandlers(library)
     void library.call('workspace').then(workspace => {
       log(`Library opened. ${workspace.extensionErrors.length} extension manifests rejected.`)

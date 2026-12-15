@@ -2186,15 +2186,15 @@ test('OneDrive imports directly into managed author and title subfolders and reu
   const catalog = await Catalog.open(library)
   try {
     const metadata = { title: 'Calibre title', authors: ['Calibre author'], additional: { series: 'Shelf', seriesIndex: 2 } }
-    const initial = await catalog.importOneDriveBook(path, metadata)
+    const initial = await catalog.importManagedBook(path, metadata)
     equal(initial.imported, true)
     equal(await catalog.original(initial.id, 'epub'),
       join(library, 'books', 'Calibre author', `Calibre title [${initial.id}]`, 'book.epub'))
     equal(catalog.bookDetails(initial.id).additional.seriesIndex, 2)
-    deepEqual(await catalog.importOneDriveBook(path, metadata), { id: initial.id, imported: false })
+    deepEqual(await catalog.importManagedBook(path, metadata), { id: initial.id, imported: false })
     const pdf = join(folder, 'incoming.pdf')
     await writeFile(pdf, '%PDF-1.7\n')
-    deepEqual(await catalog.importOneDriveBook(pdf, metadata, initial.id), { id: initial.id, imported: true })
+    deepEqual(await catalog.importManagedBook(pdf, metadata, initial.id), { id: initial.id, imported: true })
     deepEqual(catalog.bookDetails(initial.id).formats, ['epub', 'pdf'])
     equal(dirname(await catalog.original(initial.id, 'pdf')), dirname(await catalog.original(initial.id, 'epub')))
   } finally {

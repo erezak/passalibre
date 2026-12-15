@@ -461,4 +461,4 @@ button:focus-visible, input:focus-visible, select:focus-visible, .divider:focus-
 .hardcover-reading-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .reader-status-message { align-self: center; }
 
-.status .onedrive-status { margin-inline-start: 12px; font-size: inherit; }
+.status .official-plugin-status { margin-inline-start: 12px; font-size: inherit; }

@@ -1,7 +1,7 @@
 import type { OfficialPluginId, OfficialThemePluginId } from '../shared/official-plugins.js'
 
 export function officialPluginRelease(id: OfficialPluginId) {
-  if (id === 'onedrive') return 'onedrive-v1'
+  if (id === 'onedrive') return 'onedrive-v2'
   if (id === 'hardcover') return 'v0.1.0-preview.7'
   return id === 'lamp-lit-library' ? 'v0.1.0-preview.6' : 'v0.1.0-preview.5'
 }
@@ -16,6 +16,10 @@ export const officialPluginModules = {
   booklane: ['booklane-library-sync.js', 'booklane-transport.js', 'booklane-progress.js', 'booklane-discovery.js'],
 } satisfies Record<Exclude<OfficialPluginId, OfficialThemePluginId>, readonly string[]>
 
+export const officialPluginRuntimes: Partial<Record<OfficialPluginId, { desktop: string; renderer: string }>> = {
+  onedrive: { desktop: 'onedrive-plugin.js', renderer: 'ui.js' },
+}
+
 export const officialThemeFiles: Record<OfficialThemePluginId, readonly string[]> = {
   'copper-paper': ['manifest.json'],
   'lamp-lit-library': ['manifest.json', 'lamp-lit.css', 'paper.png'],
@@ -28,6 +32,11 @@ interface OfficialPluginPin {
 
 // Recognize this published package only to preserve local preferences on replacement.
 export const previousOfficialPluginPins: Partial<Record<OfficialPluginId, OfficialPluginPin & { version: string }>> = {
+  onedrive: {
+    version: 'onedrive-v1',
+    bytes: 65670,
+    sha256: '9b1d7838f474c7cc64dd66af8bae41c18a84d9ee13120e7c61d80605f8f0111c',
+  },
   hardcover: {
     version: 'v0.1.0-preview.5',
     bytes: 30436,

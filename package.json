@@ -35,7 +35,6 @@
       "dist/**/*",
       "!dist/desktop/desktop/plugins/**/*",
       "!dist/desktop/desktop/onedrive-*.js",
-      "dist/desktop/desktop/onedrive-redirect.js",
       "package.json",
       "resources/branding/icon.png",
       "LICENSE",

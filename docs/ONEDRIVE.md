@@ -1,6 +1,6 @@
 # OneDrive plugin
 
-OneDrive is an optional official plugin. Source builds that include support can install it under **Plugins → OneDrive → Install**. A matching package can also be installed from a file.
+OneDrive is an optional official plugin. Source builds that include support can install it under **Plugins → OneDrive → Install**. A matching package can also be installed from a file. Version 2 supplies its own workspace view, status-bar progress, and desktop actions. An existing v1 install shows **Update** in a compatible source build, with its saved sign-in and copy history available after the update.
 
 ## Copy to the local library
 

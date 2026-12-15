@@ -24,7 +24,7 @@
       "id": "onedrive",
       "name": "OneDrive",
       "description": "Resumable ebook imports and local-library backups for compatible Passalibre builds.",
-      "download": "https://github.com/erezak/passalibre/releases/download/onedrive-v1/onedrive.passalibre-plugin.json"
+      "download": "https://github.com/erezak/passalibre/releases/download/onedrive-v2/onedrive.passalibre-plugin.json"
     },
     {
       "id": "copper-paper",
