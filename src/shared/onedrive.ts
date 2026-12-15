@@ -19,7 +19,14 @@ export interface OneDrivePreview {
   possibleMatches: string[]
 }
 
+export interface OneDriveCopyFailure {
+  file: string
+  stage: 'download' | 'import'
+  reason: string
+}
+
 export interface OneDriveCopyProgress {
+  failures?: OneDriveCopyFailure[]
   total: number
   copied: number
   existing: number
@@ -29,10 +36,24 @@ export interface OneDriveCopyProgress {
 }
 
 export interface OneDriveMigrationResult {
+  failures?: OneDriveCopyFailure[]
   existing?: number
   skipped?: number
   failed?: number
   books: number
   files: number
   folder: string
+}
+
+export interface OneDriveCopyJob extends OneDriveCopyProgress {
+  id: string
+  folder: string
+  startedAt: string
+  updatedAt: string
+  state: 'running' | 'paused' | 'completed' | 'partial' | 'stopped'
+}
+
+export interface OneDriveStatus {
+  current: OneDriveCopyJob | null
+  history: OneDriveCopyJob[]
 }

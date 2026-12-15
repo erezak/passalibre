@@ -2,6 +2,7 @@ export const officialPlugins = [
   { id: 'hardcover', name: 'Hardcover' },
   { id: 'android-folder-sync', name: 'Android Folder Sync' },
   { id: 'booklane', name: 'Booklane' },
+  { id: 'onedrive', name: 'OneDrive' },
   { id: 'copper-paper', name: 'Copper & Paper' },
   { id: 'lamp-lit-library', name: 'Lamp-lit Library' },
 ] as const

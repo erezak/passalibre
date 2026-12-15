@@ -815,7 +815,7 @@ test('a separate Plugins dialog lists official downloads and preserves opt-in ac
       const dialog = query('.plugins-dialog')
       match(dialog?.querySelector('.dialog-heading p')?.textContent ?? '', /Install optional themes, integrations, and community plugins/)
       deepEqual([...dialog.querySelectorAll('.official-plugin strong')].map(item => item.textContent),
-        ['Hardcover', 'Android Folder Sync', 'Booklane', 'Copper & Paper', 'Lamp-lit Library'])
+        ['Hardcover', 'Android Folder Sync', 'Booklane', 'OneDrive', 'Copper & Paper', 'Lamp-lit Library'])
       ok(dialog.querySelector('.dialog-actions button'))
     })
     equal(Boolean(button('Hardcover settings…')), false)
@@ -1837,7 +1837,9 @@ test('selecting a OneDrive folder closes the dialog and the status bar reopens t
   const copy = Promise.withResolvers()
   api.oneDriveCopyProgress = async () => ({ total: 14, copied: 5, existing: 1, skipped: 1, failed: 0 })
 
-  api.getNetworkProxy = async () => ({ mode: 'system' })
+  api.officialPlugins = async () => [{ id: 'onedrive', installed: true, enabled: true }]
+  api.oneDriveIsConnected = async () => false
+  api.oneDriveStatus = async () => ({ current: null, history: [] })
   api.oneDriveConnect = async () => {}
   api.oneDriveFolders = async parent => parent ? [] : [{ id: 'collection', name: 'Books' }]
   api.oneDrivePreview = id => {
@@ -1860,7 +1862,7 @@ test('selecting a OneDrive folder closes the dialog and the status bar reopens t
     control.click()
   }
   try {
-    await click('Settings')
+    await click('Plugins')
     await click('OneDrive library…')
     await click('Sign in to OneDrive')
     await click('Books')
@@ -1889,6 +1891,45 @@ test('selecting a OneDrive folder closes the dialog and the status bar reopens t
   } finally {
     preview.resolve()
     copy.resolve()
+    window.close()
+  }
+})
+
+test('OneDrive restores a paused job and offers resume and local library backup', async () => {
+  const api = workspaceFixture()
+  api.officialPlugins = async () => [{ id: 'onedrive', installed: true, enabled: true }]
+  api.oneDriveIsConnected = async () => true
+  api.oneDriveFolders = async () => []
+  const failure = { file: 'Example.epub', stage: 'download', reason: 'Connection interrupted' }
+  const job = { id: 'job-id', folder: 'Cloud Books', state: 'paused', total: 2, copied: 1,
+    existing: 0, skipped: 0, failed: 1, failures: [failure], startedAt: '2026-12-14', updatedAt: '2026-12-14' }
+  let resumed = false
+  api.oneDriveStatus = async () => resumed
+    ? { current: null, history: [{ ...job, state: 'completed', copied: 2, failed: 0, failures: [] }] }
+    : { current: job, history: [] }
+  api.oneDriveResumeCopy = async () => {
+    resumed = true
+    return { books: 2, files: 2, folder: 'Passalibre' }
+  }
+  api.oneDriveBackup = async () => ({ name: 'Local Books', files: 2 })
+  const window = await bootWorkspace(api)
+  async function click(text) {
+    const control = await until(() => {
+      const match = [...window.document.querySelectorAll('button')].find(item => item.textContent.trim() === text)
+      equal(match?.disabled, false)
+      return match
+    })
+    control.click()
+  }
+  try {
+    await click('OneDrive · Copy can be resumed')
+    const dialog = () => window.document.querySelector('dialog[open]')
+    await until(() => match(dialog()?.textContent ?? '', /Example\.epub.*Download.*Connection interrupted/))
+    await click('Resume copy')
+    await click('OneDrive · Copy complete')
+    await click('Back up local library to OneDrive')
+    await until(() => match(dialog()?.textContent ?? '', /Backed up Local Books to OneDrive \(2 files\)/))
+  } finally {
     window.close()
   }
 })

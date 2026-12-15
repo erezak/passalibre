@@ -1,8 +1,8 @@
 # Passalibre MVP progress
 
-## OneDrive library migration
+## OneDrive plugin
 
-Source builds can sign in to personal OneDrive, select a remote folder, detect a Calibre catalog, and preview a merge with local books. Choose Copy to import EPUB and PDF files into the local library’s managed author and title subfolders. See the [OneDrive migration guide](ONEDRIVE.md).
+Source builds can sign in to personal OneDrive, select a remote folder, detect a Calibre catalog, and preview a merge with local books. Choose Copy to import EPUB and PDF files into the local library’s managed author and title subfolders. The optional plugin saves sign-in and copy history, resumes interrupted jobs, shows failures by file, and backs up the active library to its OneDrive app folder. See the [OneDrive plugin guide](ONEDRIVE.md).
 
 ## Community reading adapters and Hardcover status sync
 

@@ -41,7 +41,7 @@ test('OneDrive rejects a mismatched state and exchanges the code with PKCE', asy
   })
   await oauth.connect()
   assert.equal(await oauth.token(), 'fixture-token')
-  oauth.disconnect()
+  await oauth.disconnect()
   await assert.rejects(oauth.token(), /Sign in/)
 })
 
@@ -70,4 +70,53 @@ test('OneDrive serializes expired-token refreshes and retains the rotated token'
   now.mock.mockImplementation(() => 162_000)
   assert.equal(await oauth.token(), 'next')
   assert.deepEqual(refreshes, ['first', 'rotated'])
+})
+
+test('OneDrive restores the saved grant and asks separately for backup consent', async () => {
+  let saved
+  let grant = scope
+  const store = {
+    async read() { return saved },
+    async write(value) { saved = value },
+    async clear() { saved = undefined },
+  }
+  const requests = []
+  const create = () => createOneDriveOAuth({
+    clientId, store,
+    async openExternal(url) {
+      const authorize = new URL(url)
+      requests.push(authorize.searchParams.get('scope'))
+      await sendCallback(authorize, { state: authorize.searchParams.get('state'), code: 'one' })
+    },
+    async fetcher(_url, options) {
+      return Response.json({
+        token_type: 'Bearer', scope: grant, expires_in: 3600, access_token: 'transient-access',
+        refresh_token: options.body.get('grant_type') === 'authorization_code' ? 'saved-refresh' : 'rotated-refresh',
+      })
+    },
+  })
+  const first = create()
+  await first.connect()
+  assert.doesNotMatch(requests[0], /Files.ReadWrite/)
+  assert.doesNotMatch(saved, /transient-access/)
+  const second = create()
+  assert.equal(await second.isConnected(), true)
+  assert.equal(await second.isConnected('backup'), false)
+  assert.equal(await second.token(), 'transient-access')
+  assert.match(saved, /rotated-refresh/)
+  await assert.rejects(second.token('backup'), /Connect OneDrive backup/)
+
+  await assert.rejects(second.connect('backup'), /required OneDrive permissions/)
+  grant = 'Files.Read Files.ReadWrite.AppFolder'
+  const previous = saved
+  await assert.rejects(second.connect('backup', async () => {
+    throw new Error('Different OneDrive account')
+  }), /Different OneDrive account/)
+  assert.equal(saved, previous)
+  assert.equal(await second.isConnected('backup'), false)
+  await second.connect('backup')
+  assert.match(requests.at(-1), /Files.ReadWrite.AppFolder/)
+  assert.equal(await create().isConnected('backup'), true)
+  await second.disconnect()
+  assert.equal(await create().isConnected(), false)
 })

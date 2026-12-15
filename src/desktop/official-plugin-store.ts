@@ -11,13 +11,15 @@ import { maxOfficialPluginBytes, officialPluginFormat, officialPluginModules, of
 const releaseBase = 'https://github.com/erezak/passalibre/releases/download'
 const builtins = new Set([
   'node:crypto', 'node:fs', 'node:fs/promises', 'node:http', 'node:os',
-  'node:path', 'node:stream', 'node:stream/promises', 'node:util', 'node:net', 'node:tls',
+  'node:sqlite', 'node:path', 'node:stream', 'node:stream/promises', 'node:util', 'node:net', 'node:tls',
 ])
 
 // Keys match the imports relative to the desktop plugin source files.
 const hostModules = new Map([
   ['../android-tools.js', './android-tools.js'],
   ['../save-book-copy.js', './save-book-copy.js'],
+  ['../library/book-storage.js', '../library/book-storage.js'],
+  ['../shared/contracts.js', '../shared/contracts.js'],
   ['../../library/book-storage.js', '../library/book-storage.js'],
   ['../../library/booklane-editions.js', '../library/booklane-editions.js'],
   ['../../shared/booklane-progress.js', '../shared/booklane-progress.js'],

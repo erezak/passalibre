@@ -8,19 +8,21 @@ import { WorkspaceDialog } from './workspace-dialog'
 const descriptions: Record<OfficialPluginId, string> = {
   hardcover: 'Look up book metadata and review reading statuses with Hardcover.',
   'android-folder-sync': 'Copy EPUBs and PDFs between your library and an Android folder over USB.',
+  onedrive: 'Copy books from OneDrive or back up your local library.',
   booklane: 'Sync EPUBs and reading progress with Booklane for Android.',
   'copper-paper': 'A light theme with a copper accent. Choose it under Appearance after installing.',
   'lamp-lit-library': 'A warm dark theme with a paper texture. Choose it under Appearance after installing.',
 }
 
 export function PluginsDialog({
-  api, close, openPlugin, openAndroidSync, openBooklane, officialPlugins, pluginsLoadFailed, refreshPlugins,
+  api, close, openPlugin, openAndroidSync, openBooklane, openOneDrive, officialPlugins, pluginsLoadFailed, refreshPlugins,
 }: {
   api: DesktopApi
   close: () => void
   openPlugin: (id: MetadataPluginId) => void
   openAndroidSync: () => void
   openBooklane: () => void
+  openOneDrive: () => void
   officialPlugins: OfficialPluginStatus[] | undefined
   pluginsLoadFailed: boolean
   refreshPlugins: () => Promise<void>
@@ -47,6 +49,7 @@ export function PluginsDialog({
   const pluginActions: Partial<Record<OfficialPluginId, { label: string; open: () => void }>> = {
     hardcover: { label: 'Hardcover settings…', open: () => openPlugin('hardcover') },
     'android-folder-sync': { label: 'Android Folder Sync…', open: openAndroidSync },
+    onedrive: { label: 'OneDrive library…', open: openOneDrive },
     booklane: { label: 'Booklane…', open: openBooklane },
   }
 

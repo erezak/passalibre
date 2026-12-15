@@ -3,9 +3,10 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { BookMetadata } from '../shared/contracts.js'
-import type { OneDriveCopyProgress, OneDriveMigrationResult, OneDrivePreview, OneDriveScanProgress } from '../shared/onedrive.js'
+import type { OneDriveCopyFailure, OneDriveCopyJob, OneDriveCopyProgress, OneDriveMigrationResult, OneDrivePreview, OneDriveScanProgress } from '../shared/onedrive.js'
 import { bookCopyFilename } from '../library/book-storage.js'
 import type { LibraryClient } from './library-client.js'
+import { createOneDriveJobStore, type CopyOutcome } from './onedrive-job-store.js'
 import { readCalibreCatalog } from './onedrive-calibre.js'
 import { createOneDriveGraph, hashFile, maxOneDriveFileBytes, type DriveItem } from './onedrive-graph.js'
 
@@ -17,11 +18,28 @@ type File = { name: string; source: Source; kind: 'book' | 'cover' }
 type Candidate = { book: Book; files: File[]; calibre?: boolean }
 type CloudFile = { name: string; sha256: string; size: number; itemId: string; kind: File['kind'] }
 type CloudBook = { book: Book; files: CloudFile[]; alternateMetadata?: Book[] }
-type Plan = { token: string; folder: string; remote: Candidate[]; localSignature: string; expires: number }
+type RemoteCandidate = { book: Book; calibre?: boolean; files: { name: string; item: DriveItem }[] }
+type Persistence = { profile: string; account: () => Promise<string> }
+type Plan = { token: string; folder: string; remote: Candidate[]; localSignature: string; expires: number; account?: string }
 
 const ebook = /\.(?:epub|pdf|azw3?|mobi|kfx|cbz|cbr|cb7|fb2|lit|lrf|pdb|djvu|docx?|rtf|txt|html?|odt|kepub|kepub\.epub)$/i
 const treeLimit = 150_000
 const titleKey = (title: string) => title.normalize('NFKC').trim().toLowerCase()
+
+function failureReason(stage: OneDriveCopyFailure['stage'], error: unknown) {
+  const message = error instanceof Error ? error.message : ''
+  if (stage === 'download') {
+    if (/changed|etag|precondition/i.test(message)) return 'The file changed in OneDrive after review.'
+    if (/429|throttl|too many requests/i.test(message)) return 'OneDrive temporarily rate limited the download.'
+    if (/404|not found/i.test(message)) return 'The file is missing from OneDrive.'
+    if (/401|403|authoriz|permission/i.test(message)) return 'OneDrive denied access to the file.'
+    if (/supplied size|exceeds|too large/i.test(message)) return 'The OneDrive file exceeded its expected size or the transfer limit.'
+    return 'The file could not be downloaded from OneDrive.'
+  }
+  if (/invalid|corrupt|malformed/i.test(message)) return 'Passalibre could not read the book format.'
+  if (/already|conflict|duplicate/i.test(message)) return 'The book conflicts with an entry in the local library.'
+  return 'Passalibre could not import the downloaded file.'
+}
 
 async function inScratch<T>(operation: (path: string) => Promise<T>) {
   const path = await mkdtemp(join(tmpdir(), 'passalibre-onedrive-'))
@@ -161,7 +179,12 @@ function mergeBooks(candidates: CloudBook[]) {
   return [...result.values()]
 }
 
-export function createOneDriveMigration(graph: Graph, client: LocalLibrary) {
+export function createOneDriveMigration(graph: Graph, client: LocalLibrary, persistence?: Persistence) {
+  const store = persistence && createOneDriveJobStore<RemoteCandidate[]>(persistence.profile)
+  let activeCopy = false
+  let activeJob: OneDriveCopyJob | undefined
+  let activeAccount: string | undefined
+  let activeFailures: Map<string, OneDriveCopyFailure> | undefined
   let plan: Plan | undefined
   let progress: OneDriveScanProgress | null = null
   let copyProgress: OneDriveCopyProgress | null = null
@@ -180,6 +203,7 @@ export function createOneDriveMigration(graph: Graph, client: LocalLibrary) {
       const scan: OneDriveScanProgress = { phase: 'opening', foldersScanned: 0, filesFound: 0 }
       progress = scan
       try {
+        const account = await persistence?.account()
         const folder = await graph.get(id)
         if (!folder.folder) throw new Error('Select a OneDrive folder.')
         const [remote, local] = await Promise.all([
@@ -194,116 +218,219 @@ export function createOneDriveMigration(graph: Graph, client: LocalLibrary) {
         const possibleMatches = [...new Set(remote.books.map(({ book }) => book.title)
           .filter(title => localTitles.has(titleKey(title))))].sort()
         const token = randomUUID()
-        plan = { token, folder: folder.name, remote: remote.books, localSignature: local.signature, expires: Date.now() + 60 * 60 * 1000 }
+        plan = { token, account, folder: folder.name, remote: remote.books, localSignature: local.signature, expires: Date.now() + 60 * 60 * 1000 }
         return { token, folder: folder.name, calibre: remote.calibre, remoteFiles: remote.count,
           localFiles: local.candidates.reduce((count, book) => count + book.files.length, 0), skipped: remote.skipped, possibleMatches }
       } finally {
         progress = null
       }
     },
-    copyProgress() { return copyProgress ? { ...copyProgress } : null },
+    copyProgress() {
+      return copyProgress ? { ...copyProgress,
+        ...(activeFailures?.size && { failures: [...activeFailures.values()] }),
+      } : null
+    },
+    async status(): Promise<{ current: OneDriveCopyJob | null; history: OneDriveCopyJob[] }> {
+      if (!persistence || !store) return { current: activeJob ?? null, history: [] }
+      const account = await persistence.account()
+      const [latest, ...older] = store.list(account)
+      if (!latest) return { current: null, history: [] }
+      if (latest.state === 'completed' || latest.state === 'stopped') return { current: null, history: [latest, ...older] }
+      const current = activeJob?.id === latest.id && activeAccount === account
+        ? { ...activeJob, ...(activeFailures?.size && { failures: [...activeFailures.values()] }) }
+        : { ...latest, state: latest.state === 'running' ? 'paused' as const : latest.state }
+      if (current.state !== 'running') delete current.currentFile
+      return { current, history: older.map(job => job.state === 'running' ? { ...job, state: 'paused' } : job) }
+    },
     async copyLocally(token: string): Promise<OneDriveMigrationResult> {
       const approved = approvedPlan(token)
-      const books = new Set<string>()
-      const total = approved.remote.reduce((count, candidate) =>
-        count + candidate.files.filter(file => file.kind === 'book' && 'item' in file.source).length, 0)
-      const copy: OneDriveCopyProgress = { total, copied: 0, existing: 0, skipped: 0, failed: 0 }
-      copyProgress = copy
-      try {
-        for (const candidate of approved.remote) {
-          let target: string | undefined
-          for (const file of candidate.files) {
-            if (file.kind !== 'book' || !('item' in file.source)) continue
-            copy.currentFile = file.name
-            const match = /\.(epub|pdf)$/i.exec(file.name)
-            if (!match || file.source.item.size > 512 * 1024 * 1024) {
-              copy.skipped++
-              continue
-            }
+      return runCopy(async () => {
+        const account = await persistence?.account()
+        if (account !== approved.account) throw new Error('The OneDrive account changed. Review the library merge again.')
+        const candidates = approved.remote.map(({ book, calibre, files }) => ({
+          book, calibre, files: files.flatMap(file => file.kind === 'book' && 'item' in file.source
+            ? [{ name: file.name, item: file.source.item }] : []),
+        }))
+        const startedAt = new Date().toISOString()
+        const job: OneDriveCopyJob = { id: randomUUID(), folder: approved.folder, startedAt, updatedAt: startedAt,
+          state: 'running', total: candidates.reduce((count, candidate) => count + candidate.files.length, 0),
+          copied: 0, existing: 0, skipped: 0, failed: 0 }
+        if (store && account) store.start(account, job, candidates)
+        const result = await copyCandidates(candidates, job, account)
+        if (!result.failed || store) plan = undefined
+        return result
+      })
+    },
+    async endCopy() {
+      if (!store || !persistence || activeCopy) throw new Error('There is no paused OneDrive copy to stop.')
+      const account = await persistence.account()
+      const latest = store.list(account)[0]
+      if (!latest || latest.state === 'completed' || latest.state === 'stopped') return
+      delete latest.currentFile
+      store.update(account, { ...latest, state: 'stopped', updatedAt: new Date().toISOString() })
+      plan = undefined
+    },
+    async resumeCopy(): Promise<OneDriveMigrationResult> {
+      if (!store || !persistence) throw new Error('There is no saved OneDrive copy to resume.')
+      const jobStore = store
+      const settings = persistence
+      return runCopy(async () => {
+        const account = await settings.account()
+        const latest = jobStore.list(account)[0]
+        const checkpoint = latest && latest.state !== 'completed' && jobStore.read(account, latest.id)
+        if (!checkpoint) throw new Error('There is no saved OneDrive copy to resume.')
+        return copyCandidates(checkpoint.plan, checkpoint.job, account, checkpoint.outcomes)
+      })
+    },
+    async apply(token: string): Promise<OneDriveMigrationResult> {
+      const approved = approvedPlan(token)
+      if (persistence && await persistence.account() !== approved.account) {
+        throw new Error('The OneDrive account changed. Review the library merge again.')
+      }
+      const result = await copyToCloud(approved)
+      if (plan?.token === token) plan = undefined
+      return result
+    },
+    async backupLocal(): Promise<OneDriveMigrationResult> {
+      const local = await localInventory(client)
+      return copyToCloud({ token: randomUUID(), folder: '', remote: [], localSignature: local.signature, expires: 0 })
+    },
+  }
+
+  async function runCopy(operation: () => Promise<OneDriveMigrationResult>) {
+    if (activeCopy) throw new Error('A OneDrive copy is already running.')
+    activeCopy = true
+    try {
+      return await operation()
+    } finally {
+      activeCopy = false
+      activeJob = undefined
+      activeAccount = undefined
+      copyProgress = null
+      activeFailures = undefined
+    }
+  }
+
+  async function copyCandidates(candidates: RemoteCandidate[], job: OneDriveCopyJob,
+    account?: string, previous: CopyOutcome[] = []): Promise<OneDriveMigrationResult> {
+    const completed = new Map(previous.map(outcome => [outcome.fileId, outcome]))
+    const books = new Set(previous.flatMap(outcome => outcome.state === 'copied' && outcome.bookId ? [outcome.bookId] : []))
+    const copy: OneDriveCopyProgress = { total: job.total, copied: job.copied, existing: job.existing,
+      skipped: job.skipped, failed: job.failed }
+    const failures = new Map(previous.flatMap(outcome => outcome.failure ? [[outcome.fileId, outcome.failure] as const] : []))
+    copyProgress = copy
+    activeFailures = failures
+    activeJob = job
+    activeAccount = account
+    function save(state: OneDriveCopyJob['state'], outcome?: CopyOutcome) {
+      Object.assign(job, copy, { state, updatedAt: new Date().toISOString() })
+      if (copy.currentFile === undefined) delete job.currentFile
+      if (store && account) store.update(account, job, outcome)
+    }
+    save('running')
+    try {
+      for (const candidate of candidates) {
+        let target = candidate.files.map(file => completed.get(file.item.id)?.bookId).find(Boolean)
+        for (const { item, name } of candidate.files) {
+          const before = completed.get(item.id)
+          if (before && before.state !== 'failed') continue
+          const match = /\.(epub|pdf)$/i.exec(name)
+          copy.currentFile = name
+          job.currentFile = name
+          let outcome: CopyOutcome = { fileId: item.id, state: 'skipped' }
+          if (match && item.size <= 512 * 1024 * 1024) {
             const format = match[1].toLowerCase() === 'pdf' ? 'pdf' : 'epub'
-            const item = file.source.item
+            let stage: OneDriveCopyFailure['stage'] = 'download'
             try {
               const result = await inScratch(async directory => {
                 const path = join(directory, bookCopyFilename(candidate.book.title, format))
                 await graph.download(item, path)
+                stage = 'import'
                 return client.call('importOneDriveBook', path, candidate.calibre ? candidate.book : undefined, target)
               })
               target ??= result.id
-              if (result.imported) {
-                books.add(result.id)
-                copy.copied++
-              } else copy.existing++
-            } catch {
-              copy.failed++
+              outcome = { fileId: item.id, state: result.imported ? 'copied' : 'existing', bookId: result.id }
+              if (result.imported) books.add(result.id)
+            } catch (error) {
+              outcome = { fileId: item.id, state: 'failed', failure: { file: name, stage, reason: failureReason(stage, error) } }
             }
           }
+          if (before) copy[before.state]--
+          copy[outcome.state]++
+          if (outcome.failure) failures.set(item.id, outcome.failure)
+          else failures.delete(item.id)
+          save('running', outcome)
+          completed.set(item.id, outcome)
         }
-        if (!copy.failed) plan = undefined
-        return { books: books.size, files: copy.copied, folder: 'your Passalibre library',
-          existing: copy.existing, skipped: copy.skipped, failed: copy.failed }
-      } finally {
-        copyProgress = null
       }
-    },
-    async apply(token: string): Promise<OneDriveMigrationResult> {
-      const approved = approvedPlan(token)
-      const local = await localInventory(client)
-      if (local.signature !== approved.localSignature) throw new Error('The local library changed. Review the merge again.')
-      const app = await graph.appFolder()
-      const destination = await graph.childFolder(app.id, 'Library')
-      const objects = await graph.childFolder(destination.id, 'Files')
-      const existing = new Map((await graph.list(objects.id)).map(item => [item.name, item]))
-      const verified = new Map<string, DriveItem>()
-      const incoming: Candidate[] = []
-      for (const row of local.candidates) {
-        const cover = row.hasCover ? await client.call('cover', row.id) : undefined
-        incoming.push({ book: row.book, files: cover ? [...row.files,
-          { name: 'cover.' + (cover.mime === 'image/jpeg' ? 'jpg' : cover.mime.slice(6)),
-            kind: 'cover', source: { bytes: cover.bytes } }] : row.files })
+      delete copy.currentFile
+      save(copy.failed ? 'partial' : 'completed')
+      return { books: books.size, files: copy.copied, folder: 'your Passalibre library',
+        existing: copy.existing, skipped: copy.skipped, failed: copy.failed,
+        ...(failures.size && { failures: [...failures.values()] }) }
+    } catch (error) {
+      delete copy.currentFile
+      try { save('paused') } catch { /* The last durable checkpoint remains available. */ }
+      throw error
+    }
+  }
+
+  async function copyToCloud(approved: Plan): Promise<OneDriveMigrationResult> {
+    const local = await localInventory(client)
+    if (local.signature !== approved.localSignature) throw new Error('The local library changed. Review the merge again.')
+    const app = await graph.appFolder()
+    const destination = await graph.childFolder(app.id, 'Library')
+    const objects = await graph.childFolder(destination.id, 'Files')
+    const existing = new Map((await graph.list(objects.id)).map(item => [item.name, item]))
+    const verified = new Map<string, DriveItem>()
+    const incoming: Candidate[] = []
+    for (const row of local.candidates) {
+      const cover = row.hasCover ? await client.call('cover', row.id) : undefined
+      incoming.push({ book: row.book, files: cover ? [...row.files,
+        { name: 'cover.' + (cover.mime === 'image/jpeg' ? 'jpg' : cover.mime.slice(6)),
+          kind: 'cover', source: { bytes: cover.bytes } }] : row.files })
+    }
+    incoming.push(...approved.remote)
+    const staged: CloudBook[] = []
+    for (const candidate of incoming) {
+      const files: CloudFile[] = []
+      for (const file of candidate.files) {
+        files.push(await inScratch(async dir => {
+          let path = join(dir, 'book')
+          let digest: Awaited<ReturnType<typeof hashFile>>
+          if ('item' in file.source) digest = await graph.download(file.source.item, path)
+          else {
+            if ('bytes' in file.source) await writeFile(path, file.source.bytes, { flag: 'wx', mode: 0o600 })
+            else path = file.source.path
+            digest = await hashFile(path)
+          }
+          const extension = /\.[a-z0-9]{1,12}$/i.exec(file.name)?.[0].toLowerCase() ?? '.book'
+          const name = digest.sha256 + extension
+          let uploaded = verified.get(digest.sha256)
+          if (!uploaded) {
+            uploaded = existing.get(name) ?? await graph.upload(objects.id, name, path, digest.size)
+            const check = await graph.download(uploaded)
+            if (check.sha256 !== digest.sha256 || check.size !== digest.size) throw new Error('A copied OneDrive file failed verification.')
+            verified.set(digest.sha256, uploaded)
+          }
+          return { ...digest, name: file.name, itemId: uploaded.id, kind: file.kind }
+        }))
       }
-      incoming.push(...approved.remote)
-      const staged: CloudBook[] = []
-      for (const candidate of incoming) {
-        const files: CloudFile[] = []
-        for (const file of candidate.files) {
-          files.push(await inScratch(async dir => {
-            let path = join(dir, 'book')
-            let digest: Awaited<ReturnType<typeof hashFile>>
-            if ('item' in file.source) digest = await graph.download(file.source.item, path)
-            else {
-              if ('bytes' in file.source) await writeFile(path, file.source.bytes, { flag: 'wx', mode: 0o600 })
-              else path = file.source.path
-              digest = await hashFile(path)
-            }
-            const extension = /\.[a-z0-9]{1,12}$/i.exec(file.name)?.[0].toLowerCase() ?? '.book'
-            const name = digest.sha256 + extension
-            let uploaded = verified.get(digest.sha256)
-            if (!uploaded) {
-              uploaded = existing.get(name) ?? await graph.upload(objects.id, name, path, digest.size)
-              const check = await graph.download(uploaded)
-              if (check.sha256 !== digest.sha256 || check.size !== digest.size) throw new Error('A copied OneDrive file failed verification.')
-              verified.set(digest.sha256, uploaded)
-            }
-            return { ...digest, name: file.name, itemId: uploaded.id, kind: file.kind }
-          }))
-        }
-        staged.push({ book: candidate.book, files })
-      }
-      if ((await localInventory(client)).signature !== approved.localSignature) {
-        throw new Error('The local library changed during the copy. Review the merge again.')
-      }
-      const books = mergeBooks(staged)
-      const name = `migration-${token}.json`
-      await inScratch(async dir => {
-        const path = join(dir, 'catalog.json')
-        await writeFile(path, JSON.stringify({ format: 'passalibre-onedrive-library', version: 1, books }), { mode: 0o600 })
-        const digest = await hashFile(path)
-        const manifest = (await graph.list(destination.id)).find(item => item.name === name) ??
-          await graph.upload(destination.id, name, path, digest.size)
-        if ((await graph.download(manifest)).sha256 !== digest.sha256) throw new Error('The OneDrive catalog failed verification.')
-      })
-      plan = undefined
-      return { books: books.length, files: verified.size, folder: destination.name }
-    },
+      staged.push({ book: candidate.book, files })
+    }
+    if ((await localInventory(client)).signature !== approved.localSignature) {
+      throw new Error('The local library changed during the copy. Review the merge again.')
+    }
+    const books = mergeBooks(staged)
+    const name = `migration-${approved.token}.json`
+    await inScratch(async dir => {
+      const path = join(dir, 'catalog.json')
+      await writeFile(path, JSON.stringify({ format: 'passalibre-onedrive-library', version: 1, books }), { mode: 0o600 })
+      const digest = await hashFile(path)
+      const manifest = (await graph.list(destination.id)).find(item => item.name === name) ??
+        await graph.upload(destination.id, name, path, digest.size)
+      if ((await graph.download(manifest)).sha256 !== digest.sha256) throw new Error('The OneDrive catalog failed verification.')
+    })
+    return { books: books.length, files: verified.size, folder: destination.name }
   }
 }

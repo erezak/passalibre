@@ -437,6 +437,7 @@ function App({ api }: { api: DesktopApi }) {
     officialPlugins?.some(plugin => plugin.id === id && plugin.installed && plugin.enabled && !plugin.updateAvailable) ?? false
   const hardcoverEnabled = pluginEnabled('hardcover')
   const androidSyncEnabled = pluginEnabled('android-folder-sync')
+  const oneDriveEnabled = pluginEnabled('onedrive')
   const booklaneEnabled = pluginEnabled('booklane')
   const selectedPlugin = hardcoverEnabled ? includedMetadataPlugins.find(plugin => plugin.id === pluginSettings) : undefined
   const [filtersOpen, setFiltersOpen] = useState(false)
@@ -1165,7 +1166,7 @@ function App({ api }: { api: DesktopApi }) {
         <footer className="status" data-tone={!busy && !exporting ? notice?.tone : undefined}>
           <span aria-live="polite">{busy ? 'Importing EPUBs…' : exporting ? 'Exporting books…' :
             notice?.text ?? (workspace ? 'Local library' : 'Opening library…')}</span>
-          {typeof api.oneDriveConnect === 'function' && <OneDriveMigration api={api} open={oneDriveOpen}
+          {oneDriveEnabled && <OneDriveMigration api={api} open={oneDriveOpen}
             show={() => setOneDriveOpen(true)} close={() => setOneDriveOpen(false)}
             refreshLibrary={() => setRefresh(value => value + 1)} />}
           {!busy && !exporting && operationFailures.length > 0 &&
@@ -1237,13 +1238,11 @@ function App({ api }: { api: DesktopApi }) {
       {filtersOpen && <LibraryFilters filters={filters} initialBrowse={browseFilter} loadOptions={api.bookFilterOptions} apply={applyFilters} close={() => setFiltersOpen(false)} />}
       {savedViewsOpen && <SavedViewsDialog views={savedViews} active={{ query, filters, sort, view, groupBySeries: activeTab.groupBySeries }}
         canOpen={hasTabSpace(session)} change={changeSavedViews} open={openSavedView} close={() => setSavedViewsOpen(false)} />}
-      {settingsOpen && <NetworkSettings api={api} close={() => setSettingsOpen(false)} openOneDrive={() => {
-        setSettingsOpen(false)
-        setOneDriveOpen(true)
-      }} />}
+      {settingsOpen && <NetworkSettings api={api} close={() => setSettingsOpen(false)} />}
       {pluginsOpen && <PluginsDialog api={api} close={() => setPluginsOpen(false)} openPlugin={setPluginSettings}
         officialPlugins={officialPlugins} pluginsLoadFailed={pluginsLoadFailed} refreshPlugins={refreshPluginWorkspace}
-        openAndroidSync={() => setAndroidSyncOpen(true)} openBooklane={() => setBooklaneOpen(true)} />}
+        openAndroidSync={() => setAndroidSyncOpen(true)} openBooklane={() => setBooklaneOpen(true)}
+        openOneDrive={() => { setPluginsOpen(false); setOneDriveOpen(true) }} />}
       {booklaneEnabled && booklaneOpen && <BooklaneSettings api={api} close={() => setBooklaneOpen(false)} />}
       {booklaneEnabled && booklaneSyncOpen && <BooklaneLibrarySync api={api} currentId={selected} currentTitle={book?.title}
         selectedIds={checked ? [...checked] : []} onFilesChanged={received => {
