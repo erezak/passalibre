@@ -2201,3 +2201,26 @@ test('OneDrive imports directly into managed author and title subfolders and reu
     catalog.close()
   }
 })
+
+test('OneDrive managed import reads EPUBs with minor type marker variations and preserves source bytes', async t => {
+  const { folder, library } = await workspace(t)
+  const catalog = await Catalog.open(library)
+  try {
+    for (const [index, marker] of ['application/epub+zip\r\n', '\ufeffapplication/epub+zip', ' application/epub+zip\t'].entries()) {
+      const source = join(folder, `legacy-${index}.epub`)
+      await makeEpub(source, { extra: { mimetype: marker } })
+      const result = await catalog.importManagedBook(source, undefined)
+      equal(result.imported, true)
+      const original = await catalog.original(result.id, 'epub')
+      deepEqual(await readFile(original), await readFile(source))
+      match(JSON.stringify(await readEpubChapter(original, 0)), /The library door opened/)
+    }
+    const invalid = join(folder, 'wrong.epub')
+    await makeEpub(invalid, { extra: { mimetype: 'application/zip' } })
+    await rejects(catalog.importManagedBook(invalid, undefined), /Invalid EPUB media type/)
+    await makeEpub(invalid, { extra: { mimetype: 'application/epub+zip\n', 'META-INF/container.xml': '<bad/>' } })
+    await rejects(catalog.importManagedBook(invalid, undefined), /EPUB package document is missing/)
+  } finally {
+    catalog.close()
+  }
+})
