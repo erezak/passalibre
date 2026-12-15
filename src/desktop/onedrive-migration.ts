@@ -36,7 +36,29 @@ function failureReason(stage: OneDriveCopyFailure['stage'], error: unknown) {
     if (/supplied size|exceeds|too large/i.test(message)) return 'The OneDrive file exceeded its expected size or the transfer limit.'
     return 'The file could not be downloaded from OneDrive.'
   }
-  if (/invalid|corrupt|malformed/i.test(message)) return 'Passalibre could not read the book format.'
+  // Show known validation reasons, never arbitrary exceptions that could contain paths or signed URLs.
+  const reasons: Record<string, string> = {
+    'Unsupported EPUB XML declaration.': 'The EPUB package uses an unsupported XML declaration.',
+    'Invalid EPUB XML.': 'The EPUB package contains invalid XML.',
+    'Invalid EPUB media type.': 'The ZIP file does not identify itself as an EPUB.',
+    'EPUB package document is missing.': 'The EPUB package document is missing.',
+    'EPUB package document is invalid.': 'The EPUB package document is invalid.',
+    'EPUB metadata is missing.': 'The EPUB metadata document is missing.',
+    'Missing or oversized EPUB entry.': 'A required EPUB entry is missing or exceeds its size limit.',
+    'Oversized EPUB entry.': 'An EPUB entry exceeds its size limit.',
+    'EPUB contains too many entries.': 'The EPUB archive contains too many files.',
+    'EPUB contains duplicate entry names.': 'The EPUB archive has duplicate filenames.',
+    'EPUB entry checksum does not match.': 'An EPUB archive entry failed its checksum.',
+    'Encrypted EPUB entries are unsupported.': 'The EPUB archive contains encrypted entries.',
+    'DRM-protected EPUBs are unsupported.': 'This EPUB uses DRM that Passalibre cannot read.',
+    'The selected file does not have a valid PDF header.': 'The file does not contain a valid PDF header.',
+  }
+  if (Object.hasOwn(reasons, message)) return reasons[message]
+  if (/end of central directory|invalid (?:central directory|local file header) signature|unexpected end of file/i.test(message)) {
+    return 'The EPUB ZIP archive is incomplete or invalid.'
+  }
+  if (/ENOSPC|disk full/i.test(message)) return 'There is not enough local disk space.'
+  if (/EACCES|EPERM|access denied|permission denied/i.test(message)) return 'The local library could not be written due to filesystem permissions.'
   if (/already|conflict|duplicate/i.test(message)) return 'The book conflicts with an entry in the local library.'
   return 'Passalibre could not import the downloaded file.'
 }

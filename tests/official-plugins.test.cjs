@@ -181,7 +181,7 @@ test('OneDrive workspace assets are served from enabled verified packages only',
   const profile = await profileFor(t)
   const store = createOfficialPluginStore(profile)
   const serve = serveRenderer(profile, (id, version) => store.readRenderer(id, version))
-  const url = 'passalibre-app://app/official-plugins/onedrive/onedrive-v2/ui.js'
+  const url = 'passalibre-app://app/official-plugins/onedrive/onedrive-v3/ui.js'
   const read = async path => serve(new Request(path))
   assert.equal((await read(url)).status, 404)
   const installed = await store.installFile(packageFile('onedrive'))

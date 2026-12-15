@@ -175,9 +175,11 @@ export function createOfficialPluginStore(profile: string, fetcher: typeof fetch
   async function status(id: OfficialPluginId): Promise<OfficialPluginStatus> {
     try {
       const { payload, enabled } = await readInstallationFile(id)
-      const previous = previousOfficialPluginPins[id]
-      if (previous && payload.length === previous.bytes &&
-          createHash('sha256').update(payload).digest('hex') === previous.sha256) {
+      const candidates = previousOfficialPluginPins[id]?.filter(pin => pin.bytes === payload.length)
+      const previous = candidates?.length
+        ? candidates.find(pin => pin.sha256 === createHash('sha256').update(payload).digest('hex'))
+        : undefined
+      if (previous) {
         return { id, installed: true, enabled, version: previous.version, updateAvailable: true }
       }
       const { view } = verifiedPackage(payload, id)

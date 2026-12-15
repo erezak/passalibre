@@ -163,7 +163,7 @@ async function bootWorkspace(api, storage = new Map(), pluginUi) {
       context: dom.getInternalVMContext(),
       initializeImportMeta(meta) { meta.url = entryUrl },
       async importModuleDynamically(specifier) {
-        equal(specifier, '/official-plugins/onedrive/onedrive-v2/ui.js')
+        equal(specifier, '/official-plugins/onedrive/onedrive-v3/ui.js')
         ok(pluginUi)
         const module = new SourceTextModule(pluginUi, { context: dom.getInternalVMContext() })
         await module.link(dependency => { throw new Error(`Unexpected plugin dependency: ${dependency}`) })
