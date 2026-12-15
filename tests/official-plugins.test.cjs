@@ -190,7 +190,7 @@ test('OneDrive workspace assets are served from enabled verified packages only',
   assert.equal(response.status, 200)
   assert.equal(response.headers.get('content-type'), 'text/javascript')
   assert.match(await response.text(), /createPluginView/)
-  assert.equal((await read(url.replace('v2', 'v1'))).status, 404)
+  assert.equal((await read(url.replace('v3', 'v2'))).status, 404)
   await assert.rejects(store.load('onedrive', 'ui.js'), /cannot run in the desktop process/)
   await store.setEnabled('onedrive', false)
   assert.equal((await read(url)).status, 404)
