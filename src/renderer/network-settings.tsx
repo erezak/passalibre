@@ -8,8 +8,8 @@ function message(error: unknown, fallback: string) {
     ? error.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '') || fallback : fallback
 }
 
-export function NetworkSettings({ api, close, openOneDrive }: {
-  api: DesktopApi; close: () => void; openOneDrive: () => void
+export function NetworkSettings({ api, close }: {
+  api: DesktopApi; close: () => void
 }) {
   const [stored, setStored] = useState<NetworkProxy>()
   const [mode, setMode] = useState<NetworkProxy['mode']>('system')
@@ -66,8 +66,6 @@ export function NetworkSettings({ api, close, openOneDrive }: {
       {working === 'save' ? 'Saving…' : 'Save changes'}
     </button>}
   </>}>
-    {typeof api.oneDriveConnect === 'function' && <button type="button" className="outline"
-      disabled={Boolean(working)} onClick={openOneDrive}>OneDrive library…</button>}
     <form id="network-settings-form" className="metadata-editor network-settings" onSubmit={event => {
       event.preventDefault()
       void save()

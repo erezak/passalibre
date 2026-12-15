@@ -191,4 +191,4 @@ Create `library/extensions/` under the application data directory and copy in a 
 
 ## Copy books from OneDrive
 
-In source builds, choose **Settings → OneDrive library…** to copy books from an online OneDrive folder into your local library. See the [OneDrive migration guide](ONEDRIVE.md) for setup, file handling, and recovery after a failed copy.
+In source builds, choose **Plugins → OneDrive** to copy books from an online OneDrive folder into your local library. See the [OneDrive plugin guide](ONEDRIVE.md) for setup, file handling, and recovery after a failed copy.

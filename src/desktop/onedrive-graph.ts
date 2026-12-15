@@ -88,7 +88,7 @@ export async function hashFile(path: string) {
 export function createOneDriveGraph(fetcher: typeof fetch, token: () => string | Promise<string>,
   resolveDownloadRedirect?: (url: URL, authorization: string) => Promise<string>) {
   async function request(url: URL, init?: RequestInit) {
-    if (url.origin !== graphOrigin || !url.pathname.startsWith(drivePath)) {
+    if (url.origin !== graphOrigin || !(url.pathname === drivePath.slice(0, -1) || url.pathname.startsWith(drivePath))) {
       throw new Error('OneDrive returned an invalid Graph link.')
     }
     const headers = new Headers(init?.headers)
@@ -114,6 +114,10 @@ export function createOneDriveGraph(fetcher: typeof fetch, token: () => string |
       throw new Error(`OneDrive file transfer failed (HTTP ${response.status}).`)
     }
     return response
+  }
+  async function account() {
+    const data = await boundedJson(await request(new URL(graphOrigin + drivePath.slice(0, -1) + '?$select=id')))
+    return driveItemId(data.id)
   }
   async function get(id: string) { return item(await read(ref(id) + '?' + fields)) }
   async function list(id?: string, onPage?: (items: readonly DriveItem[]) => void) {
@@ -193,7 +197,8 @@ export function createOneDriveGraph(fetcher: typeof fetch, token: () => string |
         }
         const end = offset + length
         const response = await transfer(session.uploadUrl, { method: 'PUT', headers: {
-          'Content-Length': String(length), 'Content-Range': `bytes ${offset}-${end - 1}/${size}`,
+          // Electron derives Content-Length from the buffered body.
+          'Content-Range': `bytes ${offset}-${end - 1}/${size}`,
         }, body: bytes })
         if (end === size && (response.status === 200 || response.status === 201)) {
           const uploaded = item(await boundedJson(response))
@@ -213,5 +218,5 @@ export function createOneDriveGraph(fetcher: typeof fetch, token: () => string |
     throw new Error('OneDrive did not complete the upload.')
   }
 
-  return { get, list, appFolder, childFolder, download, upload }
+  return { account, get, list, appFolder, childFolder, download, upload }
 }

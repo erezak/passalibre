@@ -13,7 +13,7 @@ const pins = {}
 mkdirSync(destination, { recursive: true })
 for (const [id, filenames] of Object.entries({ ...officialPluginModules, ...officialThemeFiles })) {
   const isTheme = Object.hasOwn(officialThemeFiles, id)
-  const folder = isTheme ? join(__dirname, '..', 'resources', 'official-plugins', id) : join(desktop, 'plugins')
+  const folder = isTheme ? join(__dirname, '..', 'resources', 'official-plugins', id) : id === 'onedrive' ? desktop : join(desktop, 'plugins')
   const entries = Object.fromEntries(filenames.map(name => {
     const bytes = readFileSync(join(folder, name))
     return [name, name.endsWith('.png') ? bytes.toString('base64') : bytes.toString('utf8').replace(/\r\n/g, '\n')]

@@ -1,7 +1,4 @@
 import { resolveOneDriveRedirect } from './onedrive-redirect.js'
-import { createOneDriveOAuth } from './onedrive-oauth.js'
-import { createOneDriveGraph, driveItemId } from './onedrive-graph.js'
-import { createOneDriveMigration } from './onedrive-migration.js'
 import { randomUUID } from 'node:crypto'
 import { appendFile, readFile } from 'node:fs/promises'
 import { basename, extname, join } from 'node:path'
@@ -107,7 +104,7 @@ function requireSecureCredentialCiphertext(bytes: Buffer) {
   if (process.platform !== 'linux') return bytes
   const prefix = bytes.toString('latin1', 0, 3)
   // Electron's Linux async backend can use Chromium's hardcoded v10 key.
-  if (prefix !== 'v11' && prefix !== 'v12') throw new Error('A Linux keyring is needed to save your Hardcover sign-in.')
+  if (prefix !== 'v11' && prefix !== 'v12') throw new Error('A Linux keyring is needed to save your sign-in.')
   return bytes
 }
 
@@ -192,15 +189,27 @@ function registerHandlers(client: LibraryClient) {
       ...init, credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer', bypassCustomProtocolHandlers: true,
     })
   }
-  const oneDriveOAuth = createOneDriveOAuth({
-    clientId: process.env.PASSALIBRE_ONEDRIVE_CLIENT_ID?.trim() || '1931b802-8635-41de-887f-cc6638229884',
-    fetcher: oneDriveFetch,
-    openExternal: url => shell.openExternal(url),
-  })
-  const oneDrive = createOneDriveMigration(createOneDriveGraph(oneDriveFetch, oneDriveOAuth.token, (url, authorization) => {
-    if (!network.isConfigured()) throw new Error('Check your network settings before using OneDrive.')
-    return resolveOneDriveRedirect(providerSession, url, authorization)
-  }), client)
+  type OneDrivePlugin = ReturnType<typeof import('./onedrive-plugin.js').createOneDrivePlugin>
+  let oneDrive: Promise<OneDrivePlugin> | undefined
+  function getOneDrive() {
+    return oneDrive ??= pluginStore.load<typeof import('./onedrive-plugin.js')>('onedrive', 'onedrive-plugin.js')
+      .then(module => module.createOneDrivePlugin({
+        profile, client,
+        clientId: process.env.PASSALIBRE_ONEDRIVE_CLIENT_ID?.trim() || '1931b802-8635-41de-887f-cc6638229884',
+        fetcher: oneDriveFetch,
+        openExternal: url => shell.openExternal(url),
+        resolveRedirect(url, authorization) {
+          if (!network.isConfigured()) throw new Error('Check your network settings before using OneDrive.')
+          return resolveOneDriveRedirect(providerSession, url, authorization)
+        },
+        encryption: {
+          encrypt,
+          async decrypt(bytes) {
+            return (await safeStorage.decryptStringAsync(requireSecureCredentialCiphertext(bytes))).result
+          },
+        },
+      })).catch(error => { oneDrive = undefined; throw error })
+  }
   let oneDriveBusy = false
   async function oneDriveOperation<T>(operation: () => Promise<T>) {
     if (oneDriveBusy) throw new Error('Wait for the current OneDrive action to finish.')
@@ -249,6 +258,7 @@ function registerHandlers(client: LibraryClient) {
     try {
       await change()
       await refreshPlugins()
+      if (!enabledPlugins.has('onedrive')) oneDrive = undefined
       if (!enabledPlugins.has('hardcover')) network.resetHardcover()
       if (!enabledPlugins.has('android-folder-sync')) folderSync = undefined
       if (!enabledPlugins.has('booklane')) {
@@ -295,27 +305,21 @@ function registerHandlers(client: LibraryClient) {
     }
     return id
   }
-  handle('onedrive-connect', () => oneDriveOperation(async () => {
-    oneDrive.clear()
-    await oneDriveOAuth.connect()
-  }))
-  handle('onedrive-folders', parent => oneDriveOperation(() => oneDrive.folders(
-    parent === undefined ? undefined : driveItemId(parent))))
-  handle('onedrive-scan-progress', () => oneDrive.scanProgress())
-  handle('onedrive-preview', folder => oneDriveOperation(() => oneDrive.preview(driveItemId(folder))))
-  handle('onedrive-copy-progress', () => oneDrive.copyProgress())
-  handle('onedrive-copy-locally', token => {
+  handlePlugin('onedrive-connect', 'onedrive', () => oneDriveOperation(async () => (await getOneDrive()).connect()))
+  handlePlugin('onedrive-is-connected', 'onedrive', async () => (await getOneDrive()).isConnected())
+  handlePlugin('onedrive-status', 'onedrive', async () => (await getOneDrive()).status())
+  handlePlugin('onedrive-folders', 'onedrive', parent => oneDriveOperation(async () => (await getOneDrive()).folders(parent)))
+  handlePlugin('onedrive-scan-progress', 'onedrive', async () => (await getOneDrive()).scanProgress())
+  handlePlugin('onedrive-preview', 'onedrive', folder => oneDriveOperation(async () => (await getOneDrive()).preview(folder)))
+  handlePlugin('onedrive-copy-progress', 'onedrive', async () => (await getOneDrive()).copyProgress())
+  handlePlugin('onedrive-copy-locally', 'onedrive', token => {
     if (typeof token !== 'string' || !bookIdPattern.test(token)) throw new Error('Review the library merge again.')
-    return oneDriveOperation(async () => {
-      const result = await oneDrive.copyLocally(token)
-      if (!result.failed) oneDriveOAuth.disconnect()
-      return result
-    })
+    return oneDriveOperation(async () => (await getOneDrive()).copyLocally(token))
   })
-  handle('onedrive-disconnect', () => oneDriveOperation(async () => {
-    oneDrive.clear()
-    oneDriveOAuth.disconnect()
-  }))
+  handlePlugin('onedrive-end-copy', 'onedrive', () => oneDriveOperation(async () => (await getOneDrive()).endCopy()))
+  handlePlugin('onedrive-resume-copy', 'onedrive', () => oneDriveOperation(async () => (await getOneDrive()).resumeCopy()))
+  handlePlugin('onedrive-backup', 'onedrive', () => oneDriveOperation(async () => (await getOneDrive()).backup()))
+  handlePlugin('onedrive-disconnect', 'onedrive', () => oneDriveOperation(async () => (await getOneDrive()).disconnect()))
   handle('community-plugins', () => community.list())
   handle('set-community-plugins-enabled', enabled => {
     if (typeof enabled !== 'boolean') throw new Error('Invalid community plugin setting.')

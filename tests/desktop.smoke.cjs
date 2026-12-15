@@ -118,7 +118,7 @@ test('metadata lookup fits a zoomed window and its saved proxy handles the conne
     await pluginsButton.click()
     const plugins = page.getByRole('dialog', { name: 'Plugins', exact: true })
     await plugins.getByRole('listitem').last().waitFor()
-    equal(await plugins.getByRole('listitem').count(), 5)
+    equal(await plugins.getByRole('listitem').count(), 6)
     await installOfficialPlugin(app, plugins, 'hardcover', 'Hardcover')
     await plugins.getByRole('button', { name: 'Hardcover settings…' }).click()
     const plugin = page.getByRole('dialog', { name: 'Hardcover', exact: true })
@@ -911,5 +911,23 @@ test('resumes a book from the reading dashboard and preserves finished status', 
     await dashboard.getByRole('button', { name: /Reading dashboard book/ }).waitFor()
   } finally {
     await reopened.close()
+  }
+})
+
+test('loads OneDrive through its official plugin package in the desktop app', { timeout: 60_000 }, async t => {
+  const profile = await mkdtemp(join(tmpdir(), 'passalibre-onedrive-plugin-'))
+  t.after(() => rm(profile, { recursive: true, force: true }))
+  const app = await launchDesktop(profile)
+  try {
+    const page = await app.firstWindow()
+    await page.getByRole('button', { name: 'Plugins', exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: 'Plugins', exact: true })
+    equal(await dialog.getByRole('button', { name: 'OneDrive library…', exact: true }).count(), 0)
+    await installOfficialPlugin(app, dialog, 'onedrive', 'OneDrive')
+    await dialog.getByRole('button', { name: 'OneDrive library…', exact: true }).click()
+    await page.getByRole('dialog', { name: 'OneDrive library', exact: true })
+      .getByRole('button', { name: 'Sign in to OneDrive', exact: true }).waitFor()
+  } finally {
+    await app.close()
   }
 })

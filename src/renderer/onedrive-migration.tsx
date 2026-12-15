@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
-import type { OneDriveCopyProgress, OneDriveScanProgress } from '../shared/onedrive'
+import type { OneDriveCopyJob, OneDriveCopyProgress, OneDriveScanProgress } from '../shared/onedrive'
 import type { DesktopApi } from '../shared/contracts'
 import { WorkspaceDialog } from './workspace-dialog'
 
 const copyLabel = 'Copying to your library…'
+const backupLabel = 'Backing up your local library…'
 const scanLabel = 'Scanning the selected folder…'
 const scanLabels: Record<OneDriveScanProgress['phase'], string> = {
   opening: 'Opening OneDrive folder…',
@@ -14,10 +15,22 @@ const scanLabels: Record<OneDriveScanProgress['phase'], string> = {
 
 type Folder = Awaited<ReturnType<DesktopApi['oneDriveFolders']>>[number]
 
+function CopyFailures({ failures }: { failures: OneDriveCopyProgress['failures'] }) {
+  if (!failures?.length) return null
+  return <details>
+    <summary>{failures.length.toLocaleString()} file failure{failures.length === 1 ? '' : 's'}</summary>
+    <ul>{failures.map(({ file, stage, reason }, index) => (
+      <li key={index}><bdi>{file}</bdi> · {stage === 'download' ? 'Download' : 'Import'} · <bdi>{reason}</bdi></li>
+    ))}</ul>
+  </details>
+}
+
 export function OneDriveMigration({ api, open, show, close, refreshLibrary }: {
   api: DesktopApi; open: boolean; show: () => void; close: () => void; refreshLibrary: () => void
 }) {
-  const [connected, setConnected] = useState(false)
+  const [connected, setConnected] = useState<boolean>()
+  const [jobs, setJobs] = useState<{ current: OneDriveCopyJob | null; history: OneDriveCopyJob[] }>()
+  const [backup, setBackup] = useState<{ name: string; files: number }>()
   const [trail, setTrail] = useState<Folder[]>([])
   const [folders, setFolders] = useState<Folder[]>([])
   const [preview, setPreview] = useState<Awaited<ReturnType<DesktopApi['oneDrivePreview']>>>()
@@ -29,12 +42,53 @@ export function OneDriveMigration({ api, open, show, close, refreshLibrary }: {
   const current = trail.at(-1)
   const scanning = working === scanLabel
   const copying = working === copyLabel
-  const background = scanning || copying
-  const processed = copy ? copy.copied + copy.existing + copy.skipped + copy.failed : 0
-  const copyCount = copy ? `${processed.toLocaleString()} / ${copy.total.toLocaleString()} files processed` : ''
+  const currentJob = jobs?.current
+  const lastJob = jobs?.history[0]
+  const running = currentJob?.state === 'running'
+  const resumable = currentJob?.state === 'paused' || currentJob?.state === 'partial'
+  const background = scanning || copying || running
+  const progress = copy ?? currentJob
+  const processed = progress ? progress.copied + progress.existing + progress.skipped + progress.failed : 0
+  const copyCount = progress ? `${processed.toLocaleString()} / ${progress.total.toLocaleString()} files processed` : ''
 
   useEffect(() => {
-    if (!background) return
+    let active = true
+    void api.oneDriveIsConnected().then(async signedIn => {
+      if (!active) return
+      setConnected(signedIn)
+      if (signedIn) {
+        const root = await api.oneDriveFolders()
+        if (active) setFolders(root)
+      }
+    }).catch(() => {
+      if (active) {
+        setConnected(false)
+        setError('Could not restore the OneDrive connection.')
+      }
+    })
+    return () => { active = false }
+  }, [api])
+
+  useEffect(() => {
+    let active = true
+    let timer: ReturnType<typeof setTimeout>
+    async function poll() {
+      try {
+        const status = await api.oneDriveStatus()
+        if (active) {
+          setJobs(status)
+          if (status.current?.state === 'running') timer = setTimeout(() => void poll(), 500)
+        }
+      } catch {
+        // The job actions report operational errors.
+      }
+    }
+    void poll()
+    return () => { active = false; clearTimeout(timer) }
+  }, [api, working, open])
+
+  useEffect(() => {
+    if (!scanning && !copying) return
     let active = true
     let timer: ReturnType<typeof setTimeout>
     async function poll() {
@@ -58,7 +112,7 @@ export function OneDriveMigration({ api, open, show, close, refreshLibrary }: {
       setScan(null)
       setCopy(null)
     }
-  }, [api, background, copying])
+  }, [api, scanning, copying])
 
   async function run(label: string, task: () => Promise<void>) {
     if (working) return
@@ -84,11 +138,14 @@ export function OneDriveMigration({ api, open, show, close, refreshLibrary }: {
   const summary = scanning ? (scan
     ? `OneDrive · ${scan.foldersScanned.toLocaleString()} folders scanned · ${scan.filesFound.toLocaleString()} files found`
     : 'OneDrive · Starting scan…')
-    : copying ? (copy ? `OneDrive · ${copyCount}` : 'OneDrive · Starting copy…')
+    : copying || running ? (progress ? `OneDrive · ${copyCount}` : 'OneDrive · Starting copy…')
     : working ? `OneDrive · ${working}`
-    : error || result?.failed ? 'OneDrive · Action needed'
+    : resumable ? 'OneDrive · Copy can be resumed'
+    : error || result?.failed || lastJob?.state === 'partial' ? 'OneDrive · Action needed'
     : result ? 'OneDrive · Copy complete'
     : preview ? 'OneDrive · Ready to review'
+    : lastJob?.state === 'completed' ? 'OneDrive · Copy complete'
+    : backup ? 'OneDrive · Backup complete'
     : ''
   const closeDisabled = Boolean(working) && !background
 
@@ -96,7 +153,15 @@ export function OneDriveMigration({ api, open, show, close, refreshLibrary }: {
     {summary && <button type="button" className="text-button onedrive-status" onClick={show}>{summary}</button>}
     {open && <WorkspaceDialog title="OneDrive library" close={closeDisabled ? undefined : close} actions={<>
     <button type="button" className="outline" data-dialog-focus disabled={closeDisabled} onClick={close}>{background ? 'Hide' : 'Close'}</button>
-    {!background && preview && (!result || (result.failed ?? 0) > 0) && <>
+    {!background && connected && resumable && <button type="button" className="primary" disabled={Boolean(working)}
+      onClick={() => {
+        close()
+        void run(copyLabel, async () => {
+          setResult(await api.oneDriveResumeCopy())
+          refreshLibrary()
+        })
+      }}>Resume copy</button>}
+    {!background && !resumable && preview && (!result || (result.failed ?? 0) > 0) && <>
       <button type="button" className="primary" disabled={Boolean(working)}
         onClick={() => {
           close()
@@ -109,14 +174,15 @@ export function OneDriveMigration({ api, open, show, close, refreshLibrary }: {
   </>}>
     <div className="metadata-editor">
       {error && <p role="alert" className="metadata-error">{error}</p>}
-      {working && <div role="status">
-        <p>{scanning && scan ? scanLabels[scan.phase] : working}</p>
-        {copying && <>
-          <progress aria-label="OneDrive copy progress" max={copy?.total || undefined}
-            value={copy?.total ? processed : undefined} />
-          {copy && <>
-            <p>{copyCount} · {copy.copied.toLocaleString()} copied · {copy.existing.toLocaleString()} already in library · {copy.skipped.toLocaleString()} skipped · {copy.failed.toLocaleString()} failed</p>
-            {copy.currentFile && <p><bdi>{copy.currentFile}</bdi></p>}
+      {(working || running) && <div role="status">
+        <p>{scanning && scan ? scanLabels[scan.phase] : working || copyLabel}</p>
+        {(copying || running) && <>
+          <progress aria-label="OneDrive copy progress" max={progress?.total || undefined}
+            value={progress?.total ? processed : undefined} />
+          {progress && <>
+            <p>{copyCount} · {progress.copied.toLocaleString()} copied · {progress.existing.toLocaleString()} already in library · {progress.skipped.toLocaleString()} skipped · {progress.failed.toLocaleString()} failed</p>
+            {progress.currentFile && <p><bdi>{progress.currentFile}</bdi></p>}
+            <CopyFailures failures={progress.failures} />
           </>}
         </>}
         {scanning && <>
@@ -124,7 +190,7 @@ export function OneDriveMigration({ api, open, show, close, refreshLibrary }: {
           {scan && <p>Folders scanned: {scan.foldersScanned.toLocaleString()} · Files found: {scan.filesFound.toLocaleString()}</p>}
         </>}
       </div>}
-      {!connected ? <>
+      {connected === undefined ? <p role="status">Checking your OneDrive connection…</p> : !connected ? <>
         <p>Copy books from OneDrive into your Passalibre library.</p>
         <button type="button" className="primary" disabled={Boolean(working)}
           onClick={() => void run('Connecting to OneDrive…', async () => {
@@ -134,14 +200,25 @@ export function OneDriveMigration({ api, open, show, close, refreshLibrary }: {
           })}>Sign in to OneDrive</button>
       </> : scanning ? <>
         <p>Scanning <bdi>{current?.name}</bdi>. You can keep using Passalibre and reopen this scan from the status bar.</p>
-      </> : copying ? <>
+      </> : copying || running ? <>
         <p>The copy continues in the background. Open it again from the status bar.</p>
+      </> : resumable ? <>
+        <h3>Copy can be resumed</h3>
+        <p><bdi>{currentJob.folder}</bdi> · {copyCount}</p>
+        <CopyFailures failures={currentJob.failures} />
+        <button type="button" className="outline" disabled={Boolean(working)}
+          onClick={() => void run('Ending the saved copy…', async () => {
+            await api.oneDriveEndCopy()
+            setResult(undefined)
+            await navigate([])
+          })}>End copy and select a folder</button>
       </> : result ? <>
         <h3>{result.failed ? 'Copy finished with errors' : 'Copy complete'}</h3>
         <p>{result.books} books and {result.files} files were copied into {result.folder}.</p>
         {!!result.existing && <p>{result.existing} files already in your library.</p>}
         {!!result.skipped && <p>{result.skipped} files skipped because their format or size is unsupported locally.</p>}
-        {!!result.failed && <p>{result.failed} files could not be copied. Choose Copy to retry.</p>}
+        {!!result.failed && <p>{result.failed} files could not be copied.</p>}
+        <CopyFailures failures={result.failures} />
       </> : preview ? <>
         <h3>Review the merge</h3>
         <p>Copy adds EPUB and PDF books to your Passalibre library.</p>
@@ -176,7 +253,25 @@ export function OneDriveMigration({ api, open, show, close, refreshLibrary }: {
           Select this folder
         </button>}
       </>}
-      {connected && <button type="button" className="outline" disabled={Boolean(working)} onClick={() => void run('Disconnecting…', async () => {
+      {backup && <p role="status">Backed up {backup.name} to OneDrive ({backup.files.toLocaleString()} files).</p>}
+      {connected !== undefined && !background && <button type="button" className="outline" disabled={Boolean(working)}
+        onClick={() => void run(backupLabel, async () => {
+          setBackup(await api.oneDriveBackup())
+          if (!connected) {
+            setConnected(true)
+            await navigate([])
+          }
+        })}>
+        Back up local library to OneDrive
+      </button>}
+      {!!jobs?.history.length && <details>
+        <summary>Recent OneDrive copy jobs</summary>
+        <ul>{jobs.history.map(job => <li key={job.id}>
+          <bdi>{job.folder}</bdi> · <time dateTime={job.updatedAt}>{new Date(job.updatedAt).toLocaleString()}</time> · {job.state} · {job.copied.toLocaleString()} copied · {job.failed.toLocaleString()} failed
+          <CopyFailures failures={job.failures} />
+        </li>)}</ul>
+      </details>}
+      {connected && <button type="button" className="outline" disabled={Boolean(working) || Boolean(running)} onClick={() => void run('Disconnecting…', async () => {
         await api.oneDriveDisconnect()
         setConnected(false)
         setPreview(undefined)

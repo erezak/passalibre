@@ -157,3 +157,21 @@ test('the published older Lamp-lit package is updateable but never loaded or acc
   await writeFile(file, altered)
   assert.deepEqual(await status(), { id, installed: false, enabled: false })
 })
+
+test('OneDrive loads only from its installed and verified official package', async t => {
+  const profile = await profileFor(t)
+  const store = createOfficialPluginStore(profile)
+  await assert.rejects(store.load('onedrive', 'onedrive-plugin.js'))
+  await store.installFile(packageFile('onedrive'))
+  const { createOneDrivePlugin } = await store.load('onedrive', 'onedrive-plugin.js')
+  const plugin = createOneDrivePlugin({
+    profile, clientId: '1931b802-8635-41de-887f-cc6638229884', client: {},
+    fetcher: async () => { throw new Error('Unexpected network request') },
+    openExternal: async () => {}, resolveRedirect: async () => '',
+    encryption: { async encrypt(text) { return Buffer.from(text) }, async decrypt(bytes) { return String(bytes) } },
+  })
+  assert.equal(await plugin.isConnected(), false)
+  assert.deepEqual(await plugin.status(), { current: null, history: [] })
+  await store.setEnabled('onedrive', false)
+  await assert.rejects(store.load('onedrive', 'onedrive-plugin.js'), /Enable/)
+})

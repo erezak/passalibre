@@ -76,6 +76,13 @@ test('OneDrive migration previews before writing, merges exact files, verifies r
   assert.equal(catalog.books[0].alternateMetadata[0].title, 'Cloud title')
   assert.deepEqual(await readFile(localPath), content)
   assert.equal(children.get(folder.id)[0], source)
+  assert.deepEqual(await migration.backupLocal(), { books: 1, files: 1, folder: 'Library' })
+  const manifests = [...files].filter(([name]) => name.endsWith('.json'))
+  assert.equal(manifests.length, 2)
+  const backup = JSON.parse(manifests[1][1])
+  assert.equal(backup.books[0].book.title, 'Local title')
+  assert.equal(backup.books[0].alternateMetadata, undefined)
+  assert.equal(uploads, 3)
 })
 
 test('Graph confines bearer authorization to Graph and verifies a OneDrive transfer without forwarding the bearer', async t => {
@@ -181,4 +188,53 @@ test('OneDrive counts completed copy outcomes while the next file is downloading
   }
   assert.equal((await copy).failed, 1)
   assert.equal(migration.copyProgress(), null)
+})
+
+test('resumes a persisted OneDrive copy without downloading previously completed files', async t => {
+  const profile = await mkdtemp(join(tmpdir(), 'passalibre-onedrive-copy-'))
+  t.after(() => rm(profile, { recursive: true, force: true }))
+  const folder = { id: 'source', name: 'Books', folder: true, size: 0 }
+  const items = ['One.epub', 'Two.epub'].map(name => ({ id: name, name, folder: false, size: 10 }))
+  let account = 'account-1'
+  let fail = true
+  const downloads = []
+  const graph = {
+    async get() { return folder },
+    async list() { return items },
+    async download(item) {
+      downloads.push(item.id)
+      if (item.id === 'Two.epub' && fail) throw new Error('403 https://example.invalid/file?private-test-token')
+    },
+  }
+  let imported = 0
+  const client = { async call(method) {
+    if (method === 'bookPage') return { books: [], total: 0 }
+    assert.equal(method, 'importOneDriveBook')
+    return { id: 'book-' + ++imported, imported: true }
+  } }
+  const config = { profile, account: async () => account }
+  const initial = createOneDriveMigration(graph, client, config)
+  const { token } = await initial.preview(folder.id)
+  assert.equal((await initial.copyLocally(token)).failed, 1)
+  const restored = createOneDriveMigration(graph, client, config)
+  const { current, history } = await restored.status()
+  assert.equal(current.state, 'partial')
+  assert.equal(current.copied, 1)
+  assert.equal(current.failed, 1)
+  assert.deepEqual(current.failures, [{ file: 'Two.epub', stage: 'download', reason: 'OneDrive denied access to the file.' }])
+  assert.doesNotMatch(JSON.stringify(current), /private-test-token/)
+  assert.deepEqual(history, [])
+  account = 'account-2'
+  assert.deepEqual(await restored.status(), { current: null, history: [] })
+  await assert.rejects(restored.resumeCopy(), /no saved/)
+  account = 'account-1'
+  fail = false
+  assert.deepEqual(await restored.resumeCopy(), { books: 2, files: 2, folder: 'your Passalibre library',
+    existing: 0, skipped: 0, failed: 0 })
+  assert.deepEqual(downloads, ['One.epub', 'Two.epub', 'Two.epub'])
+  const complete = await restored.status()
+  assert.equal(complete.current, null)
+  assert.equal(complete.history[0].id, current.id)
+  assert.equal(complete.history[0].state, 'completed')
+  assert.equal(complete.history[0].failures, undefined)
 })
