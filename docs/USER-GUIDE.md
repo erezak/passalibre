@@ -205,3 +205,5 @@ Matched local books are added to Hardcover using their local status, or **Want t
 A removal stays in the app where you made it. A book removed from Hardcover stays in Passalibre, and a book in Passalibre Trash stays in Hardcover.
 
 If Hardcover rate-limits a sync, the status bar shows the next automatic retry time. A shelf scan resumes from its last successful page while Passalibre stays open.
+
+Hardcover shelf errors identify the failed stage. An entry with no usable title is reported individually so other books can still sync.

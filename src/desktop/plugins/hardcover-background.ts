@@ -234,6 +234,10 @@ export function createHardcoverBackground(host: HardcoverBackgroundHost) {
       for (const entry of shelf.values()) {
         if (!active) return
         if (claimed.has(entry.bookId) || reserved.has(entry.bookId)) continue
+        if (entry.missingTitle) {
+          failures.push(`Hardcover book ${entry.bookId} has no usable title and could not be imported.`)
+          continue
+        }
         try {
           const book = await host.create({
             title: entry.title, authors: entry.authors,

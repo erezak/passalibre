@@ -339,3 +339,30 @@ test('Hardcover honors Retry-After and resumes the shelf scan at the interrupted
   assert.deepEqual(offsets, [0, 40, 40])
   assert.equal(snapshot.books.length, 40)
 })
+
+test('Hardcover shelf keeps membership for an untitled book and reads ISBNs from selected editions', async () => {
+  const provider = createHardcoverPlugin(async (_url, request) => {
+    const { query } = JSON.parse(request.body)
+    if (query.startsWith('query HardcoverLibraryAccount')) return graphql({ me: [{ id: 4 }] })
+    assert.doesNotMatch(query, /\beditions\s*\(/)
+    assert.match(query, /default_ebook_edition/)
+    return graphql({ user_books: [
+      { id: 7, user_id: 4, book_id: 51, status_id: 2, book: { id: 51, title: null } },
+      { id: 8, user_id: 4, book_id: 52, status_id: 3, book: { id: 52, title: 'Next book',
+        default_ebook_edition: { isbn_13: isbn13 } } },
+    ] })
+  }).libraryService(async () => token)
+  const { books } = await provider.list()
+  assert.equal(books[0].missingTitle, true)
+  assert.equal(books[0].status, 'reading')
+  assert.ok(books[1].isbns.includes(isbn13))
+})
+
+test('Hardcover shelf diagnostics identify the failed GraphQL stage without showing server data', async () => {
+  const provider = createHardcoverPlugin(async (_url, request) => {
+    const { query } = JSON.parse(request.body)
+    if (query.startsWith('query HardcoverLibraryAccount')) return graphql({ me: [{ id: 4 }] })
+    return Response.json({ errors: [{ message: 'private fixture', extensions: { code: 'validation-failed' } }] })
+  }).libraryService(async () => token)
+  await assert.rejects(provider.list(), { message: 'Hardcover rejected the library page (query validation failed).' })
+})
