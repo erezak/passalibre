@@ -8,7 +8,7 @@ OneDrive is an optional official plugin. Source builds that include support can 
 2. Open the OneDrive plugin and sign in to your personal Microsoft account. Passalibre saves the encrypted refresh grant using your system credential store. **Disconnect OneDrive** clears the saved sign-in.
 3. Select a OneDrive folder. The dialog closes and scans in the background.
 4. Open the OneDrive summary on the status bar, review the results, and choose **Copy**. EPUB and PDF files of up to 512 MiB are added to the configured local library under their managed author and title folders. A Calibre catalog supplies metadata when present. Exact matches reuse the existing file.
-5. The status bar opens live progress, the current file, and the last result. The plugin keeps recent copy history for the signed-in drive. If Passalibre closes mid-copy, reopen the plugin and choose **Resume copy**. Completed files are checkpointed, and a file interrupted during import can safely be retried. The failure list shows each affected file, its stage, and the reason.
+5. The status bar opens live progress, the current file, and the last result. The plugin keeps recent copy history for the signed-in drive. If Passalibre closes mid-copy, reopen the plugin and choose **Resume copy**. Completed files are checkpointed, and a file interrupted during import can safely be retried. The failure list shows each affected file, its stage, and the reason. Resume a partial copy after updating the plugin to get more specific diagnoses for previously failed files.
 
 ## Back up to OneDrive
 

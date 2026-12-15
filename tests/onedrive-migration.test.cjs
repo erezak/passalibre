@@ -238,3 +238,30 @@ test('resumes a persisted OneDrive copy without downloading previously completed
   assert.equal(complete.history[0].state, 'completed')
   assert.equal(complete.history[0].failures, undefined)
 })
+
+test('OneDrive reports distinct import failures without exposing raw exception details', async () => {
+  const folder = { id: 'source', name: 'Books', folder: true, size: 0 }
+  const messages = new Map([
+    ['Invalid XML.epub', 'Invalid EPUB XML.'],
+    ['Wrong file.epub', 'Invalid EPUB media type.'],
+    ['Private.epub', 'Unrecognized error from https://example.org/?token=private-fixture'],
+  ])
+  const graph = {
+    async get() { return folder },
+    async list() { return [...messages.keys()].map(name => ({ id: name, name, folder: false, size: 10 })) },
+    async download() {},
+  }
+  const client = { async call(method, file) {
+    if (method === 'bookPage') return { books: [], total: 0 }
+    assert.equal(method, 'importManagedBook')
+    throw new Error(messages.get(require('node:path').basename(file)))
+  } }
+  const migration = createOneDriveMigration(graph, client)
+  const { token } = await migration.preview(folder.id)
+  const result = await migration.copyLocally(token)
+  assert.deepEqual(result.failures, [
+    { file: 'Invalid XML.epub', stage: 'import', reason: 'The EPUB package contains invalid XML.' },
+    { file: 'Wrong file.epub', stage: 'import', reason: 'The ZIP file does not identify itself as an EPUB.' },
+    { file: 'Private.epub', stage: 'import', reason: 'Passalibre could not import the downloaded file.' },
+  ])
+})

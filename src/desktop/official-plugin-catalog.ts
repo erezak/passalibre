@@ -1,7 +1,7 @@
 import type { OfficialPluginId, OfficialThemePluginId } from '../shared/official-plugins.js'
 
 export function officialPluginRelease(id: OfficialPluginId) {
-  if (id === 'onedrive') return 'onedrive-v2'
+  if (id === 'onedrive') return 'onedrive-v3'
   if (id === 'hardcover') return 'v0.1.0-preview.7'
   return id === 'lamp-lit-library' ? 'v0.1.0-preview.6' : 'v0.1.0-preview.5'
 }
@@ -31,22 +31,29 @@ interface OfficialPluginPin {
 }
 
 // Recognize this published package only to preserve local preferences on replacement.
-export const previousOfficialPluginPins: Partial<Record<OfficialPluginId, OfficialPluginPin & { version: string }>> = {
-  onedrive: {
-    version: 'onedrive-v1',
-    bytes: 65670,
-    sha256: '9b1d7838f474c7cc64dd66af8bae41c18a84d9ee13120e7c61d80605f8f0111c',
-  },
-  hardcover: {
+export const previousOfficialPluginPins: Partial<Record<OfficialPluginId, (OfficialPluginPin & { version: string })[]>> = {
+  onedrive: [
+    {
+      version: 'onedrive-v2',
+      bytes: 88127,
+      sha256: 'ecb016743e126f81ba202f7b5e4001675971fb16c9fe71a3fbe3a63691fdd654',
+    },
+    {
+      version: 'onedrive-v1',
+      bytes: 65670,
+      sha256: '9b1d7838f474c7cc64dd66af8bae41c18a84d9ee13120e7c61d80605f8f0111c',
+    },
+  ],
+  hardcover: [{
     version: 'v0.1.0-preview.5',
     bytes: 30436,
     sha256: '5eb11163687a0006090a4bd4fa2400fc52512bac0e70b58620b007a91d085160',
-  },
-  'lamp-lit-library': {
+  }],
+  'lamp-lit-library': [{
     version: 'v0.1.0-preview.5',
     bytes: 1973,
     sha256: 'd7bebf030320b1a06fcae95d1df94e1dc387f8b164712263bd86f600faf0a692',
-  },
+  }],
 }
 
 // The plugin packaging step injects the release pins into this compiled module.
