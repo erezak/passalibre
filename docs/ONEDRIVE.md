@@ -10,6 +10,8 @@ OneDrive is an optional official plugin. Source builds that include support can 
 4. Open the OneDrive summary on the status bar, review the results, and choose **Copy**. EPUB and PDF files of up to 512 MiB are added to the configured local library under their managed author and title folders. A Calibre catalog supplies metadata when present. Exact matches reuse the existing file.
 5. The status bar opens live progress, the current file, and the last result. The plugin keeps recent copy history for the signed-in drive. If Passalibre closes mid-copy, reopen the plugin and choose **Resume copy**. Completed files are checkpointed, and a file interrupted during import can safely be retried. The failure list shows each affected file, its stage, and the reason. Resume a partial copy after updating the plugin to get more specific diagnoses for previously failed files.
 
+Passalibre can import EPUBs with a padded or UTF-8 BOM-prefixed internal type marker if the container and package pass validation. Resume a partial copy to retry previously rejected files.
+
 ## Back up to OneDrive
 
 Choose **Back up local library to OneDrive**. On first use, Microsoft asks for separate permission to write to Passalibre's own OneDrive app folder. The plugin stores active EPUB and PDF files, their cover images, and the supported catalog metadata in **Apps → Passalibre → Library**. It verifies files by SHA-256 readback before writing a versioned catalog manifest. The backup is a snapshot and excludes Trash, workspace settings, credentials, and exact reading positions. Restoring the cloud manifest directly in Passalibre is outside this version.

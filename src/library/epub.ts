@@ -338,7 +338,12 @@ async function withPackageArchive<T>(
     }
     const read = (path: string, limit: number) => readEpubEntry(zip, entries.get(path), limit, mode === 'update')
     const kind = await read('mimetype', 64)
-    if ((mode === 'update' ? kind.toString('utf8') : kind.toString('ascii')) !== 'application/epub+zip') {
+    // Some EPUB producers pad the marker or emit a UTF-8 BOM. Import and reading
+    // can tolerate that while still validating the container and package below.
+    const marker = kind.toString('latin1')
+    const isEpub = mode === 'update' ? marker === 'application/epub+zip'
+      : /^(?:\xef\xbb\xbf)?[ \t\r\n]*application\/epub\+zip[ \t\r\n]*$/.test(marker)
+    if (!isEpub) {
       throw new Error('Invalid EPUB media type.')
     }
     if (mode === 'update' && entries.has('META-INF/signatures.xml')) {
