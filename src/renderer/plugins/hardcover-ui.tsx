@@ -7,6 +7,8 @@ interface SyncStatus {
   nextAutomaticAt?: number
   phase: 'waiting' | 'idle' | 'working' | 'disconnected' | 'error'
   currentBook?: { title: string; action: 'checking' | 'importing' }
+  loadingShelves: boolean
+  shelfProgress?: { booksLoaded: number; pagesLoaded: number; activePage: number }
   processed: number
   total: number
   revision: number
@@ -44,6 +46,7 @@ export function createPluginView(React: typeof ReactAPI, Dialog: typeof Workspac
       try { await call(name, ...args) } catch { setError(true) }
     }
     const coolingDown = status?.phase === 'waiting' && status.retryAt > Date.now()
+    const shelf = status?.loadingShelves ? status.shelfProgress : undefined
     const pending = status?.reviews.length ?? 0
     const book = status?.phase === 'working' ? status.currentBook : undefined
     const label = status?.phase === 'working' ? 'Hardcover syncing…'
@@ -62,9 +65,13 @@ export function createPluginView(React: typeof ReactAPI, Dialog: typeof Workspac
           : status?.phase === 'waiting' ? coolingDown
             ? `Hardcover rate limit reached. Manual sync is available after ${new Date(status.retryAt).toLocaleString()}.`
             : 'Manual sync is available again.'
-          : status?.phase === 'working' ? book?.action === 'importing' ? 'Importing books from Hardcover…'
-            : status.total ? `Checking books · ${status.processed} of ${status.total}` : 'Loading Hardcover shelves…'
+          : status?.phase === 'working' ? status.loadingShelves ? shelf ? `Fetching Hardcover shelf page ${shelf.activePage.toLocaleString()}…` : 'Connecting to Hardcover…'
+            : book?.action === 'importing' ? 'Importing books from Hardcover…'
+            : status.total ? `Checking books · ${status.processed} of ${status.total}` : 'Checking the local library…'
           : label}</p>
+        {status?.phase === 'working' && status.loadingShelves && <progress aria-label="Loading Hardcover shelves" />}
+        {shelf && <p>{shelf.booksLoaded.toLocaleString()} {shelf.booksLoaded === 1 ? 'book' : 'books'} loaded
+          {' · '}{shelf.pagesLoaded.toLocaleString()} {shelf.pagesLoaded === 1 ? 'page' : 'pages'} completed</p>}
         {book && <p dir="auto">{book.title}</p>}
         {status?.nextAutomaticAt && status.phase !== 'working' && status.phase !== 'disconnected' &&
           <p>Next automatic sync {new Date(status.nextAutomaticAt).toLocaleString()}</p>}
