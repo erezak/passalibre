@@ -43,7 +43,7 @@ function verifiedPackage(bytes: Buffer, expectedId?: OfficialPluginId) {
     throw new Error('The official plugin package does not match this Passalibre release.')
   }
 
-  const { format, id: packageId, version, modules, files, view } = JSON.parse(bytes.toString('utf8'))
+  const { format, id: packageId, version, modules, files, view, groupBy } = JSON.parse(bytes.toString('utf8'))
   const isTheme = isOfficialThemePluginId(id)
   const renderer = officialPluginRuntimes[id]?.renderer
   const names = isTheme ? officialThemeFiles[id] : [...officialPluginModules[id], ...(renderer ? [renderer] : [])]
@@ -61,7 +61,12 @@ function verifiedPackage(bytes: Buffer, expectedId?: OfficialPluginId) {
     : view !== undefined) {
     throw new Error('The official plugin package has an invalid workspace contribution.')
   }
-  return { id, view: view ? { actionLabel: view.actionLabel as string, description: view.description as string } : undefined,
+  if (groupBy !== undefined && (isTheme || !groupBy || !text(groupBy.label, 80) ||
+    typeof groupBy.identifier !== 'string' || !/^[a-z][a-z0-9_-]{0,31}$/.test(groupBy.identifier))) {
+    throw new Error('The official plugin package has an invalid grouping contribution.')
+  }
+  return { id, groupBy: groupBy && { label: groupBy.label as string, identifier: groupBy.identifier as string },
+    view: view ? { actionLabel: view.actionLabel as string, description: view.description as string } : undefined,
     entries: new Map<string, string>(names.map(name => [name, entries[name]])) }
 }
 
@@ -182,8 +187,8 @@ export function createOfficialPluginStore(profile: string, fetcher: typeof fetch
       if (previous) {
         return { id, installed: true, enabled, version: previous.version, updateAvailable: true }
       }
-      const { view } = verifiedPackage(payload, id)
-      return { ...installed(id, enabled), ...(view && { view }) }
+      const { view, groupBy } = verifiedPackage(payload, id)
+      return { ...installed(id, enabled), ...(view && { view }), ...(enabled && groupBy && { groupBy }) }
     } catch {
       return absent(id)
     }
@@ -209,12 +214,14 @@ export function createOfficialPluginStore(profile: string, fetcher: typeof fetch
   }
 
   async function installPackage(payload: Buffer, expectedId?: OfficialPluginId) {
-    const { id, view } = verifiedPackage(payload, expectedId)
+    const { id, view, groupBy } = verifiedPackage(payload, expectedId)
     const previous = await status(id)
-    return { ...await writeInstallation(id, payload, previous.installed ? previous.enabled : true), ...(view && { view }) }
+    const enabled = previous.installed ? previous.enabled : true
+    return { ...await writeInstallation(id, payload, enabled), ...(view && { view }), ...(enabled && groupBy && { groupBy }) }
   }
 
   return {
+    status,
     list: () => Promise.all(officialPlugins.map(plugin => status(plugin.id))),
     async install(id: OfficialPluginId) {
       requirePluginId(id)
@@ -231,8 +238,8 @@ export function createOfficialPluginStore(profile: string, fetcher: typeof fetch
       requirePluginId(id)
       return mutate(async () => {
         const installation = await readInstallation(id)
-        const { view } = installation.package
-        return { ...await writeInstallation(id, installation.payload, enabled), ...(view && { view }) }
+        const { view, groupBy } = installation.package
+        return { ...await writeInstallation(id, installation.payload, enabled), ...(view && { view }), ...(enabled && groupBy && { groupBy }) }
       })
     },
     async remove(id: OfficialPluginId) {

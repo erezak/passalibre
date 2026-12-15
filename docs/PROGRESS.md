@@ -18,6 +18,10 @@ Current source builds show Continue Reading, Want to Read, Reading, and Finished
 Current source builds render formatted chapters with images, tables, footnotes, and book-provided contents. Reading preferences are stored locally. The app keeps a chapter location when text reflows and falls back to extracted text for sections without supported rich content.
 
 
+## Library grouping
+
+Current source builds group covers by read status, primary author, or series. The verified Hardcover package adds grouping by whether a book contains a Hardcover identifier. Group headers and pages share the same ordering and filtering, and older views saved with series grouping still open by series.
+
 ## Series grouping and order
 
 Current source builds can group the cover grid by series. The catalog returns group sizes for matching books, and the grid keeps loading covers by page. Workspace tabs and saved views remember the setting. From a series heading, edit individual numbers or preview and save consecutive numbering for the full series.

@@ -192,6 +192,38 @@ test('groups normalized series across pages and counts only books matching the s
   }
 })
 
+test('groups filtered pages by read status, primary author, and identifier presence', async t => {
+  const { library } = await workspace(t)
+  const catalog = await Catalog.open(library)
+  try {
+    const reading = catalog.createBook({ title: 'Atlas C', authors: ['Ada', 'Zoe'],
+      additional: { identifiers: [{ type: 'Hardcover', value: '1' }, { type: 'hardcover', value: '2' }] } })
+    const finished = catalog.createBook({ title: 'Atlas A', authors: ['Ａda'] })
+    const unknown = catalog.createBook({ title: 'Atlas B', authors: [] })
+    const wanted = catalog.createBook({ title: 'Atlas D', authors: ['Zoe'] })
+    catalog.createBook({ title: 'Excluded', authors: ['Zoe'] })
+    catalog.setReadingStatus(reading.id, 'reading')
+    catalog.setReadingStatus(finished.id, 'finished')
+    catalog.setReadingStatus(wanted.id, 'want-to-read')
+
+    const status = catalog.bookPage('Atlas', 0, 'title-asc', {}, 'reading-status')
+    deepEqual(status.groups.map(group => group.name), ['Reading', 'Want to read', 'Finished', 'No read status'])
+    deepEqual(status.books.map(book => book.id), [reading.id, wanted.id, finished.id, unknown.id])
+    catalog.setReadingStatus(reading.id, null)
+    equal(catalog.bookPage('Atlas', 0, 'title-asc', {}, 'reading-status').groups.at(-1).count, 2)
+
+    const authors = catalog.bookPage('Atlas', 0, 'title-asc', {}, 'author')
+    deepEqual(authors.groups, [{ name: 'Ada', count: 2 }, { name: 'Zoe', count: 1 }, { name: 'Unknown author', count: 1 }])
+    deepEqual(authors.books.map(book => book.id), [finished.id, reading.id, wanted.id, unknown.id])
+
+    const identifiers = catalog.bookPage('Atlas', 0, 'title-asc', {}, { identifier: 'hardcover' })
+    deepEqual(identifiers.groups, [{ name: 'With ID', count: 1 }, { name: 'Without ID', count: 3 }])
+    deepEqual(identifiers.books.map(book => book.id), [reading.id, finished.id, unknown.id, wanted.id])
+  } finally {
+    catalog.close()
+  }
+})
+
 test('loads the full active series and saves numeric changes atomically against its previous order', async t => {
   const { library } = await workspace(t)
   const catalog = await Catalog.open(library)

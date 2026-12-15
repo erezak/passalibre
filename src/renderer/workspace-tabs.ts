@@ -1,3 +1,4 @@
+import { restoreLibraryGroup, type LibraryGroup } from '../shared/library-grouping'
 import { defaultBookSort, isBookSort, parseBookFilters, type BookFilters, type BookSort } from '../shared/contracts'
 
 export type LibraryView = 'covers' | 'list'
@@ -8,7 +9,7 @@ export interface LibraryTab {
   query: string
   selected?: string
   view?: LibraryView
-  groupBySeries?: boolean
+  groupBy?: LibraryGroup
   sort?: BookSort
   filters?: BookFilters
 }
@@ -28,7 +29,7 @@ function newTab(id: number, name: string): LibraryTab {
   return { id, name, query: '' }
 }
 
-type SavedTab = Omit<LibraryTab, 'view' | 'sort' | 'filters' | 'groupBySeries'> & { view?: unknown; sort?: unknown; filters?: unknown; groupBySeries?: unknown }
+type SavedTab = Omit<LibraryTab, 'view' | 'sort' | 'filters' | 'groupBy'> & { view?: unknown; sort?: unknown; filters?: unknown; groupBy?: unknown; groupBySeries?: unknown }
 
 function validTab(value: unknown): value is SavedTab {
   if (!value || typeof value !== 'object') return false
@@ -39,9 +40,10 @@ function validTab(value: unknown): value is SavedTab {
     (tab.selected === undefined || typeof tab.selected === 'string' && tab.selected.length <= 64)
 }
 
-function restoreTabOptions({ view, sort, filters, groupBySeries, ...tab }: SavedTab): LibraryTab {
+function restoreTabOptions({ view, sort, filters, groupBy, groupBySeries, ...tab }: SavedTab): LibraryTab {
+  const grouping = restoreLibraryGroup(groupBy, groupBySeries)
   const restored = { ...tab, view: view === 'list' ? 'list' as const : 'covers' as const,
-    ...(groupBySeries === true && { groupBySeries: true }),
+    ...(grouping && { groupBy: grouping }),
     sort: isBookSort(sort) && sort !== 'series' ? sort : defaultBookSort }
   try {
     return { ...restored, filters: filters === undefined ? undefined : parseBookFilters(filters) }

@@ -31,7 +31,9 @@ const api: import('../shared/contracts.js').DesktopApi = {
     : ipcRenderer.invoke('preview-android-sync', serial, folder, ids),
   applyAndroidSync: token => ipcRenderer.invoke('apply-android-sync', token),
   workspace: () => ipcRenderer.invoke('workspace'),
-  bookPage: (query, offset, sort, filters) => filters === undefined
+  bookPage: (query, offset, sort, filters, group) => group !== undefined
+    ? ipcRenderer.invoke('book-page', query, offset, sort, filters, group)
+    : filters === undefined
     ? ipcRenderer.invoke('book-page', query, offset, sort)
     : ipcRenderer.invoke('book-page', query, offset, sort, filters),
   bookFilterOptions: (field, query) => ipcRenderer.invoke('book-filter-options', field, query),

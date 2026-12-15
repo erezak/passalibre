@@ -30,6 +30,7 @@ test('official packages install on demand, verify before loading and persist exp
 
   assert.deepEqual(await store.install('hardcover'), {
     id: 'hardcover', installed: true, enabled: true, version: officialPluginRelease('hardcover'),
+    groupBy: { label: 'Hardcover match', identifier: 'hardcover' },
   })
   assert.deepEqual(downloads, [
     `https://github.com/erezak/passalibre/releases/download/${officialPluginRelease('hardcover')}/hardcover.passalibre-plugin.json`,
@@ -37,12 +38,15 @@ test('official packages install on demand, verify before loading and persist exp
   assert.equal(typeof (await store.load('hardcover', 'hardcover.js')).createHardcoverPlugin, 'function')
   await assert.rejects(store.load('hardcover', '../main.js'), /Unknown official plugin module/)
 
-  await store.setEnabled('hardcover', false)
+  assert.equal((await store.setEnabled('hardcover', false)).groupBy, undefined)
   const reopened = createOfficialPluginStore(profile)
   await assert.rejects(reopened.load('hardcover', 'hardcover.js'), /Enable/)
   assert.equal((await reopened.list())[0].enabled, false)
   assert.equal((await reopened.installFile(packageFile('hardcover'))).enabled, false)
-  await reopened.setEnabled('hardcover', true)
+  const grouping = { label: 'Hardcover match', identifier: 'hardcover' }
+  assert.equal((await reopened.status('hardcover')).groupBy, undefined)
+  assert.deepEqual((await reopened.setEnabled('hardcover', true)).groupBy, grouping)
+  assert.deepEqual((await reopened.status('hardcover')).groupBy, grouping)
 
   const installation = join(profile, 'official-plugins', 'hardcover.plugin')
   const installedBytes = await readFile(installation)
