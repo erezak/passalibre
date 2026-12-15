@@ -118,7 +118,7 @@ test('metadata lookup fits a zoomed window and its saved proxy handles the conne
     await pluginsButton.click()
     const plugins = page.getByRole('dialog', { name: 'Plugins', exact: true })
     await plugins.getByRole('listitem').last().waitFor()
-    equal(await plugins.getByRole('listitem').count(), 5)
+    equal(await plugins.getByRole('listitem').count(), 6)
     await installOfficialPlugin(app, plugins, 'hardcover', 'Hardcover')
     await plugins.getByRole('button', { name: 'Hardcover settings…' }).click()
     const plugin = page.getByRole('dialog', { name: 'Hardcover', exact: true })
