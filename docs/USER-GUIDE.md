@@ -110,6 +110,10 @@ Open **Settings** and use **Proxy mode** under **Network proxy** to choose **Use
 
 Choose **Save changes** to apply the setting to Passalibre's Electron networking, including provider searches and image downloads. System readers manage their own connections. **Test connection** uses the saved setting and sends a fixed sample request to Open Library without book or library information.
 
+## Merge duplicate entries
+
+Choose **Select books**, select two entries, and choose **Merge books…**. Pick the entry to keep and review which copy goes to Trash. The kept entry keeps any file it already has, and Passalibre copies available formats that are missing. The duplicate and its original files stay recoverable in Trash. Restoring it brings back the original entry while leaving the keeper’s additions in place.
+
 ## Trash and restore
 
 To move whole books to Trash, choose **Select books**, pick the entries, and choose **Move to Trash**. To bring them back, open **Trash** in the sidebar, select the books, and choose **Restore selected**. Trash retains the complete records and their managed files, so the books still take up disk space. Importing an EPUB whose only copy is in Trash creates a new active entry. If you restore the earlier entry, both remain in the library.
@@ -204,6 +208,6 @@ Matched local books are added to Hardcover using their local status, or **Want t
 
 A removal stays in the app where you made it. A book removed from Hardcover stays in Passalibre, and a book in Passalibre Trash stays in Hardcover.
 
-If Hardcover rate-limits a sync, the status bar shows the next automatic retry time. A shelf scan resumes from its last successful page while Passalibre stays open.
+Automatic Hardcover sync runs at most once every 24 hours. Use **Sync now and retry matches** to run sooner. During a rate limit, the status panel shows when a manual retry is available. A shelf scan resumes from its last successful page while Passalibre stays open.
 
 Hardcover shelf errors identify the failed stage. An entry with no usable title is reported individually so other books can still sync.

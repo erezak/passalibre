@@ -43,6 +43,7 @@ const api: import('../shared/contracts.js').DesktopApi = {
   setReadingStatus: (id, status) => ipcRenderer.invoke('set-reading-status', id, status),
   recordReadingOpen: id => ipcRenderer.invoke('record-reading-open', id),
   trashPage: offset => ipcRenderer.invoke('trash-page', offset),
+  mergeBooks: (keepId, duplicateId) => ipcRenderer.invoke('merge-books', keepId, duplicateId),
   moveBooksToTrash: ids => ipcRenderer.invoke('move-books-to-trash', ids),
   restoreBooks: ids => ipcRenderer.invoke('restore-books', ids),
   bookDetails: id => ipcRenderer.invoke('book-details', id),

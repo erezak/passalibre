@@ -21,7 +21,6 @@ export interface OfficialPluginHost {
 export interface OfficialDesktopPlugin {
   start?(): void
   stop?(): Promise<void>
-  wake?(): void
   call(action: string, args: unknown[]): unknown
 }
 

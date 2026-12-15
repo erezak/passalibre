@@ -561,6 +561,100 @@ export class Catalog {
     return this.changeTrashState(ids, true)
   }
 
+  async mergeBooks(keepId: string, duplicateId: string): Promise<TrashMutation> {
+    if (parseTrashIds([keepId, duplicateId]).length !== 2) throw new Error('Select two different library books.')
+    const duplicate = this.bookDetails(duplicateId)
+    const keep = this.bookDetails(keepId)
+    if (!duplicate || !keep) throw new Error('Both books must be in the active library.')
+    const missing = duplicate.formats.filter(format => !keep.formats.includes(format))
+    const blocked = missing.find(format => keep.trashedFormats?.includes(format))
+    if (blocked) throw new Error(`Restore the kept book’s ${blocked.toUpperCase()} file from Trash before merging.`)
+
+    const sourceFormats = this.database.prepare(`
+      SELECT format, file_revision, sha256 FROM book_formats WHERE book_id = ? AND trashed_at IS NULL ORDER BY format
+    `)
+    const duplicateSnapshot = () => JSON.stringify([this.bookDetails(duplicateId), sourceFormats.all(duplicateId)])
+    const originalSnapshot = duplicateSnapshot()
+    const stagedFiles: { stageId: string; staged: string; format: BookFormat; storagePath: string;
+      byteLength: number; sha256: string; journaled: boolean }[] = []
+    let committed = false
+    try {
+      const previousFormats = sourceFormats.all(duplicateId)
+      for (const format of missing) {
+        const source = await this.original(duplicateId, format)
+        const { storagePath } = this.bookFileTarget(keepId, format, false)
+        const stageId = randomUUID()
+        const staged = stagedBookPath(this.booksFolder, stageId, process.pid)
+        const digest = await this.stageBookFile(source, staged, format)
+        stagedFiles.push({ stageId, staged, format, storagePath, ...digest, journaled: false })
+        if (previousFormats.find(row => row.format === format)?.sha256 !== digest.sha256) {
+          throw new Error('The duplicate book file changed. Review the merge again.')
+        }
+      }
+      for (const file of stagedFiles) {
+        this.recordPendingFile(file.stageId, keepId, file.storagePath, file.format, false)
+        file.journaled = true
+      }
+      this.transaction(() => {
+        const current = this.bookDetails(keepId)
+        if (!current || duplicateSnapshot() !== originalSnapshot || !duplicate.formats.every(format =>
+          current.formats.includes(format) || stagedFiles.some(file => file.format === format))) {
+          throw new Error('The books changed. Review the merge again.')
+        }
+        for (const file of stagedFiles) {
+          if (this.bookFileTarget(keepId, file.format, false).storagePath !== file.storagePath) {
+            throw new Error('The destination book changed. Review the merge again.')
+          }
+          const destination = managedBookPath(this.booksFolder, keepId, file.storagePath, 'ensure', file.format, null)
+          try {
+            linkSync(file.staged, destination.file)
+          } catch (error) {
+            if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
+              throw new Error(`The managed ${file.format.toUpperCase()} path already contains a file.`)
+            }
+            throw new Error(`Could not place the managed ${file.format.toUpperCase()} file.`)
+          }
+          this.database.prepare(`
+            INSERT INTO book_formats (book_id, format, byte_length, sha256) VALUES (?, ?, ?, ?)
+          `).run(keepId, file.format, file.byteLength, file.sha256)
+          this.clearPendingFile(file.stageId)
+        }
+        const from = duplicate.additional
+        const to = current.additional
+        const additional = { ...from, ...to }
+        if (to.series && to.series !== from.series) additional.seriesIndex = to.seriesIndex
+        if (to.comments) additional.commentsFormat = to.commentsFormat
+        const keptIdentifiers = to.identifiers ?? []
+        const hasHardcoverId = keptIdentifiers.some(identifier => identifier.type === 'hardcover')
+        const identifiers = [...keptIdentifiers,
+          ...(from.identifiers ?? []).filter(identifier => !hasHardcoverId || identifier.type !== 'hardcover')]
+        additional.identifiers = [...new Map(identifiers.map(value => [JSON.stringify(value), value])).values()]
+          .slice(0, maxBookAuthors)
+        const metadata = parseBookMetadata({ ...current, authors: current.authors.length ? current.authors : duplicate.authors,
+          additional })
+        this.writeBookMetadata(current, metadata, new Date().toISOString())
+        this.database.prepare(`
+          UPDATE books SET reading_status = COALESCE(reading_status, ?),
+            last_read_at = COALESCE(last_read_at, ?) WHERE id = ?
+        `).run(duplicate.readingStatus ?? null, duplicate.lastReadAt ?? null, keepId)
+        this.database.prepare(`
+          UPDATE books SET cover = source.cover, cover_mime = source.cover_mime, cover_revision = books.cover_revision + 1
+          FROM books AS source WHERE books.id = ? AND source.id = ? AND books.cover IS NULL AND source.cover IS NOT NULL
+        `).run(keepId, duplicateId)
+        this.database.prepare('UPDATE books SET trashed_at = ? WHERE id = ?').run(new Date().toISOString(), duplicateId)
+      })
+      committed = true
+    } finally {
+      for (const file of stagedFiles) {
+        await this.cleanStagedFile(file.staged, file.stageId, keepId, file.storagePath, file.format,
+          null, file.journaled && !committed)
+      }
+    }
+    this.bookCount = undefined
+    this.matchingCount = undefined
+    return { changed: 1, bookCount: this.countAllBooks() }
+  }
+
   restoreBooks(ids: string[]): TrashMutation {
     return this.changeTrashState(ids, false)
   }
