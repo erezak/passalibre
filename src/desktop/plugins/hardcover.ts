@@ -1,3 +1,4 @@
+import { setTimeout as delay } from 'node:timers/promises'
 import { hasCommentHtml } from '../../shared/comment-format.js'
 import { maxBookAuthors, maxBookCommentsLength, maxBookMetadataLength, parseAdditionalBookMetadata, type ReadingStatus } from '../../shared/contracts.js'
 import { isBookIsbn, normalizeIsbn, parseMetadataLookupRequest, type MetadataLookupRequest, type MetadataMatch } from '../../shared/metadata-lookup.js'
@@ -232,8 +233,20 @@ async function responseData(response: Response) {
   }
 }
 
-export function createHardcoverPlugin(fetcher = fetch) {
+export function createHardcoverPlugin(fetcher = fetch, requestSpacing = 0) {
+  let nextRequest = 0
+  let retryAt = 0
+  let throttleCount = 0
+  let scan: { accountId: number; startedAt: number; after: number; books: HardcoverLibraryEntry[] } | undefined
+
+  const limited = () => Object.assign(new Error('Hardcover rate limit reached.'), { name: 'HardcoverRateLimit', retryAt })
+
   async function request(query: string, variables: object, token: string, signal: AbortSignal) {
+    if (Date.now() < retryAt) throw limited()
+    const start = Math.max(Date.now(), nextRequest)
+    nextRequest = start + requestSpacing
+    if (start > Date.now()) await delay(start - Date.now(), undefined, { signal })
+    if (Date.now() < retryAt) throw limited()
     let response: Response
     try {
       response = await fetcher(endpoint, {
@@ -250,9 +263,19 @@ export function createHardcoverPlugin(fetcher = fetch) {
     if (response.redirected || !response.ok) {
       void response.body?.cancel().catch(() => {})
       if (response.status === 401 || response.status === 403) throw new Error(rejectedToken)
-      if (response.status === 429) throw new Error('Hardcover lookup is temporarily busy. Wait a moment and try again.')
+      if (response.status === 429) {
+        const header = response.headers.get('Retry-After')?.trim()
+        const now = Date.now()
+        const suggested = header && /^\d+$/.test(header) ? now + Number(header) * 1000
+          : header ? Date.parse(header) : NaN
+        throttleCount = Math.min(throttleCount + 1, 6)
+        const fallback = now + Math.min(30 * 60_000, 60_000 * 2 ** (throttleCount - 1))
+        retryAt = Number.isFinite(suggested) && suggested > now ? suggested : fallback
+        throw limited()
+      }
       throw new Error(unavailable)
     }
+    if (retryAt && Date.now() - retryAt > 10 * 60_000) throttleCount = 0
     const payload = await responseData(response)
     const data = record(payload.data)
     if (payload.errors !== undefined && (!Array.isArray(payload.errors) || payload.errors.length)) {
@@ -333,11 +356,15 @@ export function createHardcoverPlugin(fetcher = fetch) {
       return {
         async list(): Promise<{ accountId: number; books: HardcoverLibraryEntry[] }> {
           const accountId = await account(await getToken(), AbortSignal.timeout(requestTimeout))
-          const books: HardcoverLibraryEntry[] = []
-          let after = 0
+          if (!scan || scan.accountId !== accountId || Date.now() - scan.startedAt > 24 * 60 * 60_000) {
+            scan = { accountId, startedAt: Date.now(), after: 0, books: [] }
+          }
+          const current = scan
           while (true) {
+            let after = current.after
             const data = await request(libraryPage, { accountId, after }, await getToken(), AbortSignal.timeout(requestTimeout))
             if (!Array.isArray(data.user_books) || data.user_books.length > libraryPageSize) throw new Error(invalidResponse)
+            const page: HardcoverLibraryEntry[] = []
             for (const value of data.user_books) {
               const row = record(value)
               const book = record(row?.book)
@@ -346,12 +373,17 @@ export function createHardcoverPlugin(fetcher = fetch) {
                 !bookId(row.book_id) || book?.id !== row.book_id || !title ||
                 !(row.status_id === null || bookId(row.status_id)) || !Array.isArray(book.editions)) throw new Error(invalidResponse)
               after = row.id
-              books.push({ bookId: row.book_id, title, authors: authorNames(book.contributions),
+              page.push({ bookId: row.book_id, title, authors: authorNames(book.contributions),
                 isbns: isbnList(book.editions), userBookId: row.id, statusId: row.status_id,
                 status: readingStatus(row.status_id) })
-              if (books.length > libraryLimit) throw new Error('The Hardcover library exceeds the supported sync size.')
             }
-            if (data.user_books.length < libraryPageSize) return { accountId, books }
+            if (current.books.length + page.length > libraryLimit) throw new Error('The Hardcover library exceeds the supported sync size.')
+            current.books.push(...page)
+            current.after = after
+            if (page.length < libraryPageSize) {
+              scan = undefined
+              return { accountId, books: current.books }
+            }
           }
         },
         async candidates(book: LocalCandidate): Promise<HardcoverLibraryCandidate[]> {

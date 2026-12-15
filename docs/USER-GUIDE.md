@@ -203,3 +203,5 @@ In current source builds, enable Hardcover and authorize reading access to start
 Matched local books are added to Hardcover using their local status, or **Want to Read** when blank. Every Hardcover-only book appears as a fileless Passalibre entry. A status change on one side syncs to the other. On first sync and when both sides change, Hardcover wins. Unsupported Hardcover statuses remain intact and appear blank locally. Clearing a local status preserves the Hardcover status.
 
 A removal stays in the app where you made it. A book removed from Hardcover stays in Passalibre, and a book in Passalibre Trash stays in Hardcover.
+
+If Hardcover rate-limits a sync, the status bar shows the next automatic retry time. A shelf scan resumes from its last successful page while Passalibre stays open.
