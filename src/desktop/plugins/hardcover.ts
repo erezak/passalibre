@@ -62,10 +62,12 @@ const libraryPage = `query HardcoverLibraryPage($accountId: Int!, $after: Int!) 
   user_books(where: { user_id: { _eq: $accountId }, id: { _gt: $after } },
     order_by: { id: asc }, limit: ${libraryPageSize}) {
     id user_id book_id status_id
+    edition { isbn_10 isbn_13 }
     book {
       id title
       contributions(limit: ${maxBookAuthors}, order_by: { id: asc }) { contribution author { name } }
-      editions(limit: 32, order_by: { id: asc }) { isbn_10 isbn_13 }
+      default_ebook_edition { isbn_10 isbn_13 }
+      default_physical_edition { isbn_10 isbn_13 }
     }
   }
 }`
@@ -79,6 +81,7 @@ export interface HardcoverLibraryCandidate {
 
 export interface HardcoverLibraryEntry extends HardcoverLibraryCandidate {
   userBookId: number
+  missingTitle?: true
   statusId: number | null
   status: Exclude<RemoteReadingStatus, null>
 }
@@ -276,14 +279,22 @@ export function createHardcoverPlugin(fetcher = fetch, requestSpacing = 0) {
       throw new Error(unavailable)
     }
     if (retryAt && Date.now() - retryAt > 10 * 60_000) throttleCount = 0
-    const payload = await responseData(response)
+    const shelfStage = query === libraryPage ? 'library page' : query === libraryAccount ? 'account lookup' : undefined
+    const malformed = () => new Error(shelfStage
+      ? `Hardcover returned unreadable data during the ${shelfStage}.` : invalidResponse)
+    const payload = await responseData(response).catch(() => { throw malformed() })
     const data = record(payload.data)
     if (payload.errors !== undefined && (!Array.isArray(payload.errors) || payload.errors.length)) {
       const error = Array.isArray(payload.errors) ? record(record(payload.errors[0])?.extensions)?.code : undefined
       if (error === 'invalid-jwt' || error === 'jwt-expired' || error === 'access-denied') throw new Error(rejectedToken)
-      throw new Error(invalidResponse)
+      if (shelfStage) {
+        const category = error === 'validation-failed' ? 'query validation failed'
+          : error === 'permission-error' ? 'permission denied' : 'GraphQL error'
+        throw new Error(`Hardcover rejected the ${shelfStage} (${category}).`)
+      }
+      throw malformed()
     }
-    if (!data) throw new Error(invalidResponse)
+    if (!data) throw malformed()
     return data
   }
 
@@ -337,7 +348,7 @@ export function createHardcoverPlugin(fetcher = fetch, requestSpacing = 0) {
     const data = await request(libraryAccount, {}, token, signal)
     if (!Array.isArray(data.me) || data.me.length !== 1) throw new Error(rejectedToken)
     const id = record(data.me[0])?.id
-    if (!bookId(id)) throw new Error(invalidResponse)
+    if (!bookId(id)) throw new Error('Hardcover returned an invalid account identifier.')
     return id
   }
 
@@ -363,18 +374,24 @@ export function createHardcoverPlugin(fetcher = fetch, requestSpacing = 0) {
           while (true) {
             let after = current.after
             const data = await request(libraryPage, { accountId, after }, await getToken(), AbortSignal.timeout(requestTimeout))
-            if (!Array.isArray(data.user_books) || data.user_books.length > libraryPageSize) throw new Error(invalidResponse)
+            if (!Array.isArray(data.user_books) || data.user_books.length > libraryPageSize) {
+              throw new Error('Hardcover returned an invalid shelf page.')
+            }
             const page: HardcoverLibraryEntry[] = []
             for (const value of data.user_books) {
               const row = record(value)
               const book = record(row?.book)
               const title = text(book?.title)
               if (!bookId(row?.id) || row.id <= after || row.user_id !== accountId ||
-                !bookId(row.book_id) || book?.id !== row.book_id || !title ||
-                !(row.status_id === null || bookId(row.status_id)) || !Array.isArray(book.editions)) throw new Error(invalidResponse)
+                !bookId(row.book_id) || (book && book.id !== row.book_id) ||
+                !(row.status_id === null || bookId(row.status_id))) {
+                throw new Error(`Hardcover returned an invalid shelf record at position ${current.books.length + page.length + 1}.`)
+              }
               after = row.id
-              page.push({ bookId: row.book_id, title, authors: authorNames(book.contributions),
-                isbns: isbnList(book.editions), userBookId: row.id, statusId: row.status_id,
+              page.push({ bookId: row.book_id, title: title ?? '', ...(!title && { missingTitle: true }),
+                authors: authorNames(book?.contributions),
+                isbns: isbnList([row.edition, book?.default_ebook_edition, book?.default_physical_edition]),
+                userBookId: row.id, statusId: row.status_id,
                 status: readingStatus(row.status_id) })
             }
             if (current.books.length + page.length > libraryLimit) throw new Error('The Hardcover library exceeds the supported sync size.')
