@@ -2268,3 +2268,85 @@ test('OneDrive managed import reads EPUBs with minor type marker variations and 
     catalog.close()
   }
 })
+
+test('merges missing formats and metadata while preserving the complete duplicate in Trash', async t => {
+  const { folder, library } = await workspace(t)
+  const keeperPdf = join(folder, 'keeper.pdf')
+  const duplicatePdf = join(folder, 'duplicate.pdf')
+  const epub = join(folder, 'copy.epub')
+  await writeFile(keeperPdf, '%PDF-1.7\nKeeper')
+  await writeFile(duplicatePdf, '%PDF-1.7\nDuplicate')
+  await makeEpub(epub)
+  const catalog = await Catalog.open(library)
+  try {
+    const a = { type: 'isbn', value: '0000000001' }
+    const b = { type: 'isbn', value: '0000000002' }
+    const keep = catalog.createBook({ title: 'Keep this', authors: [], additional: { series: 'Kept series', identifiers: [a] } })
+    const duplicate = catalog.createBook({ title: 'Some duplicate', authors: ['Ada Grove'],
+      additional: { publisher: 'Publisher', series: 'Other series', seriesIndex: 3, identifiers: [a, b] } })
+    await catalog.attachBookFile(keep.id, keeperPdf)
+    await catalog.attachBookFile(duplicate.id, duplicatePdf)
+    await catalog.attachBookFile(duplicate.id, epub)
+    catalog.setReadingStatus(duplicate.id, 'finished')
+
+    deepEqual(await catalog.mergeBooks(keep.id, duplicate.id), { changed: 1, bookCount: 1 })
+    const merged = catalog.bookDetails(keep.id)
+    equal(merged.title, 'Keep this')
+    deepEqual(merged.authors, ['Ada Grove'])
+    equal(merged.additional.publisher, 'Publisher')
+    equal(merged.additional.series, 'Kept series')
+    equal(merged.additional.seriesIndex, undefined)
+    deepEqual(merged.additional.identifiers, [a, b])
+    equal(merged.readingStatus, 'finished')
+    deepEqual(merged.formats, ['epub', 'pdf'])
+    equal(await readFile(await catalog.original(keep.id, 'pdf'), 'utf8'), '%PDF-1.7\nKeeper')
+    deepEqual(await readFile(await catalog.original(keep.id, 'epub')), await readFile(epub))
+    equal(catalog.bookDetails(duplicate.id), null)
+    deepEqual(catalog.trashPage(0).books[0].formats, ['epub', 'pdf'])
+    catalog.restoreBooks([duplicate.id])
+    equal(await readFile(await catalog.original(duplicate.id, 'pdf'), 'utf8'), '%PDF-1.7\nDuplicate')
+    deepEqual(await readFile(await catalog.original(duplicate.id, 'epub')), await readFile(epub))
+  } finally {
+    catalog.close()
+  }
+})
+
+test('rolls back all merge changes when the second managed file cannot be placed', async t => {
+  const { folder, library } = await workspace(t)
+  const epub = join(folder, 'book.epub')
+  const pdf = join(folder, 'book.pdf')
+  await makeEpub(epub)
+  await writeFile(pdf, '%PDF-1.7\n%%EOF')
+  const catalog = await Catalog.open(library)
+  try {
+    const keep = catalog.createBook({ title: 'Keep', authors: [], additional: {
+      identifiers: [{ type: 'hardcover', value: '111' }],
+    } })
+    const duplicate = catalog.createBook({ title: 'Duplicate', authors: [], additional: {
+      identifiers: [{ type: 'hardcover', value: '222' }],
+    } })
+    await catalog.attachBookFile(duplicate.id, epub)
+    await catalog.attachBookFile(duplicate.id, pdf)
+    catalog.setReadingStatus(keep.id, null)
+    catalog.setReadingStatus(duplicate.id, 'finished')
+    const bookFolder = join(library, 'books', dirname(bookStoragePath(keep.id, keep.title)))
+    await mkdir(bookFolder, { recursive: true })
+    const occupied = join(bookFolder, 'book.pdf')
+    await writeFile(occupied, 'existing unindexed bytes')
+
+    await rejects(catalog.mergeBooks(keep.id, duplicate.id), /PDF path already contains a file/)
+    deepEqual(catalog.bookDetails(keep.id).formats, [])
+    deepEqual(catalog.bookDetails(duplicate.id).formats, ['epub', 'pdf'])
+    deepEqual(await readdir(bookFolder), ['book.pdf'])
+    equal(await readFile(occupied, 'utf8'), 'existing unindexed bytes')
+
+    await rm(occupied)
+    await catalog.mergeBooks(keep.id, duplicate.id)
+    const merged = catalog.bookDetails(keep.id)
+    deepEqual(merged.formats, ['epub', 'pdf'])
+    equal(merged.readingStatus, undefined)
+    deepEqual(merged.additional.identifiers, [{ type: 'hardcover', value: '111' }])
+  } finally {
+    catalog.close()
+  }
+})

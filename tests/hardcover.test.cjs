@@ -371,3 +371,32 @@ test('Hardcover shelf diagnostics identify the failed GraphQL stage without show
   }).libraryService(async () => token)
   await assert.rejects(provider.list(), { message: 'Hardcover rejected the library page (query validation failed).' })
 })
+
+test('Hardcover skips a repeat automatic run after restart but allows a manual sync', async () => {
+  const { createHardcoverBackground } = require('../dist/desktop/desktop/plugins/hardcover-background.js')
+  const { setTimeout: delay } = require('node:timers/promises')
+  const recent = Date.now() - 60_000
+  let scans = 0
+  const attempts = []
+  const sync = createHardcoverBackground({
+    authorized: async () => true,
+    remote: async () => ({ list: async () => { scans++; return { accountId: 4, books: [] } } }),
+    inventory: async () => [],
+  }, {
+    load: async () => ({ attempt: recent, retryAt: 0 }),
+    save: async (attempt, retryAt) => { attempts.push([attempt, retryAt]) },
+  })
+  try {
+    sync.start()
+    await delay(25)
+    assert.equal(scans, 0)
+    assert.equal(sync.status().nextAutomaticAt, recent + 24 * 60 * 60_000)
+    sync.retry()
+    for (let count = 0; count < 100 && !scans; count++) await delay(5)
+    assert.equal(scans, 1)
+    assert.equal(attempts.length, 1)
+    assert.equal(attempts[0][1], 0)
+  } finally {
+    await sync.stop()
+  }
+})

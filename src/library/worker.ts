@@ -1,7 +1,7 @@
 import { parentPort, workerData } from 'node:worker_threads'
 import { Catalog } from './catalog.js'
 
-export type Calls = Pick<Catalog, 'workspace' | 'readingShelf' | 'setReadingStatus' | 'recordReadingOpen' | 'bookPage' | 'bookFilterOptions' | 'seriesOrder' | 'saveSeriesOrder' | 'bookDetails' | 'getPluginBookFields' | 'setPluginBookFields' | 'pluginBookInventory' | 'editBook' | 'editBooks' | 'createBook' | 'attachBookFile' | 'replaceBookFile' | 'importBooks' | 'resolveImportDuplicate' | 'discardImportDuplicates' | 'importDeviceBook' | 'importManagedBook' | 'deviceTrashFingerprints' | 'importFolder' | 'original' | 'cover' | 'setBookCover' | 'applyDownloadedCover' | 'readEpubChapter' | 'readEpubAtPercentage' | 'matchBooklaneProgress' | 'booklaneSyncInventory' | 'booklaneSyncLocation' | 'importBooklaneSyncEpub' | 'epubExportSource' | 'preparePdfConversion' | 'attachConvertedPdf' | 'setTheme' | 'setOfficialThemes' | 'themeResource' | 'trashPage' | 'moveBooksToTrash' | 'restoreBooks' | 'moveBookFormatsToTrash' | 'restoreBookFormats'>
+export type Calls = Pick<Catalog, 'workspace' | 'readingShelf' | 'setReadingStatus' | 'recordReadingOpen' | 'bookPage' | 'bookFilterOptions' | 'seriesOrder' | 'saveSeriesOrder' | 'bookDetails' | 'getPluginBookFields' | 'setPluginBookFields' | 'pluginBookInventory' | 'editBook' | 'editBooks' | 'createBook' | 'attachBookFile' | 'replaceBookFile' | 'importBooks' | 'resolveImportDuplicate' | 'discardImportDuplicates' | 'importDeviceBook' | 'importManagedBook' | 'deviceTrashFingerprints' | 'importFolder' | 'original' | 'cover' | 'setBookCover' | 'applyDownloadedCover' | 'readEpubChapter' | 'readEpubAtPercentage' | 'matchBooklaneProgress' | 'booklaneSyncInventory' | 'booklaneSyncLocation' | 'importBooklaneSyncEpub' | 'epubExportSource' | 'preparePdfConversion' | 'attachConvertedPdf' | 'setTheme' | 'setOfficialThemes' | 'themeResource' | 'trashPage' | 'mergeBooks' | 'moveBooksToTrash' | 'restoreBooks' | 'moveBookFormatsToTrash' | 'restoreBookFormats'>
 type Request = { [Key in keyof Calls]: { id: number; method: Key; args: Parameters<Calls[Key]> } }[keyof Calls]
 
 const port = parentPort
@@ -56,6 +56,7 @@ port.on('message', async (request: Request) => {
       case 'importManagedBook':
       case 'importDeviceBook':
       case 'importBooklaneSyncEpub':
+      case 'mergeBooks':
       case 'attachBookFile':
       case 'replaceBookFile':
       case 'importFolder': {
@@ -68,6 +69,7 @@ port.on('message', async (request: Request) => {
             case 'importManagedBook': return service.importManagedBook(...request.args)
             case 'importDeviceBook': return service.importDeviceBook(...request.args)
             case 'importFolder': return service.importFolder(...request.args)
+            case 'mergeBooks': return service.mergeBooks(...request.args)
             case 'attachBookFile': return service.attachBookFile(...request.args)
             case 'replaceBookFile': return service.replaceBookFile(...request.args)
           }

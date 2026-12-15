@@ -4,6 +4,7 @@ import type { WorkspaceDialog } from '../workspace-dialog'
 
 interface SyncStatus {
   retryAt: number
+  nextAutomaticAt?: number
   phase: 'waiting' | 'idle' | 'working' | 'disconnected' | 'error'
   currentBook?: { title: string; action: 'checking' | 'importing' }
   processed: number
@@ -42,6 +43,7 @@ export function createPluginView(React: typeof ReactAPI, Dialog: typeof Workspac
       setError(false)
       try { await call(name, ...args) } catch { setError(true) }
     }
+    const coolingDown = status?.phase === 'waiting' && status.retryAt > Date.now()
     const pending = status?.reviews.length ?? 0
     const book = status?.phase === 'working' ? status.currentBook : undefined
     const label = status?.phase === 'working' ? 'Hardcover syncing…'
@@ -53,15 +55,19 @@ export function createPluginView(React: typeof ReactAPI, Dialog: typeof Workspac
         <button type="button" className="quiet-control" onClick={show}>{label}</button>}
       {open && <Dialog title="Hardcover sync" close={close} actions={<>
         <button type="button" className="outline" onClick={close}>Close</button>
-        <button type="button" className="primary" disabled={status?.phase === 'working' || status?.phase === 'disconnected' || status?.phase === 'waiting'}
+        <button type="button" className="primary" disabled={status?.phase === 'working' || status?.phase === 'disconnected' || coolingDown}
           onClick={() => void action('retry')}>Sync now and retry matches</button>
       </>}>
         <p role="status">{status?.phase === 'disconnected' ? 'Sign in with reading access in Hardcover settings to start syncing.'
-          : status?.phase === 'waiting' ? `Hardcover rate limit reached. Sync resumes automatically at ${new Date(status.retryAt).toLocaleString()}.`
+          : status?.phase === 'waiting' ? coolingDown
+            ? `Hardcover rate limit reached. Manual sync is available after ${new Date(status.retryAt).toLocaleString()}.`
+            : 'Manual sync is available again.'
           : status?.phase === 'working' ? book?.action === 'importing' ? 'Importing books from Hardcover…'
             : status.total ? `Checking books · ${status.processed} of ${status.total}` : 'Loading Hardcover shelves…'
           : label}</p>
         {book && <p dir="auto">{book.title}</p>}
+        {status?.nextAutomaticAt && status.phase !== 'working' && status.phase !== 'disconnected' &&
+          <p>Next automatic sync {new Date(status.nextAutomaticAt).toLocaleString()}</p>}
         {status?.lastSuccess && <p>Last successful sync {new Date(status.lastSuccess).toLocaleString()}</p>}
         {error && <p role="alert">Could not apply that sync action.</p>}
         {!!status?.failures.length && <details><summary>{status.failures.length} sync {status.failures.length === 1 ? 'issue' : 'issues'}</summary>

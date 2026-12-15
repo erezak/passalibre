@@ -258,11 +258,6 @@ function registerHandlers(client: LibraryClient) {
     }
     return instance
   }
-  function wakeHardcover() {
-    if (!enabledPlugins.has('hardcover') || changingPlugins) return
-    void getDesktopPlugin('hardcover').then(plugin => plugin.wake?.()).catch(() => log('Could not wake Hardcover sync.'))
-  }
-
   function startHardcover() {
     if (enabledPlugins.has('hardcover')) {
       void getDesktopPlugin('hardcover').then(plugin => {
@@ -455,14 +450,12 @@ function registerHandlers(client: LibraryClient) {
     if (previous && previous.readingStatus !== updated.readingStatus) emitReadingEvent({
       kind: 'status-changed', source: 'local', previousStatus: previous.readingStatus ?? null, book: readingServiceBook(updated),
     })
-    wakeHardcover()
     return updated
   })
   handle('record-reading-open', async id => {
     if (typeof id !== 'string' || !bookIdPattern.test(id)) throw new Error('Invalid book ID.')
     const previous = hasReadingSubscribers() ? await client.call('bookDetails', id) : null
     await client.call('recordReadingOpen', id)
-    wakeHardcover()
     if (previous?.formats.includes('epub')) {
       const updated = await client.call('bookDetails', id)
       if (updated?.formats.includes('epub')) emitReadingEvent({
@@ -498,6 +491,13 @@ function registerHandlers(client: LibraryClient) {
     }
   })
   handle('trash-page', offset => client.call('trashPage', parseBookPageRequest('', offset).offset))
+  handle('merge-books', (keepId, duplicateId) => {
+    if (typeof keepId !== 'string' || typeof duplicateId !== 'string' ||
+        !bookIdPattern.test(keepId) || !bookIdPattern.test(duplicateId) || keepId === duplicateId) {
+      throw new Error('Select two different books to merge.')
+    }
+    return client.call('mergeBooks', keepId, duplicateId)
+  })
   handle('move-books-to-trash', ids => client.call('moveBooksToTrash', parseTrashIds(ids)))
   handle('restore-books', ids => client.call('restoreBooks', parseTrashIds(ids)))
   handle('move-book-formats-to-trash', (id, formats) => {

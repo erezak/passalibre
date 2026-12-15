@@ -1,3 +1,5 @@
+import { readFile, rename, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { createHash } from 'node:crypto'
 import type { BookDetails, BookMetadata, ReadingStatus } from '../../shared/contracts.js'
 import { isBookIsbn, normalizeIsbn } from '../../shared/metadata-lookup.js'
@@ -53,13 +55,27 @@ function identifier(book: BookDetails) {
   return Number.isSafeInteger(id) && id > 0 ? id : undefined
 }
 
-export function createHardcoverBackground(host: HardcoverBackgroundHost) {
+const automaticInterval = 24 * 60 * 60_000
+
+export function createHardcoverBackground(host: HardcoverBackgroundHost, cadence?: {
+  load(): Promise<{ attempt: number; retryAt: number }>
+  save(attempt: number, retryAt: number): Promise<void>
+}) {
+  let lastAttempt = 0
+  let nextAuthorizationCheck = 0
+  let retryAt = 0
+  const cadenceReady = cadence?.load().then(saved => {
+    if (Number.isSafeInteger(saved.attempt) && saved.attempt > 0) lastAttempt = Math.min(saved.attempt, Date.now())
+    if (Number.isSafeInteger(saved.retryAt) && saved.retryAt > Date.now()) {
+      retryAt = saved.retryAt
+      phase = 'waiting'
+    }
+  })
   let active = false
   let run: Promise<void> | undefined
   let timer: ReturnType<typeof setTimeout> | undefined
   let lastSuccess: string | undefined
   let revision = 0
-  let retryAt = 0
   let phase: 'waiting' | 'idle' | 'working' | 'disconnected' | 'error' = 'idle'
   let currentBook: { title: string; action: 'checking' | 'importing' } | undefined
   let processed = 0
@@ -72,12 +88,20 @@ export function createHardcoverBackground(host: HardcoverBackgroundHost) {
   const candidateCache = new Map<string, { expires: number; candidates: HardcoverLibraryCandidate[] }>()
 
   function status() {
-    return { phase, currentBook, processed, total, failures: [...failures], reviews: [...reviews], lastSuccess, revision, retryAt }
+    return { phase, currentBook, processed, total, failures: [...failures], reviews: [...reviews], lastSuccess, revision, retryAt,
+      nextAutomaticAt: lastAttempt ? Math.max(lastAttempt + automaticInterval, retryAt) : undefined }
   }
 
   async function sync() {
     if (Date.now() < retryAt) return
-    if (!await host.authorized()) { phase = 'disconnected'; return }
+    if (!await host.authorized()) {
+      nextAuthorizationCheck = Date.now() + automaticInterval
+      phase = 'disconnected'
+      return
+    }
+    nextAuthorizationCheck = 0
+    lastAttempt = Date.now()
+    await cadence?.save(lastAttempt, 0)
     phase = 'working'
     processed = 0
     total = 0
@@ -265,60 +289,90 @@ export function createHardcoverBackground(host: HardcoverBackgroundHost) {
     phase = failures.length ? 'error' : 'idle'
   }
 
-  function schedule(delay = 60_000) {
+  function schedule(manual = false) {
     if (!active) return
     if (run) {
-      if (delay === 0) rerun = true
+      if (manual) rerun = true
       return
     }
     clearTimeout(timer)
     timer = setTimeout(() => {
-      run = sync().catch(error => {
+      run = sync().catch(async error => {
         if (error instanceof Error && error.name === 'HardcoverRateLimit' &&
           'retryAt' in error && typeof error.retryAt === 'number') {
           retryAt = error.retryAt
           phase = 'waiting'
+          try {
+            await cadence?.save(lastAttempt, retryAt)
+          } catch {
+            failures = ['Could not save the Hardcover retry time.']
+          }
         } else {
           phase = 'error'
           failures = [error instanceof Error ? error.message : 'Could not sync with Hardcover.']
         }
       }).finally(() => {
         run = undefined
-        const delay = rerun ? 0 : phase === 'error' ? 120_000 : 60_000
+        const requested = rerun
         rerun = false
-        schedule(delay)
+        schedule(requested || !lastAttempt && phase === 'waiting')
       })
-    }, Math.min(2_147_483_647, Math.max(delay, retryAt - Date.now())))
+    }, Math.min(2_147_483_647, Math.max(0, (manual ? 0 : lastAttempt + automaticInterval) - Date.now(), retryAt - Date.now(),
+      manual ? 0 : nextAuthorizationCheck - Date.now(),
+      !manual && !lastAttempt && phase === 'error' ? automaticInterval : 0)))
     timer.unref()
   }
 
   return {
-    start() { active = true; schedule(0) },
+    start() {
+      active = true
+      nextAuthorizationCheck = 0
+      if (!cadenceReady) { schedule(); return }
+      void cadenceReady.then(() => schedule(!lastAttempt)).catch(() => {
+        if (active) {
+          phase = 'error'
+          failures = ['Could not load the Hardcover sync schedule.']
+        }
+      })
+    },
     async stop() { active = false; clearTimeout(timer); await run },
-    wake() { schedule(0) },
     status,
     choose(bookId: string, bookIdRaw: string) {
       const review = reviews.find(item => item.id === bookId)
       const candidate = review?.candidates.find(item => String(item.bookId) === bookIdRaw)
       if (!review || !candidate) throw new Error('This match is no longer available.')
       choices.set(bookId, { id: candidate.bookId, account: review.account, fingerprint: review.fingerprint })
-      schedule(0)
+      schedule(true)
     },
     retry() {
       if (Date.now() < retryAt) return
       retryMisses = true
-      schedule(0)
+      schedule(true)
     },
   }
 }
 
 export function createDesktopPlugin(host: import('../official-plugin-runtime.js').OfficialPluginHost) {
   if (!host.hardcoverBackground) throw new Error('Hardcover sync is unavailable.')
-  const sync = createHardcoverBackground(host.hardcoverBackground)
+  const file = join(host.profile, 'hardcover-sync-attempt')
+  const sync = createHardcoverBackground(host.hardcoverBackground, {
+    async load() {
+      try {
+        return JSON.parse(await readFile(file, 'utf8')) as { attempt: number; retryAt: number }
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { attempt: 0, retryAt: 0 }
+        throw error
+      }
+    },
+    async save(attempt, retryAt) {
+      const temporary = file + '.tmp'
+      await writeFile(temporary, JSON.stringify({ attempt, retryAt }), { mode: 0o600 })
+      await rename(temporary, file)
+    },
+  })
   return {
     start: sync.start,
     stop: sync.stop,
-    wake: sync.wake,
     call(action: string, args: unknown[]) {
       switch (action) {
         case 'status': return sync.status()

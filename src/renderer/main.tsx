@@ -397,6 +397,16 @@ function App({ api }: { api: DesktopApi }) {
   const [trashOpen, setTrashOpen] = useState(false)
   const [checked, setChecked] = useState<Set<string>>()
   const [trashBusy, setTrashBusy] = useState(false)
+  const [mergePreview, setMergePreview] = useState<{ keep: BookDetails; duplicate: BookDetails }>()
+  async function previewMerge(ids: string[]) {
+    setNotice(undefined)
+    const [first, second] = await Promise.all(ids.map(id => api.bookDetails(id))).catch(() => [])
+    if (!first || !second) {
+      setNotice({ tone: 'error', text: 'Could not load both entries. Select the books again.' })
+      return
+    }
+    setMergePreview({ keep: first, duplicate: second })
+  }
   const trashMutation = useRef(false)
   const [importReview, setImportReview] = useState<ImportDuplicate[]>([])
   const [notice, setNotice] = useState<{ tone: 'normal' | 'error'; text: string; failures?: ImportResult['failures']; operation?: 'export' }>()
@@ -702,12 +712,13 @@ function App({ api }: { api: DesktopApi }) {
     })
   }
 
-  async function changeTrash(ids: string[], restore: boolean) {
+  async function changeTrash(ids: string[], restore: boolean, keepId?: string) {
     if (busy || exportInProgress.current || trashMutation.current || !ids.length || ids.length > maxTrashBatch) return false
     trashMutation.current = true
     setTrashBusy(true)
     try {
-      const { changed } = await (restore ? api.restoreBooks(ids) : api.moveBooksToTrash(ids))
+      const { changed } = await (keepId ? api.mergeBooks(keepId, ids[0])
+        : restore ? api.restoreBooks(ids) : api.moveBooksToTrash(ids))
       if (!restore) {
         const removed = new Set(ids)
         const forget = (tab: LibraryTab) => tab.selected && removed.has(tab.selected) ? { ...tab, selected: undefined } : tab
@@ -718,11 +729,11 @@ function App({ api }: { api: DesktopApi }) {
       setTotal(current => current + (restore ? changed : -changed))
       setRefresh(value => value + 1)
       const amount = `${changed} ${changed === 1 ? 'book' : 'books'}`
-      const text = restore ? `${amount} restored.` : `${amount} moved to Trash.`
+      const text = keepId ? 'Books merged. The duplicate is in Trash.' : restore ? `${amount} restored.` : `${amount} moved to Trash.`
       setNotice({ tone: 'normal', text })
       return true
     } catch {
-      setNotice({ tone: 'error', text: restore ? 'Could not restore the selected books.' : 'Could not move the selected books to Trash.' })
+      setNotice({ tone: 'error', text: keepId ? 'Could not merge the books. Both entries remain available.' : restore ? 'Could not restore the selected books.' : 'Could not move the selected books to Trash.' })
       return false
     } finally {
       trashMutation.current = false
@@ -1129,6 +1140,9 @@ function App({ api }: { api: DesktopApi }) {
               <button className="outline" disabled={!checked.size || trashBusy} onClick={() => setChecked(new Set())}>Clear selection</button>
               <button className="primary" disabled={!checked.size || busy || exporting || trashBusy}
                 onClick={() => void changeTrash([...checked], false)}>Move to Trash</button>
+              {checked.size === 2 && typeof api.mergeBooks === 'function' &&
+                <button type="button" className="outline" disabled={busy || exporting || trashBusy}
+                  onClick={() => void previewMerge([...checked])}>Merge books…</button>}
               <button className="outline" disabled={!checked.size || busy || exporting || trashBusy}
                 onClick={() => setBulkEdit([...checked])}>Edit selected metadata…</button>
               {androidSyncEnabled && <button className="outline" disabled={!checked.size || busy || exporting || trashBusy}
@@ -1275,6 +1289,24 @@ function App({ api }: { api: DesktopApi }) {
         save={metadata => saveBook(downloadTarget.id, metadata)} close={() => setDownloadTarget(undefined)}
         openSettings={() => setSettingsOpen(true)} />}
       {filtersOpen && <LibraryFilters filters={filters} initialBrowse={browseFilter} loadOptions={api.bookFilterOptions} apply={applyFilters} close={() => setFiltersOpen(false)} />}
+      {mergePreview && <WorkspaceDialog title="Merge books" close={trashBusy ? undefined : () => setMergePreview(undefined)}
+        actions={<>
+          <button type="button" className="outline" disabled={trashBusy} onClick={() => setMergePreview(undefined)}>Cancel</button>
+          <button type="button" className="primary" disabled={trashBusy} onClick={async () => {
+            if (await changeTrash([mergePreview.duplicate.id], false, mergePreview.keep.id)) setMergePreview(undefined)
+          }}>Merge books</button>
+        </>}>
+        <label>Keep entry
+          <select value={mergePreview.keep.id} disabled={trashBusy} onChange={() =>
+            setMergePreview({ keep: mergePreview.duplicate, duplicate: mergePreview.keep })}>
+            {[mergePreview.keep, mergePreview.duplicate].map(book =>
+              <option key={book.id} value={book.id}>{book.title} · {book.authors.join(', ') || 'Unknown author'} · {book.formats.map(format => format.toUpperCase()).join(', ') || 'No files'} · #{book.recordId}</option>)}
+          </select>
+        </label>
+        <p>The chosen entry keeps its existing files. Available formats it lacks are copied from the duplicate.</p>
+        <p>“{mergePreview.duplicate.title}” and its original files will move to Trash.</p>
+        {notice?.tone === 'error' && <p role="alert">{notice.text}</p>}
+      </WorkspaceDialog>}
       {savedViewsOpen && <SavedViewsDialog views={savedViews} active={{ query, filters, sort, view, groupBy: savedGroup }}
         canOpen={hasTabSpace(session)} change={changeSavedViews} open={openSavedView} close={() => setSavedViewsOpen(false)} />}
       {settingsOpen && <NetworkSettings api={api} close={() => setSettingsOpen(false)} />}

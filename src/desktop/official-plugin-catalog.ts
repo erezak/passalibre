@@ -2,7 +2,7 @@ import type { OfficialPluginId, OfficialThemePluginId } from '../shared/official
 
 export function officialPluginRelease(id: OfficialPluginId) {
   if (id === 'onedrive') return 'onedrive-v3'
-  if (id === 'hardcover') return 'hardcover-v6'
+  if (id === 'hardcover') return 'hardcover-v7'
   return id === 'lamp-lit-library' ? 'v0.1.0-preview.6' : 'v0.1.0-preview.5'
 }
 export const officialPluginFormat = 'passalibre-official-plugin'
@@ -46,6 +46,7 @@ export const previousOfficialPluginPins: Partial<Record<OfficialPluginId, (Offic
     },
   ],
   hardcover: [
+    { version: 'hardcover-v6', bytes: 71949, sha256: '8cfebd7b9fa20f683139e88ec445cd74d6647f0c4966982646cdb25059760e81' },
     { version: 'hardcover-v5', bytes: 71224, sha256: '0c0879539d16a977ddadf31b1b92f339e581337ecb08c2424d04e8fdd151365c' },
     { version: 'hardcover-v4', bytes: 70026, sha256: '6f67439fd6cce87f922cc48047f7575932076a9c7a746dd093857f455bc1673c' },
     { version: 'hardcover-v3', bytes: 66571, sha256: 'b7bf74bc5f819400be93b11b073685e079a091231a5684ec4441ff0d88e2fdc6' },

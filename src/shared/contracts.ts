@@ -441,6 +441,7 @@ export interface DesktopApi {
   setReadingStatus(id: string, status: ReadingStatus | null): Promise<BookDetails>
   recordReadingOpen(id: string): Promise<void>
   trashPage(offset: number): Promise<BookPage>
+  mergeBooks(keepId: string, duplicateId: string): Promise<TrashMutation>
   moveBooksToTrash(ids: string[]): Promise<TrashMutation>
   restoreBooks(ids: string[]): Promise<TrashMutation>
   bookDetails(id: string): Promise<BookDetails | null>
