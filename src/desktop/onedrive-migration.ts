@@ -346,7 +346,7 @@ export function createOneDriveMigration(graph: Graph, client: LocalLibrary, pers
                 const path = join(directory, bookCopyFilename(candidate.book.title, format))
                 await graph.download(item, path)
                 stage = 'import'
-                return client.call('importOneDriveBook', path, candidate.calibre ? candidate.book : undefined, target)
+                return client.call('importManagedBook', path, candidate.calibre ? candidate.book : undefined, target)
               })
               target ??= result.id
               outcome = { fileId: item.id, state: result.imported ? 'copied' : 'existing', bookId: result.id }

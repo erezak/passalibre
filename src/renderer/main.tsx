@@ -13,7 +13,7 @@ import { BookConversion } from './book-conversion'
 import type { BulkMetadataChange } from '../shared/bulk-metadata'
 import { ReadingDashboard, ReadingStatusSelect } from './reading-dashboard'
 import { HardcoverReadingSync } from './hardcover-reading-sync'
-import { OneDriveMigration } from './onedrive-migration'
+import { canLoadOfficialPluginView, OfficialPluginViews } from './official-plugin-views'
 import { NetworkSettings } from './network-settings'
 import { PluginsDialog } from './plugins-dialog'
 import { BooklaneSettings } from './booklane-settings'
@@ -416,7 +416,18 @@ function App({ api }: { api: DesktopApi }) {
   const [bulkEdit, setBulkEdit] = useState<string[]>()
   const [pluginsOpen, setPluginsOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
-  const [oneDriveOpen, setOneDriveOpen] = useState(false)
+  const [activePluginView, setActivePluginView] = useState<OfficialPluginId>()
+  const showPluginView = useCallback((id: OfficialPluginId) => {
+    setPluginsOpen(false)
+    setActivePluginView(id)
+  }, [])
+  const closePluginView = useCallback((id: OfficialPluginId) => {
+    setActivePluginView(current => current === id ? undefined : current)
+  }, [])
+  const refreshPluginLibrary = useCallback(() => {
+    setRefresh(value => value + 1)
+    void api.workspace().then(result => setTotal(result.bookCount)).catch(() => {})
+  }, [api])
   const [booklaneOpen, setBooklaneOpen] = useState(false)
   const [booklaneSyncOpen, setBooklaneSyncOpen] = useState(false)
   const [androidSyncOpen, setAndroidSyncOpen] = useState(false)
@@ -426,10 +437,13 @@ function App({ api }: { api: DesktopApi }) {
   const [pluginsLoadFailed, setPluginsLoadFailed] = useState(false)
   const loadOfficialPlugins = useCallback(async () => {
     try {
-      setOfficialPlugins(await (api.officialPlugins?.() ?? []))
+      const plugins = await (api.officialPlugins?.() ?? [])
+      setOfficialPlugins(plugins)
+      setActivePluginView(current => canLoadOfficialPluginView(plugins.find(plugin => plugin.id === current)) ? current : undefined)
       setPluginsLoadFailed(false)
     } catch {
       setOfficialPlugins(undefined)
+      setActivePluginView(undefined)
       setPluginsLoadFailed(true)
     }
   }, [api])
@@ -437,7 +451,6 @@ function App({ api }: { api: DesktopApi }) {
     officialPlugins?.some(plugin => plugin.id === id && plugin.installed && plugin.enabled && !plugin.updateAvailable) ?? false
   const hardcoverEnabled = pluginEnabled('hardcover')
   const androidSyncEnabled = pluginEnabled('android-folder-sync')
-  const oneDriveEnabled = pluginEnabled('onedrive')
   const booklaneEnabled = pluginEnabled('booklane')
   const selectedPlugin = hardcoverEnabled ? includedMetadataPlugins.find(plugin => plugin.id === pluginSettings) : undefined
   const [filtersOpen, setFiltersOpen] = useState(false)
@@ -518,7 +531,7 @@ function App({ api }: { api: DesktopApi }) {
   }, [activeTab.id, api, selected, refresh, trashOpen])
 
   useEffect(() => {
-    if (!selected || trashOpen || checked || reader || downloadTarget || coverTarget || conversionTarget || settingsOpen || oneDriveOpen || readingOpen || pluginSettings) return
+    if (!selected || trashOpen || checked || reader || downloadTarget || coverTarget || conversionTarget || settingsOpen || activePluginView || readingOpen || pluginSettings) return
     function shortcut(event: globalThis.KeyboardEvent) {
       if (event.defaultPrevented || event.repeat || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
       if (event.key !== 'e' && event.key !== 'v') return
@@ -535,7 +548,7 @@ function App({ api }: { api: DesktopApi }) {
     }
     window.addEventListener('keydown', shortcut)
     return () => window.removeEventListener('keydown', shortcut)
-  }, [selected, trashOpen, checked, detailsId, reader, downloadTarget, coverTarget, conversionTarget, settingsOpen, oneDriveOpen, readingOpen, pluginSettings, book?.title, book?.readingStatus])
+  }, [selected, trashOpen, checked, detailsId, reader, downloadTarget, coverTarget, conversionTarget, settingsOpen, activePluginView, readingOpen, pluginSettings, book?.title, book?.readingStatus])
 
   useEffect(() => {
     const keep = new Set([...session.tabs, ...session.closed].map(tab => tab.id))
@@ -1166,9 +1179,8 @@ function App({ api }: { api: DesktopApi }) {
         <footer className="status" data-tone={!busy && !exporting ? notice?.tone : undefined}>
           <span aria-live="polite">{busy ? 'Importing EPUBs…' : exporting ? 'Exporting books…' :
             notice?.text ?? (workspace ? 'Local library' : 'Opening library…')}</span>
-          {oneDriveEnabled && <OneDriveMigration api={api} open={oneDriveOpen}
-            show={() => setOneDriveOpen(true)} close={() => setOneDriveOpen(false)}
-            refreshLibrary={() => setRefresh(value => value + 1)} />}
+          {typeof api.pluginCall === 'function' && <OfficialPluginViews plugins={officialPlugins} active={activePluginView}
+            showView={showPluginView} closeView={closePluginView} refreshLibrary={refreshPluginLibrary} pluginCall={api.pluginCall} />}
           {!busy && !exporting && operationFailures.length > 0 &&
             <OperationFailures failures={operationFailures} operation={notice?.operation ?? 'import'} />}
         </footer>
@@ -1242,7 +1254,7 @@ function App({ api }: { api: DesktopApi }) {
       {pluginsOpen && <PluginsDialog api={api} close={() => setPluginsOpen(false)} openPlugin={setPluginSettings}
         officialPlugins={officialPlugins} pluginsLoadFailed={pluginsLoadFailed} refreshPlugins={refreshPluginWorkspace}
         openAndroidSync={() => setAndroidSyncOpen(true)} openBooklane={() => setBooklaneOpen(true)}
-        openOneDrive={() => { setPluginsOpen(false); setOneDriveOpen(true) }} />}
+        openPluginView={showPluginView} />}
       {booklaneEnabled && booklaneOpen && <BooklaneSettings api={api} close={() => setBooklaneOpen(false)} />}
       {booklaneEnabled && booklaneSyncOpen && <BooklaneLibrarySync api={api} currentId={selected} currentTitle={book?.title}
         selectedIds={checked ? [...checked] : []} onFilesChanged={received => {

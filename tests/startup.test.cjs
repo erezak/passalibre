@@ -135,7 +135,7 @@ test('the workspace origin serves the built page and its assets with strict MIME
   ]) equal((await serve(new Request(url))).status, 404)
 })
 
-async function bootWorkspace(api, storage = new Map()) {
+async function bootWorkspace(api, storage = new Map(), pluginUi) {
   const serve = serveRenderer(join(__dirname, '../dist/renderer'))
   const html = await (await serve(new Request(rendererUrl))).text()
   const entry = /<script[^>]+src="([^"]+)"/.exec(html)
@@ -162,6 +162,14 @@ async function bootWorkspace(api, storage = new Map()) {
     const entryModule = new SourceTextModule(script, {
       context: dom.getInternalVMContext(),
       initializeImportMeta(meta) { meta.url = entryUrl },
+      async importModuleDynamically(specifier) {
+        equal(specifier, '/official-plugins/onedrive/onedrive-v2/ui.js')
+        ok(pluginUi)
+        const module = new SourceTextModule(pluginUi, { context: dom.getInternalVMContext() })
+        await module.link(dependency => { throw new Error(`Unexpected plugin dependency: ${dependency}`) })
+        await module.evaluate()
+        return module
+      },
     })
     await entryModule.link(specifier => { throw new Error(`Unexpected renderer dependency: ${specifier}`) })
     await entryModule.evaluate()
@@ -1831,13 +1839,23 @@ test('theme protocol serves only known stylesheet and image routes', async () =>
   ])
 })
 
+async function bootOneDriveWorkspace(api) {
+  const payload = JSON.parse(await readFile(join(__dirname, '../release/plugins/onedrive.passalibre-plugin.json'), 'utf8'))
+  api.officialPlugins = async () => [{ id: 'onedrive', installed: true, enabled: true,
+    version: payload.version, view: payload.view }]
+  api.pluginCall = (id, action, args) => {
+    equal(id, 'onedrive')
+    return api['oneDrive' + action[0].toUpperCase() + action.slice(1)](...args)
+  }
+  return bootWorkspace(api, new Map(), payload.modules['ui.js'])
+}
+
 test('selecting a OneDrive folder closes the dialog and the status bar reopens the review', async () => {
   const api = workspaceFixture()
   const preview = Promise.withResolvers()
   const copy = Promise.withResolvers()
   api.oneDriveCopyProgress = async () => ({ total: 14, copied: 5, existing: 1, skipped: 1, failed: 0 })
 
-  api.officialPlugins = async () => [{ id: 'onedrive', installed: true, enabled: true }]
   api.oneDriveIsConnected = async () => false
   api.oneDriveStatus = async () => ({ current: null, history: [] })
   api.oneDriveConnect = async () => {}
@@ -1851,7 +1869,7 @@ test('selecting a OneDrive folder closes the dialog and the status bar reopens t
     equal(token, 'review')
     return copy.promise
   }
-  const window = await bootWorkspace(api)
+  const window = await bootOneDriveWorkspace(api)
   const button = text => [...window.document.querySelectorAll('button')].find(item => item.textContent.trim() === text)
   async function click(text) {
     const control = await until(() => {
@@ -1869,7 +1887,7 @@ test('selecting a OneDrive folder closes the dialog and the status bar reopens t
     await click('Select this folder')
     await until(() => {
       equal(window.document.querySelector('dialog[open]'), null)
-      match(window.document.querySelector('footer .onedrive-status')?.textContent ?? '', /5 folders scanned.*14 files found/)
+      match(window.document.querySelector('footer .official-plugin-status')?.textContent ?? '', /5 folders scanned.*14 files found/)
     })
     preview.resolve({ token: 'review', folder: 'Books', calibre: true, remoteFiles: 14,
       localFiles: 1, skipped: 0, possibleMatches: [] })
@@ -1897,7 +1915,6 @@ test('selecting a OneDrive folder closes the dialog and the status bar reopens t
 
 test('OneDrive restores a paused job and offers resume and local library backup', async () => {
   const api = workspaceFixture()
-  api.officialPlugins = async () => [{ id: 'onedrive', installed: true, enabled: true }]
   api.oneDriveIsConnected = async () => true
   api.oneDriveFolders = async () => []
   const failure = { file: 'Example.epub', stage: 'download', reason: 'Connection interrupted' }
@@ -1912,7 +1929,7 @@ test('OneDrive restores a paused job and offers resume and local library backup'
     return { books: 2, files: 2, folder: 'Passalibre' }
   }
   api.oneDriveBackup = async () => ({ name: 'Local Books', files: 2 })
-  const window = await bootWorkspace(api)
+  const window = await bootOneDriveWorkspace(api)
   async function click(text) {
     const control = await until(() => {
       const match = [...window.document.querySelectorAll('button')].find(item => item.textContent.trim() === text)

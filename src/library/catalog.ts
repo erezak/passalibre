@@ -1050,7 +1050,7 @@ export class Catalog {
     `).all().map(row => `.${row.format}:${row.sha256}`)
   }
 
-  async importOneDriveBook(file: string, metadata: BookMetadata | undefined, target?: string) {
+  async importManagedBook(file: string, metadata: BookMetadata | undefined, target?: string) {
     const format = extname(file).slice(1).toLowerCase()
     if (!isBookFormat(format)) throw new Error('Passalibre can import EPUB and PDF files.')
     const result = await this.importBook(file, format, {

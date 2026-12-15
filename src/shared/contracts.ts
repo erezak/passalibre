@@ -1,4 +1,3 @@
-import type { OneDriveFolder, OneDriveCopyProgress, OneDriveMigrationResult, OneDrivePreview, OneDriveScanProgress, OneDriveStatus } from './onedrive.js'
 import type { OfficialPluginId, OfficialPluginStatus } from './official-plugins.js'
 import type { BooklaneSyncPreview, BooklaneSyncProgressChoice, BooklaneSyncResult, BooklaneSyncSavedPosition } from './booklane-sync.js'
 import type { BooklanePosition, BooklanePreview } from './booklane-progress.js'
@@ -406,18 +405,7 @@ export interface CoverSearch {
 }
 
 export interface DesktopApi {
-  oneDriveConnect(): Promise<void>
-  oneDriveIsConnected(): Promise<boolean>
-  oneDriveStatus(): Promise<OneDriveStatus>
-  oneDriveEndCopy(): Promise<void>
-  oneDriveResumeCopy(): Promise<OneDriveMigrationResult>
-  oneDriveBackup(): Promise<{ name: string; files: number }>
-  oneDriveFolders(parent?: string): Promise<OneDriveFolder[]>
-  oneDriveScanProgress(): Promise<OneDriveScanProgress | null>
-  oneDrivePreview(folder: string): Promise<OneDrivePreview>
-  oneDriveCopyProgress(): Promise<OneDriveCopyProgress | null>
-  oneDriveCopyLocally(token: string): Promise<OneDriveMigrationResult>
-  oneDriveDisconnect(): Promise<void>
+  pluginCall(id: OfficialPluginId, action: string, args: unknown[]): Promise<unknown>
   communityPlugins(): Promise<CommunityPluginSettings>
   setCommunityPluginsEnabled(enabled: boolean): Promise<void>
   installCommunityPlugin(): Promise<void>

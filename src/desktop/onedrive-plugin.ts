@@ -1,3 +1,5 @@
+import { bookIdPattern } from '../shared/contracts.js'
+import type { OfficialDesktopPlugin, OfficialPluginHost } from './official-plugin-runtime.js'
 import type { LibraryClient } from './library-client.js'
 import { createOneDriveCredentialStore } from './onedrive-credentials.js'
 import { createOneDriveOAuth } from './onedrive-oauth.js'
@@ -63,6 +65,44 @@ export function createOneDrivePlugin(options: {
       }
       const result = await backup.backupLocal()
       return { name: result.folder, files: result.files }
+    },
+  }
+}
+
+
+export function createDesktopPlugin(host: OfficialPluginHost): OfficialDesktopPlugin {
+  const service = createOneDrivePlugin({
+    ...host,
+    clientId: process.env.PASSALIBRE_ONEDRIVE_CLIENT_ID?.trim() || '1931b802-8635-41de-887f-cc6638229884',
+  })
+  let busy = false
+  async function run<T>(task: () => Promise<T>) {
+    if (busy) throw new Error('Wait for the current OneDrive action to finish.')
+    busy = true
+    try { return await task() } finally { busy = false }
+  }
+  const actions = new Map<string, { arity: number; run: (...args: unknown[]) => unknown }>([
+    ['connect', { arity: 0, run: () => run(service.connect) }],
+    ['isConnected', { arity: 0, run: service.isConnected }],
+    ['status', { arity: 0, run: service.status }],
+    ['folders', { arity: 1, run: parent => run(() => service.folders(parent)) }],
+    ['preview', { arity: 1, run: folder => run(() => service.preview(folder)) }],
+    ['scanProgress', { arity: 0, run: service.scanProgress }],
+    ['copyProgress', { arity: 0, run: service.copyProgress }],
+    ['copyLocally', { arity: 1, run: token => {
+      if (typeof token !== 'string' || !bookIdPattern.test(token)) throw new Error('Review the library merge again.')
+      return run(() => service.copyLocally(token))
+    } }],
+    ['endCopy', { arity: 0, run: () => run(service.endCopy) }],
+    ['resumeCopy', { arity: 0, run: () => run(service.resumeCopy) }],
+    ['backup', { arity: 0, run: () => run(service.backup) }],
+    ['disconnect', { arity: 0, run: () => run(service.disconnect) }],
+  ])
+  return {
+    call(action, args) {
+      const entry = actions.get(action)
+      if (!entry || args.length !== entry.arity) throw new Error('Invalid OneDrive action.')
+      return entry.run(...args)
     },
   }
 }

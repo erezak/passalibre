@@ -26,6 +26,7 @@ export interface OfficialPluginStatus {
   enabled: boolean
   version?: string
   updateAvailable?: boolean
+  view?: { actionLabel: string; description: string }
 }
 
 export function isOfficialPluginId(value: unknown): value is OfficialPluginId {

@@ -1,6 +1,6 @@
 import { net, type Session } from 'electron'
 
-export function resolveOneDriveRedirect(session: Session, url: URL, authorization: string): Promise<string> {
+export function resolvePluginRedirect(session: Session, url: URL, authorization: string): Promise<string> {
   const signal = AbortSignal.timeout(60_000)
   return new Promise((resolve, reject) => {
     const request = net.request({
@@ -13,16 +13,16 @@ export function resolveOneDriveRedirect(session: Session, url: URL, authorizatio
       else if (location) resolve(location)
       request.abort()
     }
-    const abort = () => finish(new Error('OneDrive timed out while preparing the download.'))
+    const abort = () => finish(new Error('The download redirect timed out.'))
     signal.addEventListener('abort', abort, { once: true })
     request.once('redirect', (status, _method, location) => {
       if (status === 302 && location) finish(undefined, location)
-      else finish(new Error('OneDrive returned an unexpected download redirect.'))
+      else finish(new Error('The service returned an unexpected download redirect.'))
     })
     request.once('response', response => {
-      finish(new Error(`OneDrive could not prepare the download (HTTP ${response.statusCode}).`))
+      finish(new Error(`The service could not prepare the download (HTTP ${response.statusCode}).`))
     })
-    request.once('error', () => finish(new Error('Could not connect to OneDrive to prepare the download.')))
+    request.once('error', () => finish(new Error('Could not connect to prepare the download.')))
     request.end()
   })
 }

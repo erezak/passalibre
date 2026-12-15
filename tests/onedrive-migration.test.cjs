@@ -173,7 +173,7 @@ test('OneDrive counts completed copy outcomes while the next file is downloading
   }
   const client = { async call(method) {
     if (method === 'bookPage') return { books: [], total: 0 }
-    assert.equal(method, 'importOneDriveBook')
+    assert.equal(method, 'importManagedBook')
     return { id: 'local', imported: true }
   } }
   const migration = createOneDriveMigration(graph, client)
@@ -209,7 +209,7 @@ test('resumes a persisted OneDrive copy without downloading previously completed
   let imported = 0
   const client = { async call(method) {
     if (method === 'bookPage') return { books: [], total: 0 }
-    assert.equal(method, 'importOneDriveBook')
+    assert.equal(method, 'importManagedBook')
     return { id: 'book-' + ++imported, imported: true }
   } }
   const config = { profile, account: async () => account }

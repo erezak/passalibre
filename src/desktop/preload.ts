@@ -2,18 +2,7 @@
 const { contextBridge, ipcRenderer } = require('electron') as typeof import('electron')
 
 const api: import('../shared/contracts.js').DesktopApi = {
-  oneDriveIsConnected: () => ipcRenderer.invoke('onedrive-is-connected'),
-  oneDriveStatus: () => ipcRenderer.invoke('onedrive-status'),
-  oneDriveEndCopy: () => ipcRenderer.invoke('onedrive-end-copy'),
-  oneDriveResumeCopy: () => ipcRenderer.invoke('onedrive-resume-copy'),
-  oneDriveBackup: () => ipcRenderer.invoke('onedrive-backup'),
-  oneDriveConnect: () => ipcRenderer.invoke('onedrive-connect'),
-  oneDriveFolders: parent => ipcRenderer.invoke('onedrive-folders', parent),
-  oneDriveScanProgress: () => ipcRenderer.invoke('onedrive-scan-progress'),
-  oneDrivePreview: folder => ipcRenderer.invoke('onedrive-preview', folder),
-  oneDriveCopyProgress: () => ipcRenderer.invoke('onedrive-copy-progress'),
-  oneDriveCopyLocally: token => ipcRenderer.invoke('onedrive-copy-locally', token),
-  oneDriveDisconnect: () => ipcRenderer.invoke('onedrive-disconnect'),
+  pluginCall: (id, action, args) => ipcRenderer.invoke('official-plugin-call', id, action, args),
   communityPlugins: () => ipcRenderer.invoke('community-plugins'),
   setCommunityPluginsEnabled: enabled => ipcRenderer.invoke('set-community-plugins-enabled', enabled),
   installCommunityPlugin: () => ipcRenderer.invoke('install-community-plugin'),
