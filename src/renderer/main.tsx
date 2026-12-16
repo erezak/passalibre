@@ -981,8 +981,19 @@ function App({ api }: { api: DesktopApi }) {
     }
   }
 
+  function hardcoverDuplicate(book: BookDetails) {
+    if (!hardcoverEnabled || !book.hardcoverDuplicate) return null
+    const other = book.hardcoverDuplicate.otherBook
+    return <p className="hardcover-duplicate">Same Hardcover match as {other ?
+      <button type="button" className="text-button" onClick={() => {
+        updateTab({ selected: other.id })
+        showBookDetails(other.id)
+      }}><bdi>{other.title}{other.authors.length ? ` · ${other.authors.join(', ')}` : ''} · #{other.recordId}</bdi></button>
+      : 'an unidentified local entry. Run Hardcover sync again to refresh the match.'}</p>
+  }
+
   function bookActions(book: BookDetails, fullDetails = false) {
-    return <><InspectorBook key={`${activeTab.id}:${book.id}`} book={book}
+    return <>{hardcoverDuplicate(book)}<InspectorBook key={`${activeTab.id}:${book.id}`} book={book}
       open={format => void openBook(book, format)} save={metadata => saveBook(book.id, metadata)}
       read={fullDetails ? () => openReader(book) : undefined}
       showDetails={fullDetails ? undefined : () => showBookDetails(book.id)}
@@ -1210,6 +1221,7 @@ function App({ api }: { api: DesktopApi }) {
       <div className="workspace-footer">
         {coverFirst && !trashOpen && !checked && book && <div className="cover-selection" aria-label="Selected book actions" role="group">
           <strong dir="auto">{book.title}</strong>
+          {hardcoverDuplicate(book)}
           {book.formats.includes('epub') ? <button type="button" className="primary" aria-keyshortcuts="V"
             onClick={() => openReader(book)}>Read EPUB</button>
             : book.formats.includes('pdf') && <button type="button" className="primary" onClick={() => void openBook(book, 'pdf')}>Open PDF</button>}

@@ -193,18 +193,22 @@ export function createHardcoverBackground(host: HardcoverBackgroundHost, cadence
               for (const candidate of candidates) reserved.add(candidate.bookId)
               pending.push({ id: book.id, title: book.title, candidates, account: accountId, fingerprint: key })
               if (fields['match-status'] !== 'Needs review') {
-                await host.fields(book.id, { 'match-status': 'Needs review' })
+                await host.fields(book.id, { 'match-status': 'Needs review', 'duplicate-book-id': null })
                 revision++
               }
             } else {
-              await host.fields(book.id, { 'match-status': 'Not found', [stateField]: JSON.stringify({ missing: true, fingerprint: key }) })
+              await host.fields(book.id, { 'match-status': 'Not found', 'duplicate-book-id': null, [stateField]: JSON.stringify({ missing: true, fingerprint: key }) })
               revision++
             }
             continue
           }
         }
-        if (claimed.has(id) && claimed.get(id) !== book.id) {
-          await host.fields(book.id, { 'match-status': 'Duplicate match' })
+        const claimant = claimed.get(id)
+        if (claimant && claimant !== book.id) {
+          if (fields['match-status'] !== 'Duplicate match' || fields['duplicate-book-id'] !== claimant) {
+            await host.fields(book.id, { 'match-status': 'Duplicate match', 'duplicate-book-id': claimant })
+            revision++
+          }
           failures.push(`${book.title}: another local entry is already linked to this Hardcover book.`)
           continue
         }
@@ -212,22 +216,22 @@ export function createHardcoverBackground(host: HardcoverBackgroundHost, cadence
         const entry = shelf.get(id)
         if (!active || !await host.current(book) || !active) continue
         if (!saved.bookId) {
-          await host.fields(book.id, { 'match-status': 'Matched', [stateField]: JSON.stringify({ bookId: id }) })
+          await host.fields(book.id, { 'match-status': 'Matched', 'duplicate-book-id': null, [stateField]: JSON.stringify({ bookId: id }) })
         }
         choices.delete(book.id)
         if (!entry && saved.remote === undefined && !saved.removed) {
           const adding = localStatus ?? 'want-to-read'
-          await host.fields(book.id, { 'match-status': 'Matched', [stateField]: JSON.stringify({ bookId: id, local: localStatus, adding }) })
+          await host.fields(book.id, { 'match-status': 'Matched', 'duplicate-book-id': null, [stateField]: JSON.stringify({ bookId: id, local: localStatus, adding }) })
           if (!active) return
           const remoteStatusId = await remote.put(accountId, id, adding, { userBookId: null, statusId: null })
-          await host.fields(book.id, { 'match-status': 'Matched',
+          await host.fields(book.id, { 'match-status': 'Matched', 'duplicate-book-id': null,
             [stateField]: JSON.stringify({ bookId: id, local: localStatus, remote: remoteStatusId }) })
           revision++
           continue
         }
         if (!entry) {
           if (!saved.removed) {
-            await host.fields(book.id, { 'match-status': 'Removed from Hardcover',
+            await host.fields(book.id, { 'match-status': 'Removed from Hardcover', 'duplicate-book-id': null,
               [stateField]: JSON.stringify({ bookId: id, local: localStatus, remote: null, removed: true }) })
             revision++
           }
@@ -247,7 +251,7 @@ export function createHardcoverBackground(host: HardcoverBackgroundHost, cadence
         }
         const next = JSON.stringify({ bookId: id, local: resultingStatus, remote: remoteStatusId })
         if (fields[stateField] !== next || fields['match-status'] !== 'Matched') {
-          await host.fields(book.id, { 'match-status': 'Matched', [stateField]: next })
+          await host.fields(book.id, { 'match-status': 'Matched', 'duplicate-book-id': null, [stateField]: next })
           revision++
         }
       } catch (error) {
@@ -281,7 +285,7 @@ export function createHardcoverBackground(host: HardcoverBackgroundHost, cadence
           revision++
           const localStatus = entry.status === 'unsupported' ? null : entry.status
           if (localStatus) await host.apply(book, localStatus)
-          await host.fields(book.id, { 'match-status': 'Matched',
+          await host.fields(book.id, { 'match-status': 'Matched', 'duplicate-book-id': null,
             [stateField]: JSON.stringify({ bookId: entry.bookId, local: localStatus, remote: entry.statusId }) })
         } catch (error) {
           failures.push(`${entry.title}: ${error instanceof Error ? error.message : 'could not import'}`)
