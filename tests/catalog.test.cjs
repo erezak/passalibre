@@ -228,6 +228,13 @@ test('groups filtered pages by read status, primary author, and identifier prese
     ])
     deepEqual(customGroups.books.map(book => book.id), [reading.id, finished.id, unknown.id, wanted.id])
     deepEqual(catalog.getPluginBookFields(unknown.id, 'hardcover'), {})
+    catalog.setPluginBookFields(unknown.id, 'hardcover', { 'match-status': 'Duplicate match', 'duplicate-book-id': reading.id })
+    deepEqual(catalog.bookDetails(unknown.id).hardcoverDuplicate.otherBook, {
+      id: reading.id, title: reading.title, authors: reading.authors, recordId: reading.recordId,
+    })
+    catalog.moveBooksToTrash([reading.id])
+    deepEqual(catalog.bookDetails(unknown.id).hardcoverDuplicate, {})
+
 
   } finally {
     catalog.close()

@@ -719,7 +719,22 @@ export class Catalog {
   }
 
   bookDetails(id: string): BookDetails | null {
-    return this.readBookDetails(id, false)
+    const book = this.readBookDetails(id, false)
+    if (!book) return null
+    const fields = this.getPluginBookFields(id, 'hardcover')
+    if (fields['match-status'] !== 'Duplicate match') return book
+
+    const otherId = fields['duplicate-book-id']
+    const other = otherId && otherId !== id && bookIdPattern.test(otherId)
+      ? this.database.prepare(`
+        SELECT books.id, books.title, books.authors_json, book_record_ids.record_id
+        FROM books JOIN book_record_ids ON book_record_ids.book_id = books.id
+        WHERE books.id = ? AND books.trashed_at IS NULL
+      `).get(otherId) : undefined
+    book.hardcoverDuplicate = other ? { otherBook: {
+      id: String(other.id), title: String(other.title), authors: JSON.parse(String(other.authors_json)), recordId: Number(other.record_id),
+    } } : {}
+    return book
   }
 
   private readBookDetails(id: string, includeTrashed: boolean): BookDetails | null {

@@ -259,6 +259,7 @@ export interface Book extends Pick<BookMetadata, 'title' | 'authors'> {
 }
 
 export interface BookDetails extends Book {
+  hardcoverDuplicate?: { otherBook?: { id: string; title: string; authors: string[]; recordId: number } }
   trashedFormats?: BookFormat[]
   additional: AdditionalBookMetadata
   lastModified: string
