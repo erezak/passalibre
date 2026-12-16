@@ -1,6 +1,6 @@
 # Passalibre screenshot gallery
 
-These screenshots show the running Linux desktop app with an isolated library of twelve synthetic EPUBs. The books, covers, and reader text were created for this demonstration.
+These screenshots show Passalibre 0.1.3 running on Linux with an isolated library of twelve synthetic EPUBs. The books, covers, and reader text were created for this demonstration.
 
 ## Parchment (Light)
 
@@ -31,6 +31,10 @@ These screenshots show the running Linux desktop app with an isolated library of
 [![The Bookbinder theme uses a warm paper palette, copper controls, and a textured sidebar](community-bookbinder.webp)](community-bookbinder.webp)
 
 The capture script installs Bookbinder through the same declarative extension system available to users. Its sidebar reuses the texture from the Lamp-lit Library plugin.
+
+## Plugin directory
+
+[![Official plugins grouped by purpose in the Plugins dialog](plugins-dialog.webp)](plugins-dialog.webp)
 
 ## Reproduce these captures
 
