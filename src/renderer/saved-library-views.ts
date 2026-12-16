@@ -1,7 +1,8 @@
+import { restoreLibraryGroup } from '../shared/library-grouping'
 import { isBookSort, maxBookQueryLength, parseBookFilters } from '../shared/contracts'
 import type { LibraryTab } from './workspace-tabs'
 
-export type SavedLibraryView = Pick<LibraryTab, 'name' | 'query' | 'filters' | 'groupBySeries'> & Required<Pick<LibraryTab, 'view' | 'sort'>>
+export type SavedLibraryView = Pick<LibraryTab, 'name' | 'query' | 'filters' | 'groupBy'> & Required<Pick<LibraryTab, 'view' | 'sort'>>
 export const maxSavedViewName = 48
 export const maxSavedViews = 20
 const storageKey = 'passalibre.saved-library-views.v1'
@@ -25,8 +26,9 @@ export function loadSavedViews(): SavedLibraryView[] {
       if (!name || names.has(key)) continue
       try {
         const filters = parseBookFilters(record.filters)
+        const groupBy = restoreLibraryGroup(record.groupBy, record.groupBySeries)
         views.push({ name, query: record.query, filters: Object.keys(filters).length ? filters : undefined,
-          view: record.view, sort: record.sort, ...(record.groupBySeries === true && { groupBySeries: true }) })
+          view: record.view, sort: record.sort, ...(groupBy && { groupBy }) })
         names.add(key)
       } catch {
         continue

@@ -2,7 +2,7 @@ import { net, type Session } from 'electron'
 import { imageSize } from 'image-size'
 import { validateCoverImage } from '../library/epub.js'
 import type { BookDetails } from '../shared/contracts.js'
-import type { CoverCandidate, CoverDownloadResult } from '../shared/cover-download.js'
+import type { CoverCandidate, CoverDownloadResult, CoverProvider, CoverProviderRegistration, CoverQuery } from '../shared/cover-download.js'
 import { isBookIsbn, normalizeIsbn } from '../shared/metadata-lookup.js'
 
 const resultLimit = 10
@@ -15,7 +15,6 @@ const redirectStatuses = new Set([301, 302, 303, 307, 308])
 
 type Book = Pick<BookDetails, 'title' | 'authors' | 'additional'>
 type CoverFetch = (url: URL, options?: RequestInit) => Promise<Response>
-type CoverQuery = { isbn: string } | { title: string; authors: string[] }
 
 // Session.fetch rejects manual redirects without exposing the target. The lower-level
 // request uses the same proxy session and lets the provider code validate each hop.
@@ -47,6 +46,7 @@ export async function fetchCoverRedirect(session: Session, url: URL, init?: Requ
     request.on('error', fail)
     request.once('redirect', (status, _method, location) => {
       finish(new Response(null, { status, headers: { Location: location } }))
+      request.abort()
     })
     request.once('response', response => {
       response.on('error', fail)
@@ -95,20 +95,6 @@ function matchesBook(query: Extract<CoverQuery, { title: string }>, title: unkno
   const expected = [...new Set(query.authors.map(normalizedName))].sort()
   const actual = [...new Set(authors.map(normalizedName))].sort()
   return expected.length === actual.length && expected.every((name, index) => name === actual[index])
-}
-
-function isbnIdentity(isbn: string) {
-  // A 978 ISBN-13 and its ISBN-10 share their nine-digit book code.
-  return isbn.startsWith('978') && isbn.length === 13 ? isbn.slice(3, -1) : isbn.slice(0, -1)
-}
-
-function matchesIsbn(isbn: string, identifiers: unknown) {
-  return Array.isArray(identifiers) && identifiers.some(value => {
-    const identifier = record(value)
-    if (identifier?.type !== 'ISBN_10' && identifier?.type !== 'ISBN_13') return false
-    const normalized = typeof identifier.identifier === 'string' && normalizeIsbn(identifier.identifier)
-    return !!normalized && isbnIdentity(normalized) === isbnIdentity(isbn)
-  })
 }
 
 function queryForBook(book: Book): CoverQuery | undefined {
@@ -176,7 +162,7 @@ async function readMetadata(fetchCover: CoverFetch, url: URL, signal: AbortSigna
   const response = await request(fetchCover, url, signal, 'application/json')
   if (response.redirected || !response.ok || contentType(response) !== 'application/json') {
     cancelBody(response)
-    throw new Error('Invalid metadata response.')
+    throw new Error(response.status === 429 ? 'Rate limited' : response.ok ? 'Invalid response' : 'HTTP ' + response.status)
   }
   const bytes = await readBody(response, metadataLimit)
   const payload = record(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)))
@@ -253,48 +239,53 @@ async function openLibraryCover(fetchCover: CoverFetch, query: CoverQuery, signa
   return readImage(fetchCover, new URL('https://covers.openlibrary.org/b/' + key + '-L.jpg?default=false'), 'Open Library', signal)
 }
 
-async function googleBooksCover(fetchCover: CoverFetch, query: CoverQuery, signal: AbortSignal) {
-  const url = new URL('https://www.googleapis.com/books/v1/volumes')
-  const q = 'isbn' in query ? 'isbn:' + query.isbn :
-    `intitle:"${query.title.replace(/["\\]/g, ' ')}" inauthor:"${query.authors[0].replace(/["\\]/g, ' ')}"`
-  url.search = new URLSearchParams({
-    q, maxResults: String(resultLimit), printType: 'books',
-    fields: 'totalItems,items(id,volumeInfo(title,subtitle,authors,industryIdentifiers,imageLinks))',
-  }).toString()
-  const { items, totalItems } = await readMetadata(fetchCover, url, signal)
-  if (items === undefined && totalItems === 0) return undefined
-  if (!Array.isArray(items)) throw new Error('Invalid Google Books search results.')
-  const match = items.slice(0, resultLimit).map(record).find(volume => {
-    if (typeof volume?.id !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(volume.id)) return false
-    const info = record(volume.volumeInfo)
-    if (!record(info?.imageLinks) || !info) return false
-    if ('isbn' in query) return matchesIsbn(query.isbn, info.industryIdentifiers)
-    const fullTitle = typeof info.title === 'string' && typeof info.subtitle === 'string' ? info.title + ': ' + info.subtitle : undefined
-    return matchesBook(query, info.title, info.authors) || matchesBook(query, fullTitle, info.authors)
-  })
-  if (!match) return undefined
-  const cover = new URL('https://books.google.com/books/content')
-  cover.search = new URLSearchParams({ id: String(match.id), printsec: 'frontcover', img: '1', zoom: '1', source: 'gbs_api' }).toString()
-  return readImage(fetchCover, cover, 'Google Books', signal)
+async function collectImages(fetcher: CoverFetch, urls: URL[], source: string, signal: AbortSignal) {
+  const outcomes = await Promise.allSettled(urls.slice(0, 3).map(url => readImage(fetcher, url, source, signal)))
+  const images = outcomes.flatMap(outcome => outcome.status === 'fulfilled' && outcome.value ? [outcome.value] : [])
+  const failure = outcomes.find(outcome => outcome.status === 'rejected')
+  if (!images.length && failure?.status === 'rejected') throw failure.reason
+  return images
 }
 
-export async function findBookCovers(fetchMetadata: CoverFetch, book: Book): Promise<CoverDownloadResult> {
+async function pluginCovers(fetcher: CoverFetch, provider: CoverProvider, query: CoverQuery, signal: AbortSignal) {
+  const urls = await provider.search(query, signal)
+  const safe = [...new Set(urls.slice(0, 10))].flatMap(value => {
+    if (typeof value !== 'string' || value.length > 2048) return []
+    const url = URL.parse(value)
+    return url?.protocol === 'https:' && !url.port && !url.username && !url.password && !url.hash &&
+      provider.imageHosts.includes(url.hostname) ? [url] : []
+  })
+  return collectImages(fetcher, safe, provider.name, signal)
+}
+
+export async function findBookCovers(fetchMetadata: CoverFetch, book: Book, factories: readonly CoverProviderRegistration[] = []): Promise<CoverDownloadResult> {
   const result: CoverDownloadResult = { candidates: [], unavailable: [] }
   const query = queryForBook(book)
   if (!query) return result
 
-  const sources = ['Open Library', 'Google Books'] as const
   const controller = new AbortController()
   // Keep the timer referenced because Electron's network requests may leave Node idle.
   const timeout = setTimeout(() => controller.abort(), lookupTimeout)
   try {
+    const sources = ['Open Library', ...factories.map(provider => provider.name)]
     const outcomes = await Promise.allSettled([
       openLibraryCover(fetchMetadata, query, controller.signal),
-      googleBooksCover(fetchMetadata, query, controller.signal),
+      ...factories.map(async ({ load }) => {
+        const provider = await load((url, signal) => readMetadata(fetchMetadata, url, signal))
+        return pluginCovers(fetchMetadata, provider, query, controller.signal)
+      }),
     ])
     outcomes.forEach((outcome, index) => {
-      if (outcome.status === 'rejected') result.unavailable.push(sources[index])
-      else if (outcome.value) result.candidates.push(outcome.value)
+      if (outcome.status === 'rejected') {
+        const source = sources[index]
+        result.unavailable.push(source)
+        const detail = outcome.reason instanceof Error ? outcome.reason.message : ''
+        if (/^(Rate limited|Invalid response|HTTP [45]\d\d)$/.test(detail)) {
+          result.providerErrors ??= {}
+          result.providerErrors[source] = detail
+        }
+      }
+      else if (outcome.value) result.candidates.push(...(Array.isArray(outcome.value) ? outcome.value : [outcome.value]))
     })
   } finally {
     clearTimeout(timeout)

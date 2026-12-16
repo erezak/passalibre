@@ -8,10 +8,10 @@ const clientId = 'public-client-id'
 const issuer = 'https://api.hardcover.app'
 const makeTokens = (extra = {}) => Response.json({ token_type: 'Bearer', access_token: 'access-token', ...extra })
 
-function startOAuth(t, { useCustomCallback = true, fetcher = async () => makeTokens() } = {}) {
+function startOAuth(t, { useCustomCallback = true, readingStatusSync = false, fetcher = async () => makeTokens() } = {}) {
   const browser = Promise.withResolvers()
   const oauth = createHardcoverOAuth({ clientId, fetcher, openExternal: async url => browser.resolve(new URL(url)) })
-  const signIn = oauth.signIn(useCustomCallback)
+  const signIn = oauth.signIn(useCustomCallback, readingStatusSync)
   // Observe failures immediately while tests inspect the callback or wait for cancellation.
   void signIn.catch(() => {})
   t.after(() => oauth.cancel())
@@ -273,5 +273,66 @@ test('Hardcover refresh rotation is saved across restarts and a lost response ca
   assert.equal(Object.hasOwn(JSON.parse(stored), 'refresh'), false)
   clock.mock.mockImplementation(() => 120_000)
   assert.equal(await create().getCredential(), undefined)
+  assert.equal(requests, 3)
+})
+
+const syncScope = 'read:catalog read:me:content read:library write:library'
+
+test('Hardcover OAuth requires explicit consent and confirmed scopes for reading status sync', async t => {
+  const normal = startOAuth(t, { fetcher: async () => makeTokens({ scope: syncScope }) })
+  const normalAuth = await normal.opened
+  assert.equal(normalAuth.searchParams.get('scope'), 'read:catalog')
+  normal.oauth.acceptDeepLink(callback(normalAuth))
+  await normal.signIn
+  assert.equal(await normal.oauth.getReadingStatusCredential(), undefined)
+
+  const granted = startOAuth(t, { readingStatusSync: true, fetcher: async () => makeTokens({ scope: syncScope }) })
+  const authorization = await granted.opened
+  assert.equal(authorization.searchParams.get('scope'), syncScope)
+  granted.oauth.acceptDeepLink(callback(authorization))
+  await granted.signIn
+  assert.equal(await (await granted.oauth.getReadingStatusCredential())(), 'access-token')
+
+  for (const scope of ['read:catalog read:me:content read:library', undefined]) {
+    const clamped = startOAuth(t, { readingStatusSync: true, fetcher: async () => makeTokens({ scope }) })
+    clamped.oauth.acceptDeepLink(callback(await clamped.opened))
+    await assert.rejects(clamped.signIn, /did not grant reading status access/)
+    assert.equal(await clamped.oauth.getReadingStatusCredential(), undefined)
+  }
+})
+
+test('Hardcover resumes explicitly granted reading scopes across restarts and honors narrowed refresh scopes', async t => {
+  let stored
+  let requests = 0
+  const clock = t.mock.method(Date, 'now', () => 100_000)
+  const browser = Promise.withResolvers()
+  const create = () => createHardcoverOAuth({
+    clientId,
+    async openExternal(url) { browser.resolve(new URL(url)) },
+    store: {
+      async read() { return stored },
+      async write(value) { stored = value },
+      async clear() { stored = undefined },
+    },
+    async fetcher() {
+      requests++
+      return makeTokens({ access_token: 'access-' + requests, refresh_token: 'refresh-' + requests,
+        expires_in: 10, scope: requests === 1 ? syncScope : requests === 2 ? undefined : 'read:catalog' })
+    },
+  })
+  const original = create()
+  t.after(() => original.cancel())
+  const flow = original.signIn(true, true)
+  original.acceptDeepLink(callback(await browser.promise))
+  await flow
+  assert.equal(await (await create().getReadingStatusCredential())(), 'access-1')
+  clock.mock.mockImplementation(() => 109_500)
+  assert.equal(await (await create().getReadingStatusCredential())(), 'access-2')
+  const restored = create()
+  const syncCredential = await restored.getReadingStatusCredential()
+  clock.mock.mockImplementation(() => 119_000)
+  await assert.rejects(syncCredential(), /authorize reading status sync/i)
+  assert.equal(await restored.getReadingStatusCredential(), undefined)
+  assert.equal(await (await restored.getCredential())(), 'access-3')
   assert.equal(requests, 3)
 })

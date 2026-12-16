@@ -1,3 +1,4 @@
+import { parsePluginGrouping } from '../shared/library-grouping.js'
 import { createHash, randomUUID } from 'node:crypto'
 import { constants } from 'node:fs'
 import { lstat, mkdir, open, rename, rm } from 'node:fs/promises'
@@ -6,18 +7,20 @@ import { compileFunction } from 'node:vm'
 import { isOfficialPluginId, isOfficialThemePluginId, officialPlugins, officialThemeManifests, type OfficialPluginId,
   type OfficialPluginStatus, type OfficialThemePluginId } from '../shared/official-plugins.js'
 import { maxOfficialPluginBytes, officialPluginFormat, officialPluginModules, officialPluginPins, officialPluginRelease,
-  officialThemeFiles, previousOfficialPluginPins } from './official-plugin-catalog.js'
+  officialThemeFiles, previousOfficialPluginPins, officialPluginRuntimes } from './official-plugin-catalog.js'
 
 const releaseBase = 'https://github.com/erezak/passalibre/releases/download'
 const builtins = new Set([
   'node:crypto', 'node:fs', 'node:fs/promises', 'node:http', 'node:os',
-  'node:path', 'node:stream', 'node:stream/promises', 'node:util', 'node:net', 'node:tls',
+  'node:sqlite', 'node:timers/promises', 'node:path', 'node:stream', 'node:stream/promises', 'node:util', 'node:net', 'node:tls',
 ])
 
 // Keys match the imports relative to the desktop plugin source files.
 const hostModules = new Map([
   ['../android-tools.js', './android-tools.js'],
   ['../save-book-copy.js', './save-book-copy.js'],
+  ['../library/book-storage.js', '../library/book-storage.js'],
+  ['../shared/contracts.js', '../shared/contracts.js'],
   ['../../library/book-storage.js', '../library/book-storage.js'],
   ['../../library/booklane-editions.js', '../library/booklane-editions.js'],
   ['../../shared/booklane-progress.js', '../shared/booklane-progress.js'],
@@ -41,9 +44,10 @@ function verifiedPackage(bytes: Buffer, expectedId?: OfficialPluginId) {
     throw new Error('The official plugin package does not match this Passalibre release.')
   }
 
-  const { format, id: packageId, version, modules, files } = JSON.parse(bytes.toString('utf8'))
+  const { format, id: packageId, version, modules, files, view, groupBy } = JSON.parse(bytes.toString('utf8'))
   const isTheme = isOfficialThemePluginId(id)
-  const names = isTheme ? officialThemeFiles[id] : officialPluginModules[id]
+  const renderer = officialPluginRuntimes[id]?.renderer
+  const names = isTheme ? officialThemeFiles[id] : [...officialPluginModules[id], ...(renderer ? [renderer] : [])]
   const entries = isTheme ? files : modules
   if (format !== officialPluginFormat || packageId !== id || version !== officialPluginRelease(id) ||
       (isTheme ? modules : files) !== undefined || !entries || Array.isArray(entries) ||
@@ -51,7 +55,17 @@ function verifiedPackage(bytes: Buffer, expectedId?: OfficialPluginId) {
       !names.every(name => Object.hasOwn(entries, name) && typeof entries[name] === 'string')) {
     throw new Error('The official plugin package has an invalid manifest.')
   }
-  return { id, entries: new Map<string, string>(names.map(name => [name, entries[name]])) }
+  const text = (value: unknown, limit: number): value is string =>
+    typeof value === 'string' && value.length > 0 && value.length <= limit && !/[\x00-\x1f]/.test(value)
+  if (officialPluginRuntimes[id]?.renderer
+    ? !view || !text(view.actionLabel, 80) || !text(view.description, 240)
+    : view !== undefined) {
+    throw new Error('The official plugin package has an invalid workspace contribution.')
+  }
+  const grouping = groupBy === undefined ? undefined : parsePluginGrouping(groupBy)
+  return { id, groupBy: grouping,
+    view: view ? { actionLabel: view.actionLabel as string, description: view.description as string } : undefined,
+    entries: new Map<string, string>(names.map(name => [name, entries[name]])) }
 }
 
 async function readBoundedFile(file: string, limit: number) {
@@ -164,13 +178,15 @@ export function createOfficialPluginStore(profile: string, fetcher: typeof fetch
   async function status(id: OfficialPluginId): Promise<OfficialPluginStatus> {
     try {
       const { payload, enabled } = await readInstallationFile(id)
-      const previous = previousOfficialPluginPins[id]
-      if (previous && payload.length === previous.bytes &&
-          createHash('sha256').update(payload).digest('hex') === previous.sha256) {
+      const candidates = previousOfficialPluginPins[id]?.filter(pin => pin.bytes === payload.length)
+      const previous = candidates?.length
+        ? candidates.find(pin => pin.sha256 === createHash('sha256').update(payload).digest('hex'))
+        : undefined
+      if (previous) {
         return { id, installed: true, enabled, version: previous.version, updateAvailable: true }
       }
-      verifiedPackage(payload, id)
-      return installed(id, enabled)
+      const { view, groupBy } = verifiedPackage(payload, id)
+      return { ...installed(id, enabled), ...(view && { view }), ...(enabled && groupBy && { groupBy }) }
     } catch {
       return absent(id)
     }
@@ -196,12 +212,14 @@ export function createOfficialPluginStore(profile: string, fetcher: typeof fetch
   }
 
   async function installPackage(payload: Buffer, expectedId?: OfficialPluginId) {
-    const { id } = verifiedPackage(payload, expectedId)
+    const { id, view, groupBy } = verifiedPackage(payload, expectedId)
     const previous = await status(id)
-    return writeInstallation(id, payload, previous.installed ? previous.enabled : true)
+    const enabled = previous.installed ? previous.enabled : true
+    return { ...await writeInstallation(id, payload, enabled), ...(view && { view }), ...(enabled && groupBy && { groupBy }) }
   }
 
   return {
+    status,
     list: () => Promise.all(officialPlugins.map(plugin => status(plugin.id))),
     async install(id: OfficialPluginId) {
       requirePluginId(id)
@@ -210,11 +228,16 @@ export function createOfficialPluginStore(profile: string, fetcher: typeof fetch
     installFile(file: string) {
       return mutate(async () => installPackage(await readBoundedFile(file, maxOfficialPluginBytes)))
     },
+    installBundled(id: OfficialPluginId, bytes: Buffer) {
+      requirePluginId(id)
+      return mutate(async () => installPackage(bytes, id))
+    },
     async setEnabled(id: OfficialPluginId, enabled: boolean) {
       requirePluginId(id)
       return mutate(async () => {
-        const { payload } = await readInstallation(id)
-        return writeInstallation(id, payload, enabled)
+        const installation = await readInstallation(id)
+        const { view, groupBy } = installation.package
+        return { ...await writeInstallation(id, installation.payload, enabled), ...(view && { view }), ...(enabled && groupBy && { groupBy }) }
       })
     },
     async remove(id: OfficialPluginId) {
@@ -231,10 +254,21 @@ export function createOfficialPluginStore(profile: string, fetcher: typeof fetch
     },
     async load<T>(id: OfficialPluginId, filename: string): Promise<T> {
       requirePluginId(id)
+      if (filename === officialPluginRuntimes[id]?.renderer) throw new Error('Renderer modules cannot run in the desktop process.')
       if (isOfficialThemePluginId(id)) throw new Error('Theme plugins do not contain executable modules.')
       const installation = await readInstallation(id)
       if (!installation.enabled) throw new Error('Enable the official plugin before using it.')
-      return evaluatePluginModule(installation.package.entries, filename) as T
+      const { entries } = installation.package
+      const renderer = officialPluginRuntimes[id]?.renderer
+      if (renderer) entries.delete(renderer)
+      return evaluatePluginModule(entries, filename) as T
+    },
+    async readRenderer(id: OfficialPluginId, version: string) {
+      const entry = officialPluginRuntimes[id]?.renderer
+      if (!entry || version !== officialPluginRelease(id)) return undefined
+      const installation = await readInstallation(id)
+      if (!installation.enabled) return undefined
+      return installation.package.entries.get(entry)
     },
     async loadTheme(id: OfficialThemePluginId) {
       const installation = await readInstallation(id)

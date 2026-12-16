@@ -1,14 +1,34 @@
 # Passalibre MVP progress
 
+OneDrive v5 adds a background backup with a dedicated progress dialog, a status bar entry, and account-scoped resume checkpoints. Backups reuse one folder per library and keep its managed author and book paths.
+
+## OneDrive plugin
+
+Source builds can sign in to personal OneDrive, select a remote folder, detect a Calibre catalog, and preview a merge with local books. Choose Copy to import EPUB and PDF files into the local library’s managed author and title subfolders. The optional plugin saves sign-in and copy history, resumes interrupted jobs, shows failures by file, and backs up the active library to its OneDrive app folder. See the [OneDrive plugin guide](ONEDRIVE.md).
+
+## Community reading adapters and Hardcover status sync
+
+Current source builds add signed community adapters with global opt-in, per-plugin grants, and sandboxed reading event delivery. The official Hardcover plugin adds separate reading authorization and per-book status review and transfer. The updated Hardcover package installs through **Plugins** from the verified package shipped with the source build.
+
+## Reading dashboard
+
+Current source builds show Continue Reading, Want to Read, Reading, and Finished shelves. A successful built-in EPUB open records recency, and readers can set status in the library or mark a book finished in the reader.
+
 ## Library backup and restore
 
 Current source builds can back up the catalog, managed files, and portable reading and workspace state. Restore verifies the backup in a separate profile before offering to open it.
-
 
 ## Reflowable EPUB reader
 
 Current source builds render formatted chapters with images, tables, footnotes, and book-provided contents. Reading preferences are stored locally. The app keeps a chapter location when text reflows and falls back to extracted text for sections without supported rich content.
 
+## Hardcover background sync
+
+Current source builds can sync the Hardcover library after reading access is authorized. The plugin owns matching, checkpoints, status reconciliation, and the status-bar view. Group By can use namespaced plugin fields, including Hardcover match status.
+
+## Library grouping
+
+Current source builds group covers by read status, primary author, or series. The verified Hardcover package adds grouping by whether a book contains a Hardcover identifier. Group headers and pages share the same ordering and filtering, and older views saved with series grouping still open by series.
 
 ## Series grouping and order
 

@@ -1,7 +1,11 @@
+import type { PluginGrouping } from './library-grouping.js'
+
 export const officialPlugins = [
   { id: 'hardcover', name: 'Hardcover' },
+  { id: 'google-books', name: 'Google Books' },
   { id: 'android-folder-sync', name: 'Android Folder Sync' },
   { id: 'booklane', name: 'Booklane' },
+  { id: 'onedrive', name: 'OneDrive' },
   { id: 'copper-paper', name: 'Copper & Paper' },
   { id: 'lamp-lit-library', name: 'Lamp-lit Library' },
 ] as const
@@ -25,6 +29,8 @@ export interface OfficialPluginStatus {
   enabled: boolean
   version?: string
   updateAvailable?: boolean
+  groupBy?: PluginGrouping
+  view?: { actionLabel: string; description: string }
 }
 
 export function isOfficialPluginId(value: unknown): value is OfficialPluginId {

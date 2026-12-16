@@ -10,7 +10,7 @@ const assetTypes = {
   png: 'image/png',
 } as const
 
-export function serveRenderer(root: string) {
+export function serveRenderer(root: string, loadPlugin?: (id: string, version: string) => Promise<string | undefined>) {
   return async (request: Request): Promise<Response> => {
     const url = new URL(request.url)
     if (request.method !== 'GET' || url.protocol !== `${rendererScheme}:` || url.host !== 'app' ||
@@ -19,6 +19,18 @@ export function serveRenderer(root: string) {
     }
 
     const path = url.pathname
+    const plugin = /^\/official-plugins\/([a-z0-9-]+)\/([a-z0-9.-]+)\/ui\.js$/.exec(path)
+    if (plugin && loadPlugin) {
+      try {
+        const source = await loadPlugin(plugin[1], plugin[2])
+        if (source !== undefined) return new Response(source, { headers: {
+          'Content-Type': 'text/javascript', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store',
+        } })
+      } catch {
+        // Disabled or unverifiable packages do not expose renderer code.
+      }
+      return new Response(null, { status: 404 })
+    }
     const asset = /^\/assets\/[a-z0-9_-]+\.(js|css|png)$/i.exec(path)
     if (path !== '/index.html' && !asset) return new Response(null, { status: 404 })
     const type = asset ? assetTypes[asset[1].toLowerCase() as keyof typeof assetTypes] : 'text/html; charset=utf-8'

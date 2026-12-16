@@ -223,6 +223,8 @@ button:focus-visible, input:focus-visible, select:focus-visible, .divider:focus-
 .network-settings p { margin: 0; color: var(--muted); }
 .network-settings .metadata-error { color: var(--error); }
 .plugins-dialog { width: min(100% - 32px, 650px); }
+.official-plugin-category { border-top: 1px solid var(--border); padding-top: 12px; }
+.official-plugin-category h4 { margin: 0; color: var(--muted); }
 .official-plugin-list { list-style: none; margin: 0; padding: 0; }
 .official-plugin { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; }
 .official-plugin + .official-plugin { border-top: 1px solid var(--border); }
@@ -265,11 +267,16 @@ button:focus-visible, input:focus-visible, select:focus-visible, .divider:focus-
 .book-comments p + p { margin-top: 8px; }
 .book-comments pre { white-space: pre-wrap; }
 .plain-comments { white-space: pre-wrap; }
-.status { min-height: 27px; max-height: 90px; overflow: auto; border-top: 1px solid var(--border); padding: 5px 25px; color: var(--muted); font-size: 12px; background: var(--surface); overflow-wrap: anywhere; }
-.status[data-tone="error"] { color: var(--error); }
-.import-failures { margin-top: 3px; }
-.import-failures summary { cursor: pointer; width: fit-content; }
-.import-failures ul { margin: 4px 0; }
+.status { display: flex; align-items: center; gap: 12px; min-width: 0; height: 30px; padding-inline: clamp(8px, 3vw, 25px); border-top: 1px solid var(--border); color: var(--muted); font-size: 12px; background: var(--surface); white-space: nowrap; }
+.status-message { flex: 1 1 auto; min-width: min(60px, 20%); overflow: hidden; text-overflow: ellipsis; }
+.status[data-tone="error"] .status-message { color: var(--error); }
+.status-items { display: flex; flex: 0 1 auto; min-width: 0; overflow: auto hidden; scrollbar-width: none; }
+.status-items::-webkit-scrollbar { display: none; }
+.status-plugins { display: flex; flex: none; }
+.status-item { flex: none; padding: 2px 8px; color: inherit; font: inherit; line-height: 18px; white-space: nowrap; }
+button.status-item { cursor: pointer; background: transparent; border: 0; min-height: 0; text-decoration: underline; }
+button.status-item:focus-visible { outline-offset: -2px; }
+
 
 @media (max-width: 970px) {
   .sidebar { flex-basis: min(var(--sidebar-width), 23vw); }
@@ -442,5 +449,23 @@ button:focus-visible, input:focus-visible, select:focus-visible, .divider:focus-
 .reader-font-italic { font-style: italic; }
 .reader-font-oblique { font-style: oblique; }
 
+.reading-dashboard { width: min(52rem, calc(100vw - 2rem)); }
+.reading-shelves { display: flex; gap: 6px; flex-wrap: wrap; }
+.reading-shelves button[aria-pressed="true"] { background: var(--selection); border-color: var(--accent); }
+.reading-shelf-results { list-style: none; margin: 16px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: 8px; }
+.reading-shelf-book { width: 100%; height: 100%; display: flex; align-items: center; text-align: start; gap: 10px; }
+.reading-shelf-book .cover { width: 44px; flex: 0 0 44px; margin: 0; }
+.reading-shelf-book .cover-placeholder { opacity: .9; }
+.reading-shelf-book .cover-placeholder strong { display: none; }
+.reading-shelf-book > span:last-child { display: grid; gap: 3px; overflow-wrap: anywhere; }
+.reading-shelf-book small, .reading-shelf-book > span:last-child > span { color: var(--muted); font-size: 0.85em; }
+.reading-dashboard-range { align-self: center; }
+.reading-status { display: grid; gap: 5px; margin-top: 12px; }
+.hardcover-reading-trigger { margin-top: 8px; }
+.hardcover-reading-sync dl { display: grid; gap: 8px; margin: 16px 0; }
+.hardcover-reading-sync dl div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; }
+.hardcover-reading-sync dd { margin: 0; font-weight: 600; }
+.hardcover-reading-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.reader-status-message { align-self: center; }
 .library-backup-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .library-backup-result span { overflow-wrap: anywhere; }

@@ -1,7 +1,7 @@
 import { parentPort, workerData } from 'node:worker_threads'
 import { Catalog } from './catalog.js'
 
-export type Calls = Pick<Catalog, 'workspace' | 'createLibraryBackup' | 'restoreLibraryBackup' | 'bookPage' | 'bookFilterOptions' | 'seriesOrder' | 'saveSeriesOrder' | 'bookDetails' | 'editBook' | 'editBooks' | 'createBook' | 'attachBookFile' | 'replaceBookFile' | 'importBooks' | 'resolveImportDuplicate' | 'discardImportDuplicates' | 'importDeviceBook' | 'deviceTrashFingerprints' | 'importFolder' | 'original' | 'cover' | 'setBookCover' | 'applyDownloadedCover' | 'readEpubChapter' | 'readEpubAtPercentage' | 'matchBooklaneProgress' | 'booklaneSyncInventory' | 'booklaneSyncLocation' | 'importBooklaneSyncEpub' | 'epubExportSource' | 'preparePdfConversion' | 'attachConvertedPdf' | 'setTheme' | 'setOfficialThemes' | 'themeResource' | 'trashPage' | 'moveBooksToTrash' | 'restoreBooks' | 'moveBookFormatsToTrash' | 'restoreBookFormats'>
+export type Calls = Pick<Catalog, 'workspace' | 'backupLibraryId' | 'createLibraryBackup' | 'restoreLibraryBackup' | 'readingShelf' | 'setReadingStatus' | 'recordReadingOpen' | 'bookPage' | 'bookFilterOptions' | 'seriesOrder' | 'saveSeriesOrder' | 'bookDetails' | 'getPluginBookFields' | 'setPluginBookFields' | 'pluginBookInventory' | 'editBook' | 'editBooks' | 'createBook' | 'attachBookFile' | 'replaceBookFile' | 'importBooks' | 'resolveImportDuplicate' | 'discardImportDuplicates' | 'importDeviceBook' | 'importManagedBook' | 'deviceTrashFingerprints' | 'importFolder' | 'original' | 'cover' | 'setBookCover' | 'applyDownloadedCover' | 'readEpubChapter' | 'readEpubAtPercentage' | 'matchBooklaneProgress' | 'booklaneSyncInventory' | 'booklaneSyncLocation' | 'importBooklaneSyncEpub' | 'epubExportSource' | 'preparePdfConversion' | 'attachConvertedPdf' | 'setTheme' | 'setOfficialThemes' | 'themeResource' | 'trashPage' | 'mergeBooks' | 'moveBooksToTrash' | 'restoreBooks' | 'moveBookFormatsToTrash' | 'restoreBookFormats'>
 type Request = { [Key in keyof Calls]: { id: number; method: Key; args: Parameters<Calls[Key]> } }[keyof Calls]
 
 const port = parentPort
@@ -15,13 +15,20 @@ port.on('message', async (request: Request) => {
     let result: unknown
     switch (request.method) {
       case 'deviceTrashFingerprints': result = service.deviceTrashFingerprints(); break
+      case 'backupLibraryId': result = service.backupLibraryId(); break
       case 'createLibraryBackup': result = await service.createLibraryBackup(...request.args); break
       case 'restoreLibraryBackup': result = await service.restoreLibraryBackup(...request.args); break
       case 'workspace': result = service.workspace(); break
+      case 'getPluginBookFields': result = service.getPluginBookFields(...request.args); break;
+      case 'setPluginBookFields': result = service.setPluginBookFields(...request.args); break;
+      case 'pluginBookInventory': result = service.pluginBookInventory(...request.args); break;
       case 'bookPage': result = service.bookPage(...request.args); break
       case 'bookFilterOptions': result = service.bookFilterOptions(...request.args); break
       case 'seriesOrder': result = service.seriesOrder(...request.args); break
       case 'saveSeriesOrder': result = service.saveSeriesOrder(...request.args); break
+      case 'readingShelf': result = service.readingShelf(...request.args); break
+      case 'setReadingStatus': result = service.setReadingStatus(...request.args); break
+      case 'recordReadingOpen': result = service.recordReadingOpen(...request.args); break
       case 'trashPage': result = service.trashPage(...request.args); break
       case 'moveBooksToTrash': result = service.moveBooksToTrash(...request.args); break
       case 'restoreBooks': result = service.restoreBooks(...request.args); break
@@ -49,8 +56,10 @@ port.on('message', async (request: Request) => {
       case 'resolveImportDuplicate':
       case 'discardImportDuplicates':
       case 'importBooks':
+      case 'importManagedBook':
       case 'importDeviceBook':
       case 'importBooklaneSyncEpub':
+      case 'mergeBooks':
       case 'attachBookFile':
       case 'replaceBookFile':
       case 'importFolder': {
@@ -60,8 +69,10 @@ port.on('message', async (request: Request) => {
             case 'discardImportDuplicates': return service.discardImportDuplicates()
             case 'importBooks': return service.importBooks(...request.args)
             case 'importBooklaneSyncEpub': return service.importBooklaneSyncEpub(...request.args)
+            case 'importManagedBook': return service.importManagedBook(...request.args)
             case 'importDeviceBook': return service.importDeviceBook(...request.args)
             case 'importFolder': return service.importFolder(...request.args)
+            case 'mergeBooks': return service.mergeBooks(...request.args)
             case 'attachBookFile': return service.attachBookFile(...request.args)
             case 'replaceBookFile': return service.replaceBookFile(...request.args)
           }

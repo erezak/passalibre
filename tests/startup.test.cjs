@@ -46,6 +46,10 @@ test('the compiled preload exposes the IPC bridge without Node module globals', 
   await api.lookupBookMetadata(lookup)
   await api.isMetadataPluginConnected('hardcover')
   await api.connectMetadataPluginWithBrowser('hardcover')
+  await api.connectMetadataPluginWithBrowser('hardcover', true)
+  await api.isHardcoverReadingAuthorized()
+  await api.previewReadingSync('hardcover', 'one')
+  await api.applyReadingSync('hardcover', 'reading-token', 'pull')
   await api.cancelMetadataPluginSignIn('hardcover')
   await api.lookupPluginMetadata('hardcover', lookup)
   await api.disconnectMetadataPlugin('hardcover')
@@ -92,7 +96,9 @@ test('the compiled preload exposes the IPC bridge without Node module globals', 
     ['move-books-to-trash', ['one', 'two']], ['restore-books', ['two']], ['book-details', 'one'],
     ['edit-book', 'one', metadata], ['lookup-book-metadata', lookup],
     ['is-metadata-plugin-connected', 'hardcover'],
-    ['connect-metadata-plugin-with-browser', 'hardcover'], ['cancel-metadata-plugin-sign-in', 'hardcover'],
+    ['connect-metadata-plugin-with-browser', 'hardcover'], ['connect-metadata-plugin-with-browser', 'hardcover', true],
+    ['is-hardcover-reading-authorized'], ['preview-reading-sync', 'hardcover', 'one'],
+    ['apply-reading-sync', 'hardcover', 'reading-token', 'pull'], ['cancel-metadata-plugin-sign-in', 'hardcover'],
     ['lookup-plugin-metadata', 'hardcover', lookup], ['disconnect-metadata-plugin', 'hardcover'], ['get-network-proxy'],
     ['set-network-proxy', proxy], ['test-metadata-connection'], ['create-book', metadata],
     ['attach-book-file', 'one'], ['replace-book-file', 'one', 'epub'],
@@ -129,7 +135,7 @@ test('the workspace origin serves the built page and its assets with strict MIME
   ]) equal((await serve(new Request(url))).status, 404)
 })
 
-async function bootWorkspace(api, storage = new Map()) {
+async function bootWorkspace(api, storage = new Map(), pluginUi) {
   const serve = serveRenderer(join(__dirname, '../dist/renderer'))
   const html = await (await serve(new Request(rendererUrl))).text()
   const entry = /<script[^>]+src="([^"]+)"/.exec(html)
@@ -156,6 +162,14 @@ async function bootWorkspace(api, storage = new Map()) {
     const entryModule = new SourceTextModule(script, {
       context: dom.getInternalVMContext(),
       initializeImportMeta(meta) { meta.url = entryUrl },
+      async importModuleDynamically(specifier) {
+        equal(specifier, '/official-plugins/onedrive/onedrive-v5/ui.js')
+        ok(pluginUi)
+        const module = new SourceTextModule(pluginUi, { context: dom.getInternalVMContext() })
+        await module.link(dependency => { throw new Error(`Unexpected plugin dependency: ${dependency}`) })
+        await module.evaluate()
+        return module
+      },
     })
     await entryModule.link(specifier => { throw new Error(`Unexpected renderer dependency: ${specifier}`) })
     await entryModule.evaluate()
@@ -178,6 +192,12 @@ async function until(assertion) {
 function workspaceFixture(books = []) {
   const withFormats = book => ({ formats: ['epub'], ...book })
   return {
+    async communityPlugins() {
+      return { enabled: false, plugins: [] }
+    },
+    async isHardcoverReadingAuthorized() {
+      return false
+    },
     async discoverBooklane() {
       return []
     },
@@ -801,16 +821,18 @@ test('a separate Plugins dialog lists official downloads and preserves opt-in ac
     await click('Plugins')
     await until(() => {
       const dialog = query('.plugins-dialog')
-      match(dialog?.querySelector('.dialog-heading p')?.textContent ?? '', /Official plugins from Booklane Labs/)
+      match(dialog?.querySelector('.dialog-heading p')?.textContent ?? '', /Install optional themes, integrations, and community plugins/)
       deepEqual([...dialog.querySelectorAll('.official-plugin strong')].map(item => item.textContent),
-        ['Hardcover', 'Android Folder Sync', 'Booklane', 'Copper & Paper', 'Lamp-lit Library'])
+        ['Hardcover', 'Google Books', 'Android Folder Sync', 'Booklane', 'OneDrive', 'Copper & Paper', 'Lamp-lit Library'])
+      deepEqual([...dialog.querySelectorAll('.official-plugin-category h4')].map(item => item.textContent),
+        ['Metadata and covers', 'Sync and storage', 'Themes'])
       ok(dialog.querySelector('.dialog-actions button'))
     })
     equal(Boolean(button('Hardcover settings…')), false)
     equal(Boolean(button('Android Folder Sync…')), false)
     equal(Boolean(button('Booklane…')), false)
     deepEqual(changes, [])
-    await click('Install from file…')
+    await click('Install official plugin from file…')
     await until(() => deepEqual(changes, [['install-file']]))
 
     await click('Install Booklane')
@@ -845,6 +867,74 @@ test('a separate Plugins dialog lists official downloads and preserves opt-in ac
       ['enable', 'booklane', true], ['remove', 'booklane'],
       ['install', 'android-folder-sync'], ['enable', 'android-folder-sync', false],
       ['install', 'hardcover'], ['enable', 'hardcover', false]])
+  } finally {
+    window.close()
+  }
+})
+
+test('community plugin settings explicitly disclose permissions before enabling an installed plugin', async () => {
+  const api = workspaceFixture()
+  const calls = []
+  const community = { enabled: false, plugins: [] }
+  const plugin = {
+    id: `community:${'a'.repeat(64)}:reading-adapter`, name: 'Reading Adapter', version: '1.0.0',
+    publisher: 'a'.repeat(64), revision: 'b'.repeat(64), endpoint: 'https://example.com/reading',
+    events: ['status-changed'], fields: ['title', 'status'], enabled: false,
+  }
+  api.officialPlugins = async () => []
+  api.communityPlugins = async () => structuredClone(community)
+  api.setCommunityPluginsEnabled = async enabled => {
+    calls.push(['global', enabled])
+    community.enabled = enabled
+  }
+  api.installCommunityPlugin = async () => {
+    calls.push(['install'])
+    community.plugins = [{ ...plugin }]
+  }
+  api.setCommunityPluginEnabled = async (id, revision, enabled) => {
+    calls.push(['plugin', id, revision, enabled])
+    community.plugins[0].enabled = enabled
+  }
+  api.removeCommunityPlugin = async id => {
+    calls.push(['remove', id])
+    community.plugins = []
+  }
+  const window = await bootWorkspace(api)
+  const button = name => [...window.document.querySelectorAll('button')].find(element =>
+    (element.getAttribute('aria-label') || element.textContent.trim()) === name)
+  async function click(name) {
+    const action = await until(() => {
+      equal(button(name)?.disabled, false)
+      return button(name)
+    })
+    action.click()
+  }
+  try {
+    await click('Plugins')
+    await until(() => equal(button('Turn on community plugins')?.disabled, false))
+    equal(Boolean(button('Install community plugin from file…')), false)
+    deepEqual(calls, [])
+
+    await click('Turn on community plugins')
+    await click('Install community plugin from file…')
+    await click('Enable Reading Adapter')
+    const section = window.document.querySelector('[aria-labelledby=community-plugins-heading]')
+    await until(() => match(section?.textContent ?? '', /Allow Reading Adapter to send title, reading status.*when a reading status changes/))
+    match(section.textContent, /https:\/\/example.com\/reading/)
+    deepEqual(calls, [['global', true], ['install']])
+    await click('Cancel')
+    await until(() => equal(Boolean(button('Allow and enable')), false))
+    await click('Enable Reading Adapter')
+    await click('Allow and enable')
+    await until(() => equal(button('Disable Reading Adapter')?.disabled, false))
+    deepEqual(calls.at(-1), ['plugin', plugin.id, plugin.revision, true])
+
+    await click('Turn off community plugins')
+    await until(() => match(section.textContent, /Paused/))
+    equal(Boolean(button('Disable Reading Adapter')), false)
+    await click('Remove Reading Adapter')
+    await until(() => equal(Boolean(button('Remove Reading Adapter')), false))
+    deepEqual(calls.slice(-2), [['global', false], ['remove', plugin.id]])
   } finally {
     window.close()
   }
@@ -1224,6 +1314,87 @@ test('the enabled Hardcover plugin connects explicitly and reuses metadata revie
   }
 })
 
+test('Hardcover reading status reviews before applying a direction and refreshes the local status after pull', async () => {
+  const book = { id: '1', title: 'The Folio', authors: ['Ada Grove'], importedAt: '2026-01-01',
+    readingStatus: 'reading', additional: { identifiers: [{ type: 'isbn', value: '9780140328721' }] } }
+  const api = workspaceFixture([book])
+  api.officialPlugins = async () => [{ id: 'hardcover', installed: true, enabled: true }]
+  const calls = []
+  let remoteStatus = 'finished'
+  let authorized = true
+  api.isMetadataPluginConnected = async id => {
+    equal(id, 'hardcover')
+    return true
+  }
+  api.isHardcoverReadingAuthorized = async () => authorized
+  api.connectMetadataPluginWithBrowser = async (id, authorizeReading) => {
+    calls.push(['authorize', id, authorizeReading])
+    authorized = true
+  }
+  api.previewReadingSync = async (service, id) => {
+    calls.push(['preview', service, id])
+    if (!authorized) throw new Error('Authorize reading status sync in Hardcover settings first.')
+    return { token: 'test-token', localStatus: book.readingStatus, remoteStatus, remoteTitle: 'Hardcover edition' }
+  }
+  api.applyReadingSync = async (service, token, direction) => {
+    calls.push(['apply', service, token, direction])
+    if (direction === 'pull') {
+      book.readingStatus = remoteStatus
+      return api.bookDetails(book.id)
+    }
+    return null
+  }
+
+  const window = await bootWorkspace(api)
+  const query = selector => window.document.querySelector(selector)
+  const button = (name, scope = window.document) => [...scope.querySelectorAll('button')]
+    .find(item => item.textContent.trim() === name)
+  const dialog = () => query('.hardcover-reading-sync')
+  try {
+    await until(() => ok(query('.book-tile')))
+    query('.book-tile').click()
+    await until(() => ok(button('Review Hardcover status…')))
+    deepEqual(calls, [])
+    button('Review Hardcover status…').click()
+    await until(() => ok(button('Copy to Passalibre', dialog())))
+    match(dialog().textContent, /Hardcover edition/)
+    deepEqual([...dialog().querySelectorAll('dd')].map(node => node.textContent), ['Reading', 'Finished'])
+    deepEqual(calls, [['preview', 'hardcover', '1']])
+    button('Copy to Passalibre', dialog()).click()
+    await until(() => equal(query('.reading-status select').value, 'finished'))
+    await until(() => equal(Boolean(dialog()), false))
+    deepEqual(calls.at(-1), ['apply', 'hardcover', 'test-token', 'pull'])
+
+    remoteStatus = 'unsupported'
+    button('Review Hardcover status…').click()
+    await until(() => equal(button('Send to Hardcover', dialog())?.disabled, true))
+    equal(button('Copy to Passalibre', dialog()).disabled, true)
+    button('Close', dialog()).click()
+    await until(() => equal(Boolean(dialog()), false))
+    equal(calls.length, 3)
+
+    remoteStatus = null
+    button('Review Hardcover status…').click()
+    await until(() => equal(button('Copy to Passalibre', dialog())?.disabled, true))
+    button('Send to Hardcover', dialog()).click()
+    await until(() => equal(Boolean(dialog()), false))
+    deepEqual(calls.at(-1), ['apply', 'hardcover', 'test-token', 'push'])
+    equal(query('.reading-status select').value, 'finished')
+
+    authorized = false
+    button('Review Hardcover status…').click()
+    await until(() => ok(button('Hardcover settings…', dialog())))
+    button('Hardcover settings…', dialog()).click()
+    await until(() => equal(button('Authorize reading status sync')?.disabled, false))
+    equal(authorized, false)
+    button('Authorize reading status sync').click()
+    await until(() => match(query('dialog[open] [role=status]')?.textContent ?? '', /Reading status access authorized/))
+    deepEqual(calls.at(-1), ['authorize', 'hardcover', true])
+  } finally {
+    window.close()
+  }
+})
+
 test('Hardcover settings start, cancel, and finish browser sign-in', async () => {
   const api = workspaceFixture()
   api.officialPlugins = async () => [{ id: 'hardcover', installed: true, enabled: true }]
@@ -1295,9 +1466,10 @@ test('manual imports ask which library entry to use and retain earlier import fa
     await until(() => match(query('.status').textContent, /Replaced EPUB/))
     equal(Boolean(query('.import-review')), false)
     deepEqual(decisions, [['review-one', 'replace', book.id]])
-    equal(query('.status summary')?.textContent, 'View import failures')
-    query('.status summary').click()
-    await until(() => match(query('.status details')?.textContent ?? '', /broken[.]epub/))
+    equal(button('View import failures').closest('footer')?.className, 'status')
+    button('View import failures').click()
+    await until(() => match(query('dialog[open]')?.textContent ?? '', /broken[.]epub/))
+    equal(query('dialog[open]').closest('.status'), null)
   } finally {
     window.close()
   }
@@ -1668,4 +1840,127 @@ test('theme protocol serves only known stylesheet and image routes', async () =>
     ['examples.lamp-lit.theme', undefined],
     ['examples.lamp-lit.theme', 'paper.png'],
   ])
+})
+
+async function bootOneDriveWorkspace(api) {
+  const payload = JSON.parse(await readFile(join(__dirname, '../release/plugins/onedrive.passalibre-plugin.json'), 'utf8'))
+  api.officialPlugins = async () => [{ id: 'onedrive', installed: true, enabled: true,
+    version: payload.version, view: payload.view }]
+  api.pluginCall = (id, action, args) => {
+    equal(id, 'onedrive')
+    return api['oneDrive' + action[0].toUpperCase() + action.slice(1)](...args)
+  }
+  return bootWorkspace(api, new Map(), payload.modules['ui.js'])
+}
+
+test('selecting a OneDrive folder closes the dialog and the status bar reopens the review', async () => {
+  const api = workspaceFixture()
+  const preview = Promise.withResolvers()
+  const copy = Promise.withResolvers()
+  api.oneDriveCopyProgress = async () => ({ total: 14, copied: 5, existing: 1, skipped: 1, failed: 0 })
+
+  api.oneDriveIsConnected = async () => false
+  api.oneDriveStatus = async () => ({ current: null, history: [] })
+  api.oneDriveConnect = async () => {}
+  api.oneDriveFolders = async parent => parent ? [] : [{ id: 'collection', name: 'Books' }]
+  api.oneDrivePreview = id => {
+    equal(id, 'collection')
+    return preview.promise
+  }
+  api.oneDriveScanProgress = async () => ({ phase: 'scanning', foldersScanned: 5, filesFound: 14 })
+  api.oneDriveCopyLocally = async token => {
+    equal(token, 'review')
+    return copy.promise
+  }
+  const window = await bootOneDriveWorkspace(api)
+  const button = text => [...window.document.querySelectorAll('button')].find(item => item.textContent.trim() === text)
+  async function click(text) {
+    const control = await until(() => {
+      const item = button(text)
+      equal(item?.disabled, false)
+      return item
+    })
+    control.click()
+  }
+  try {
+    await click('Plugins')
+    await click('OneDrive library…')
+    await click('Sign in to OneDrive')
+    await click('Books')
+    await click('Select this folder')
+    await until(() => {
+      equal(window.document.querySelector('dialog[open]'), null)
+      match(window.document.querySelector('footer .status-plugins .status-item')?.textContent ?? '', /5 folders scanned.*14 files found/)
+    })
+    preview.resolve({ token: 'review', folder: 'Books', calibre: true, remoteFiles: 14,
+      localFiles: 1, skipped: 0, possibleMatches: [] })
+    await click('OneDrive · Ready to review')
+    await until(() => match(window.document.querySelector('dialog[open]')?.textContent ?? '', /Review the merge/))
+    equal(button('Copy to OneDrive'), undefined)
+    await click('Copy')
+    await until(() => equal(window.document.querySelector('dialog[open]'), null))
+    await click('OneDrive · 7 / 14 files processed')
+    await until(() => {
+      const progress = window.document.querySelector('dialog[open] progress[aria-label="OneDrive copy progress"]')
+      equal(progress?.value, 7)
+      equal(progress?.max, 14)
+    })
+    await click('Hide')
+    copy.resolve({ books: 1, files: 1, folder: 'your Passalibre library' })
+    await click('OneDrive · Copy complete')
+    await until(() => match(window.document.querySelector('dialog[open]')?.textContent ?? '', /Copy complete/))
+  } finally {
+    preview.resolve()
+    copy.resolve()
+    window.close()
+  }
+})
+
+test('OneDrive restores a paused job and offers resume and local library backup', async () => {
+  const api = workspaceFixture()
+  api.oneDriveIsConnected = async () => true
+  api.oneDriveFolders = async () => []
+  const failure = { file: 'Example.epub', stage: 'download', reason: 'Connection interrupted' }
+  const job = { id: 'job-id', folder: 'Cloud Books', state: 'paused', total: 2, copied: 1,
+    existing: 0, skipped: 0, failed: 1, failures: [failure], startedAt: '2026-12-14', updatedAt: '2026-12-14' }
+  let resumed = false
+  api.oneDriveStatus = async () => resumed
+    ? { current: null, history: [{ ...job, state: 'completed', copied: 2, failed: 0, failures: [] }] }
+    : { current: job, history: [] }
+  api.oneDriveResumeCopy = async () => {
+    resumed = true
+    return { books: 2, files: 2, folder: 'Passalibre' }
+  }
+  let backup = null
+  api.oneDriveBackupStatus = async () => backup
+  api.oneDriveBackup = async () => (backup = { state: 'running', total: 2, processed: 1, uploaded: 1, reused: 0,
+    currentFile: 'books/Author/Title/book.epub' })
+  api.oneDrivePauseBackup = async () => { backup = { ...backup, state: 'paused' } }
+  api.oneDriveResumeBackup = async () => (backup = { ...backup, state: 'completed', processed: 2, uploaded: 1, reused: 1 })
+  const window = await bootOneDriveWorkspace(api)
+  async function click(text) {
+    const control = await until(() => {
+      const match = [...window.document.querySelectorAll('button')].find(item => item.textContent.trim() === text)
+      equal(match?.disabled, false)
+      return match
+    })
+    control.click()
+  }
+  try {
+    await click('OneDrive · Copy can be resumed')
+    const dialog = () => window.document.querySelector('dialog[open]')
+    await until(() => match(dialog()?.textContent ?? '', /Example\.epub.*Download.*Connection interrupted/))
+    await click('Resume copy')
+    await click('OneDrive · Copy complete')
+    await click('Back up local library to OneDrive')
+    await until(() => match(dialog()?.textContent ?? '', /books\/Author\/Title\/book\.epub/))
+    await click('Hide')
+    await until(() => equal(dialog(), null))
+    await click('OneDrive backup · 1 / 2 files')
+    await click('Pause')
+    await click('Resume backup')
+    await until(() => match(dialog()?.textContent ?? '', /2 \/ 2 files verified/))
+  } finally {
+    window.close()
+  }
 })

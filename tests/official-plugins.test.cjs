@@ -30,6 +30,8 @@ test('official packages install on demand, verify before loading and persist exp
 
   assert.deepEqual(await store.install('hardcover'), {
     id: 'hardcover', installed: true, enabled: true, version: officialPluginRelease('hardcover'),
+    groupBy: { label: 'Hardcover match', field: 'match-status' },
+    view: { actionLabel: 'Hardcover sync…', description: 'Review background reading sync and choose between matching books.' },
   })
   assert.deepEqual(downloads, [
     `https://github.com/erezak/passalibre/releases/download/${officialPluginRelease('hardcover')}/hardcover.passalibre-plugin.json`,
@@ -37,12 +39,15 @@ test('official packages install on demand, verify before loading and persist exp
   assert.equal(typeof (await store.load('hardcover', 'hardcover.js')).createHardcoverPlugin, 'function')
   await assert.rejects(store.load('hardcover', '../main.js'), /Unknown official plugin module/)
 
-  await store.setEnabled('hardcover', false)
+  assert.equal((await store.setEnabled('hardcover', false)).groupBy, undefined)
   const reopened = createOfficialPluginStore(profile)
   await assert.rejects(reopened.load('hardcover', 'hardcover.js'), /Enable/)
   assert.equal((await reopened.list())[0].enabled, false)
   assert.equal((await reopened.installFile(packageFile('hardcover'))).enabled, false)
-  await reopened.setEnabled('hardcover', true)
+  const grouping = { label: 'Hardcover match', field: 'match-status' }
+  assert.equal((await reopened.status('hardcover')).groupBy, undefined)
+  assert.deepEqual((await reopened.setEnabled('hardcover', true)).groupBy, grouping)
+  assert.deepEqual((await reopened.status('hardcover')).groupBy, grouping)
 
   const installation = join(profile, 'official-plugins', 'hardcover.plugin')
   const installedBytes = await readFile(installation)
@@ -83,6 +88,7 @@ test('official plugin downloads reject altered and oversized payloads before rep
   await assert.rejects(store.install('hardcover'), /exceeded its expected size/)
   assert.deepEqual((await store.list())[0], {
     id: 'hardcover', installed: true, enabled: false, version: officialPluginRelease('hardcover'),
+    view: { actionLabel: 'Hardcover sync…', description: 'Review background reading sync and choose between matching books.' },
   })
 })
 
@@ -156,4 +162,42 @@ test('the published older Lamp-lit package is updateable but never loaded or acc
   altered[altered.length - 1] ^= 1
   await writeFile(file, altered)
   assert.deepEqual(await status(), { id, installed: false, enabled: false })
+})
+
+test('OneDrive loads only from its installed and verified official package', async t => {
+  const profile = await profileFor(t)
+  const store = createOfficialPluginStore(profile)
+  await assert.rejects(store.load('onedrive', 'onedrive-plugin.js'))
+  await store.installFile(packageFile('onedrive'))
+  const { createOneDrivePlugin } = await store.load('onedrive', 'onedrive-plugin.js')
+  const plugin = createOneDrivePlugin({
+    profile, clientId: '1931b802-8635-41de-887f-cc6638229884', client: {},
+    fetcher: async () => { throw new Error('Unexpected network request') },
+    openExternal: async () => {}, resolveRedirect: async () => '',
+    encryption: { async encrypt(text) { return Buffer.from(text) }, async decrypt(bytes) { return String(bytes) } },
+  })
+  assert.equal(await plugin.isConnected(), false)
+  assert.deepEqual(await plugin.status(), { current: null, history: [] })
+  await store.setEnabled('onedrive', false)
+  await assert.rejects(store.load('onedrive', 'onedrive-plugin.js'), /Enable/)
+})
+
+test('OneDrive workspace assets are served from enabled verified packages only', async t => {
+  const { serveRenderer } = require('../dist/desktop/desktop/renderer-protocol.js')
+  const profile = await profileFor(t)
+  const store = createOfficialPluginStore(profile)
+  const serve = serveRenderer(profile, (id, version) => store.readRenderer(id, version))
+  const url = 'passalibre-app://app/official-plugins/onedrive/onedrive-v5/ui.js'
+  const read = async path => serve(new Request(path))
+  assert.equal((await read(url)).status, 404)
+  const installed = await store.installFile(packageFile('onedrive'))
+  assert.equal(installed.view.actionLabel, 'OneDrive library…')
+  const response = await read(url)
+  assert.equal(response.status, 200)
+  assert.equal(response.headers.get('content-type'), 'text/javascript')
+  assert.match(await response.text(), /createPluginView/)
+  assert.equal((await read(url.replace('v5', 'v4'))).status, 404)
+  await assert.rejects(store.load('onedrive', 'ui.js'), /cannot run in the desktop process/)
+  await store.setEnabled('onedrive', false)
+  assert.equal((await read(url)).status, 404)
 })

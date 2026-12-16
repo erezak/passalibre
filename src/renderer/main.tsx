@@ -1,7 +1,11 @@
+import { createPortal } from 'react-dom'
+import { StatusBar, StatusItem } from './status-bar'
+import type { CommunityPluginSettings } from '../shared/community-plugins'
+import { isBuiltInLibraryGroup, isLibraryGroup, libraryGroups } from '../shared/library-grouping'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { bookPageSize, defaultBookSort, isBookSort, legacyLibraryMessage, maxTrashBatch, themeColorNames,
-  type Book, type BookDetails, type BookExportOptions, type BookFilterField, type BookFilters, type BookFormat, type BookMetadata, type BookPage, type BookSort, type DesktopApi, type ExtensionCommand, type ImportDuplicate, type ImportDuplicateAction, type ImportResult, type Theme, type Workspace } from '../shared/contracts'
+  type Book, type BookDetails, type BookExportOptions, type BookFilterField, type BookFilters, type BookFormat, type BookMetadata, type BookPage, type BookSort, type DesktopApi, type ExtensionCommand, type ImportDuplicate, type ImportDuplicateAction, type ImportResult, type ReadingStatus, type Theme, type Workspace } from '../shared/contracts'
 import icon from '../../resources/branding/icon.png'
 import './style.css'
 import { MetadataDetails, MetadataEditor } from './metadata-editor'
@@ -11,6 +15,9 @@ import { EpubReader } from './epub-reader'
 import { BulkMetadata } from './bulk-metadata'
 import { BookConversion } from './book-conversion'
 import type { BulkMetadataChange } from '../shared/bulk-metadata'
+import { ReadingDashboard, ReadingStatusSelect } from './reading-dashboard'
+import { HardcoverReadingSync } from './hardcover-reading-sync'
+import { canLoadOfficialPluginView, OfficialPluginViews } from './official-plugin-views'
 import { LibraryBackup, loadRestoredWorkspace } from './library-backup'
 import { NetworkSettings } from './network-settings'
 import { PluginsDialog } from './plugins-dialog'
@@ -131,10 +138,14 @@ function FolderImport({ disabled, pick }: { disabled: boolean; pick: (recursive:
 
 function OperationFailures({ failures, operation }: { failures: ImportResult['failures']; operation: 'import' | 'export' }) {
   const [open, setOpen] = useState(false)
-  return <details className="import-failures" onToggle={event => setOpen(event.currentTarget.open)}>
-    <summary>View {operation} failures</summary>
-    {open && <ul>{failures.map(({ name, reason }, index) => <li key={index}>{name} · {reason}</li>)}</ul>}
-  </details>
+  return <>
+    <StatusItem label={`View ${operation} failures`} onActivate={() => setOpen(true)} />
+    {open && createPortal(<WorkspaceDialog title={operation === 'export' ? 'Export failures' : 'Import failures'}
+      close={() => setOpen(false)} actions={<button type="button" className="outline" data-dialog-focus
+        onClick={() => setOpen(false)}>Close</button>}>
+      <ul>{failures.map(({ name, reason }, index) => <li key={index}>{name} · {reason}</li>)}</ul>
+    </WorkspaceDialog>, document.body)}
+  </>
 }
 
 function ExportSelection({ disabled, start }: {
@@ -393,18 +404,25 @@ function App({ api }: { api: DesktopApi }) {
   const [trashOpen, setTrashOpen] = useState(false)
   const [checked, setChecked] = useState<Set<string>>()
   const [trashBusy, setTrashBusy] = useState(false)
+  const [mergePreview, setMergePreview] = useState<{ keep: BookDetails; duplicate: BookDetails }>()
+  async function previewMerge(ids: string[]) {
+    setNotice(undefined)
+    const [first, second] = await Promise.all(ids.map(id => api.bookDetails(id))).catch(() => [])
+    if (!first || !second) {
+      setNotice({ tone: 'error', text: 'Could not load both entries. Select the books again.' })
+      return
+    }
+    setMergePreview({ keep: first, duplicate: second })
+  }
   const trashMutation = useRef(false)
   const [importReview, setImportReview] = useState<ImportDuplicate[]>([])
   const [notice, setNotice] = useState<{ tone: 'normal' | 'error'; text: string; failures?: ImportResult['failures']; operation?: 'export' }>()
   const [refresh, setRefresh] = useState(0)
-  const grouped = view === 'covers' && activeTab.groupBySeries === true
-  const pageSort = grouped ? 'series' : sort
-  const pageKey = JSON.stringify([pageSort, query, filters])
-  const page = results?.revision === refresh ? results.pages.get(pageKey) : undefined
-  const searchFailed = failedSearch?.key === pageKey && failedSearch.revision === refresh
   const [selection, setSelection] = useState<BookDetails | null>(null)
   const [detailsId, setDetailsId] = useState<string>()
-  const [reader, setReader] = useState<{ id: string; title?: string }>()
+  const [readingOpen, setReadingOpen] = useState(false)
+  const [hardcoverReadingBook, setHardcoverReadingBook] = useState<Pick<Book, 'id' | 'title'>>()
+  const [reader, setReader] = useState<{ id: string; title?: string; finished?: boolean }>()
   const [downloadTarget, setDownloadTarget] = useState<BookDetails>()
   const [coverTarget, setCoverTarget] = useState<BookDetails>()
   const [conversionTarget, setConversionTarget] = useState<BookDetails>()
@@ -413,24 +431,63 @@ function App({ api }: { api: DesktopApi }) {
   const [pluginsOpen, setPluginsOpen] = useState(false)
   const [backupOpen, setBackupOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [statusTarget, setStatusTarget] = useState<HTMLDivElement | null>(null)
+  const [activePluginView, setActivePluginView] = useState<OfficialPluginId>()
+  const showPluginView = useCallback((id: OfficialPluginId) => {
+    setPluginsOpen(false)
+    setActivePluginView(id)
+  }, [])
+  const closePluginView = useCallback((id: OfficialPluginId) => {
+    setActivePluginView(current => current === id ? undefined : current)
+  }, [])
+  const refreshPluginLibrary = useCallback(() => {
+    setRefresh(value => value + 1)
+    void api.workspace().then(result => setTotal(result.bookCount)).catch(() => {})
+  }, [api])
   const [booklaneOpen, setBooklaneOpen] = useState(false)
   const [booklaneSyncOpen, setBooklaneSyncOpen] = useState(false)
   const [androidSyncOpen, setAndroidSyncOpen] = useState(false)
   const [androidSendIds, setAndroidSendIds] = useState<string[]>()
   const [pluginSettings, setPluginSettings] = useState<MetadataPluginId>()
+  const [communityPlugins, setCommunityPlugins] = useState<CommunityPluginSettings>()
+  const loadCommunityPlugins = useCallback(async () => {
+    if (typeof api.communityPlugins !== 'function') return
+    try {
+      setCommunityPlugins(await api.communityPlugins())
+    } catch {
+      setCommunityPlugins(undefined)
+    }
+  }, [api])
   const [officialPlugins, setOfficialPlugins] = useState<OfficialPluginStatus[]>()
   const [pluginsLoadFailed, setPluginsLoadFailed] = useState(false)
   const loadOfficialPlugins = useCallback(async () => {
     try {
-      setOfficialPlugins(await (api.officialPlugins?.() ?? []))
+      const plugins = await (api.officialPlugins?.() ?? [])
+      setOfficialPlugins(plugins)
+      setActivePluginView(current => canLoadOfficialPluginView(plugins.find(plugin => plugin.id === current)) ? current : undefined)
       setPluginsLoadFailed(false)
     } catch {
       setOfficialPlugins(undefined)
+      setActivePluginView(undefined)
       setPluginsLoadFailed(true)
     }
   }, [api])
   const pluginEnabled = (id: OfficialPluginId) =>
-    officialPlugins?.some(plugin => plugin.id === id && plugin.installed && plugin.enabled) ?? false
+    officialPlugins?.some(plugin => plugin.id === id && plugin.installed && plugin.enabled && !plugin.updateAvailable) ?? false
+  const officialGroups = (officialPlugins ?? []).flatMap(plugin =>
+    plugin.installed && plugin.enabled && !plugin.updateAvailable && plugin.groupBy
+      ? [{ value: `plugin:${plugin.id}` as const, label: plugin.groupBy.label }]
+      : [])
+  const communityGroups = communityPlugins?.enabled ? communityPlugins.plugins.flatMap(plugin =>
+    plugin.enabled && plugin.groupBy ? [{ value: `plugin:${plugin.id}` as const, label: plugin.groupBy.label }] : []) : []
+  const pluginGroups = [...officialGroups, ...communityGroups]
+  const savedGroup = activeTab.groupBy
+  const group = view === 'covers' && (isBuiltInLibraryGroup(savedGroup) ||
+    pluginGroups.some(option => option.value === savedGroup)) ? savedGroup : undefined
+  const pageSort = group === 'series' ? 'series' : sort
+  const pageKey = JSON.stringify([pageSort, query, filters, group])
+  const page = results?.revision === refresh ? results.pages.get(pageKey) : undefined
+  const searchFailed = failedSearch?.key === pageKey && failedSearch.revision === refresh
   const hardcoverEnabled = pluginEnabled('hardcover')
   const androidSyncEnabled = pluginEnabled('android-folder-sync')
   const booklaneEnabled = pluginEnabled('booklane')
@@ -451,11 +508,14 @@ function App({ api }: { api: DesktopApi }) {
   const search = useRef<HTMLInputElement>(null)
   const book = selection?.id === selected ? selection : null
   const details = selection?.id === detailsId ? selection : null
-  const loadPage = useCallback((offset: number) => api.bookPage(query, offset, pageSort, filters), [api, query, pageSort, filters])
+  const loadPage = useCallback((offset: number) => group && group !== 'series'
+    ? api.bookPage(query, offset, pageSort, filters, group)
+    : api.bookPage(query, offset, pageSort, filters), [api, query, pageSort, filters, group])
 
   useEffect(() => {
     void loadOfficialPlugins()
-  }, [loadOfficialPlugins])
+    void loadCommunityPlugins()
+  }, [loadOfficialPlugins, loadCommunityPlugins])
 
   useEffect(() => {
     let active = true
@@ -513,7 +573,7 @@ function App({ api }: { api: DesktopApi }) {
   }, [activeTab.id, api, selected, refresh, trashOpen])
 
   useEffect(() => {
-    if (!selected || trashOpen || checked || reader || downloadTarget || coverTarget || conversionTarget || settingsOpen || backupOpen || pluginSettings) return
+    if (!selected || trashOpen || checked || reader || downloadTarget || coverTarget || conversionTarget || settingsOpen || backupOpen || activePluginView || readingOpen || pluginSettings) return
     function shortcut(event: globalThis.KeyboardEvent) {
       if (event.defaultPrevented || event.repeat || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
       if (event.key !== 'e' && event.key !== 'v') return
@@ -525,12 +585,12 @@ function App({ api }: { api: DesktopApi }) {
         setNotice(undefined)
         setDetailsId(selected)
       } else if (selected) {
-        setReader({ id: selected, title: book?.title })
+        setReader({ id: selected, title: book?.title, finished: book?.readingStatus === 'finished' })
       }
     }
     window.addEventListener('keydown', shortcut)
     return () => window.removeEventListener('keydown', shortcut)
-  }, [selected, trashOpen, checked, detailsId, reader, downloadTarget, coverTarget, conversionTarget, settingsOpen, backupOpen, pluginSettings, book?.title])
+  }, [selected, trashOpen, checked, detailsId, reader, downloadTarget, coverTarget, conversionTarget, settingsOpen, backupOpen, activePluginView, readingOpen, pluginSettings, book?.title, book?.readingStatus])
 
   useEffect(() => {
     const keep = new Set([...session.tabs, ...session.closed].map(tab => tab.id))
@@ -661,12 +721,13 @@ function App({ api }: { api: DesktopApi }) {
     })
   }
 
-  async function changeTrash(ids: string[], restore: boolean) {
+  async function changeTrash(ids: string[], restore: boolean, keepId?: string) {
     if (busy || exportInProgress.current || trashMutation.current || !ids.length || ids.length > maxTrashBatch) return false
     trashMutation.current = true
     setTrashBusy(true)
     try {
-      const { changed } = await (restore ? api.restoreBooks(ids) : api.moveBooksToTrash(ids))
+      const { changed } = await (keepId ? api.mergeBooks(keepId, ids[0])
+        : restore ? api.restoreBooks(ids) : api.moveBooksToTrash(ids))
       if (!restore) {
         const removed = new Set(ids)
         const forget = (tab: LibraryTab) => tab.selected && removed.has(tab.selected) ? { ...tab, selected: undefined } : tab
@@ -677,11 +738,11 @@ function App({ api }: { api: DesktopApi }) {
       setTotal(current => current + (restore ? changed : -changed))
       setRefresh(value => value + 1)
       const amount = `${changed} ${changed === 1 ? 'book' : 'books'}`
-      const text = restore ? `${amount} restored.` : `${amount} moved to Trash.`
+      const text = keepId ? 'Books merged. The duplicate is in Trash.' : restore ? `${amount} restored.` : `${amount} moved to Trash.`
       setNotice({ tone: 'normal', text })
       return true
     } catch {
-      setNotice({ tone: 'error', text: restore ? 'Could not restore the selected books.' : 'Could not move the selected books to Trash.' })
+      setNotice({ tone: 'error', text: keepId ? 'Could not merge the books. Both entries remain available.' : restore ? 'Could not restore the selected books.' : 'Could not move the selected books to Trash.' })
       return false
     } finally {
       trashMutation.current = false
@@ -905,10 +966,38 @@ function App({ api }: { api: DesktopApi }) {
     setDetailsId(id)
   }
 
+  function openReader(book: Book) {
+    setReader({ id: book.id, title: book.title, finished: book.readingStatus === 'finished' })
+  }
+
+  async function changeReadingStatus(id: string, status: ReadingStatus | null) {
+    try {
+      const updated = await api.setReadingStatus(id, status)
+      setSelection(current => current?.id === id ? updated : current)
+      setRefresh(value => value + 1)
+      setReader(current => current?.id === id ? { ...current, finished: status === 'finished' } : current)
+      return true
+    } catch {
+      setNotice({ tone: 'error', text: 'Could not save reading status.' })
+      return false
+    }
+  }
+
+  function hardcoverDuplicate(book: BookDetails) {
+    if (!hardcoverEnabled || !book.hardcoverDuplicate) return null
+    const other = book.hardcoverDuplicate.otherBook
+    return <p className="hardcover-duplicate">Same Hardcover match as {other ?
+      <button type="button" className="text-button" onClick={() => {
+        updateTab({ selected: other.id })
+        showBookDetails(other.id)
+      }}><bdi>{other.title}{other.authors.length ? ` · ${other.authors.join(', ')}` : ''} · #{other.recordId}</bdi></button>
+      : 'an unidentified local entry. Run Hardcover sync again to refresh the match.'}</p>
+  }
+
   function bookActions(book: BookDetails, fullDetails = false) {
-    return <InspectorBook key={`${activeTab.id}:${book.id}`} book={book}
+    return <>{hardcoverDuplicate(book)}<InspectorBook key={`${activeTab.id}:${book.id}`} book={book}
       open={format => void openBook(book, format)} save={metadata => saveBook(book.id, metadata)}
-      read={fullDetails ? () => setReader({ id: book.id, title: book.title }) : undefined}
+      read={fullDetails ? () => openReader(book) : undefined}
       showDetails={fullDetails ? undefined : () => showBookDetails(book.id)}
       convert={fullDetails ? () => setConversionTarget(book) : undefined}
       download={() => setDownloadTarget(book)} downloadCover={() => setCoverTarget(book)}
@@ -916,6 +1005,15 @@ function App({ api }: { api: DesktopApi }) {
       changeFormats={(formats, restore) => changeBookFormats(book.id, formats, restore)}
       saveCopy={format => saveCopy(book.id, format)} exportUpdated={() => saveCopy(book.id, 'epub', true)}
       changeCover={remove => changeCover(book.id, remove)} />
+      <ReadingStatusSelect key={book.id} status={book.readingStatus}
+        change={async status => { await changeReadingStatus(book.id, status) }} />
+      {hardcoverEnabled && typeof api.previewReadingSync === 'function' &&
+        <button type="button" className="outline hardcover-reading-trigger" aria-haspopup="dialog"
+          onClick={event => {
+            event.currentTarget.focus({ preventScroll: true })
+            setHardcoverReadingBook({ id: book.id, title: book.title })
+          }}>Review Hardcover status…</button>}
+    </>
   }
 
   const words = total === 1 ? 'book' : 'books'
@@ -953,6 +1051,8 @@ function App({ api }: { api: DesktopApi }) {
           </select>
           {coverFirst && <button type="button" className="quiet-control" aria-pressed={coverNavigation}
             onClick={() => setCoverNavigation(value => !value)}>Library</button>}
+          <button type="button" className="quiet-control" aria-haspopup="dialog" disabled={!workspace}
+            onClick={() => setReadingOpen(true)}>Reading</button>
           <button type="button" className="quiet-control" onClick={event => {
             event.currentTarget.focus({ preventScroll: true })
             setSettingsOpen(true)
@@ -1029,15 +1129,17 @@ function App({ api }: { api: DesktopApi }) {
                 </button>
                 <button type="button" className="outline" disabled={!workspace || trashBusy}
                   onClick={() => setSavedViewsOpen(true)}>Saved views…</button>
-                {view === 'covers' && <select className="outline" aria-label="Group books" value={grouped ? 'series' : 'none'}
+                {view === 'covers' && <select className="outline" aria-label="Group books" value={group ?? 'none'}
                   disabled={!workspace} onChange={event => {
                     resetActiveScroll()
-                    updateTab({ groupBySeries: event.target.value === 'series' })
+                    const value = event.target.value
+                    updateTab({ groupBy: isLibraryGroup(value) ? value : undefined })
                   }}>
                   <option value="none">Group by: None</option>
-                  <option value="series">Group by: Series</option>
+                  {[...Object.entries(libraryGroups).map(([value, label]) => ({ value, label })), ...pluginGroups]
+                    .map(({ value, label }) => <option key={value} value={value}>Group by: {label}</option>)}
                 </select>}
-                {!grouped && <select className="outline" aria-label="Sort books" value={sort} disabled={!workspace} onChange={event => {
+                {!group && <select className="outline" aria-label="Sort books" value={sort} disabled={!workspace} onChange={event => {
                   if (isBookSort(event.target.value) && event.target.value !== 'series') setSort(event.target.value)
                 }}>
                   <option value="title-asc">Title (A–Z)</option>
@@ -1058,6 +1160,9 @@ function App({ api }: { api: DesktopApi }) {
               <button className="outline" disabled={!checked.size || trashBusy} onClick={() => setChecked(new Set())}>Clear selection</button>
               <button className="primary" disabled={!checked.size || busy || exporting || trashBusy}
                 onClick={() => void changeTrash([...checked], false)}>Move to Trash</button>
+              {checked.size === 2 && typeof api.mergeBooks === 'function' &&
+                <button type="button" className="outline" disabled={busy || exporting || trashBusy}
+                  onClick={() => void previewMerge([...checked])}>Merge books…</button>}
               <button className="outline" disabled={!checked.size || busy || exporting || trashBusy}
                 onClick={() => setBulkEdit([...checked])}>Edit selected metadata…</button>
               {androidSyncEnabled && <button className="outline" disabled={!checked.size || busy || exporting || trashBusy}
@@ -1072,7 +1177,7 @@ function App({ api }: { api: DesktopApi }) {
             {workspace && page && page.total > 0 ? (
               <VirtualBookGrid key={`${activeTab.id}:${view}:${refresh}:${pageKey}`} view={view} minTileWidth={coverFirst ? 174 : undefined} firstPage={page} container={panel.current}
                 restoreScroll={scroll.current[activeTab.id] ?? 0} onRestored={() => { restoredTab.current = activeTab.id }}
-                loadPage={loadPage} editSeries={checked ? undefined : setSeriesToEdit} renderBook={item => {
+                loadPage={loadPage} editSeries={group === 'series' && !checked ? setSeriesToEdit : undefined} renderBook={item => {
                   const pressed = checked ? checked.has(item.id) : selected === item.id
                   return <button className={`${view === 'list' ? 'book-row' : 'book-tile'}${pressed ? ' selected' : ''}${checked ? ' bulk-choice' : ''}`}
                     aria-pressed={pressed} disabled={!!checked && (trashBusy || (!pressed && checked.size === maxTrashBatch))}
@@ -1118,8 +1223,9 @@ function App({ api }: { api: DesktopApi }) {
       <div className="workspace-footer">
         {coverFirst && !trashOpen && !checked && book && <div className="cover-selection" aria-label="Selected book actions" role="group">
           <strong dir="auto">{book.title}</strong>
+          {hardcoverDuplicate(book)}
           {book.formats.includes('epub') ? <button type="button" className="primary" aria-keyshortcuts="V"
-            onClick={() => setReader({ id: book.id, title: book.title })}>Read EPUB</button>
+            onClick={() => openReader(book)}>Read EPUB</button>
             : book.formats.includes('pdf') && <button type="button" className="primary" onClick={() => void openBook(book, 'pdf')}>Open PDF</button>}
           <button type="button" className="quiet-control" onClick={event => {
             event.currentTarget.focus()
@@ -1131,13 +1237,15 @@ function App({ api }: { api: DesktopApi }) {
             <button type="button" className="text-button" onClick={() => { close(); setCoverTarget(book) }}>Download cover…</button>
           </>}</ActionDropdown>
         </div>}
-        <footer className="status" data-tone={!busy && !exporting ? notice?.tone : undefined}>
-          <span aria-live="polite">{busy ? 'Importing EPUBs…' : exporting ? 'Exporting books…' :
-            notice?.text ?? (workspace ? 'Local library' : 'Opening library…')}</span>
-          {!busy && !exporting && operationFailures.length > 0 &&
-            <OperationFailures failures={operationFailures} operation={notice?.operation ?? 'import'} />}
-        </footer>
+        <StatusBar tone={!busy && !exporting ? notice?.tone : undefined} pluginItems={setStatusTarget}
+          message={busy ? 'Importing EPUBs…' : exporting ? 'Exporting books…' :
+            notice?.text ?? (workspace ? 'Local library' : 'Opening library…')}
+          actions={!busy && !exporting && operationFailures.length > 0 &&
+            <OperationFailures failures={operationFailures} operation={notice?.operation ?? 'import'} />} />
       </div>
+      {typeof api.pluginCall === 'function' && <OfficialPluginViews plugins={officialPlugins} active={activePluginView}
+        showView={showPluginView} closeView={closePluginView} refreshLibrary={refreshPluginLibrary} pluginCall={api.pluginCall}
+        statusTarget={statusTarget} />}
       {coverFirst && !trashOpen && creatingTab === activeTab.id && <WorkspaceDialog title="New book" actions={null}
         close={() => setCreatingTab(undefined)}>
         <MetadataEditor save={createBook} close={() => setCreatingTab(undefined)} />
@@ -1155,7 +1263,35 @@ function App({ api }: { api: DesktopApi }) {
         </>}>
         <div className="book-details-content">{details ? bookActions(details, true) : <p role="status">Loading book details…</p>}</div>
       </WorkspaceDialog>}
-      {reader && <EpubReader key={reader.id} {...reader} read={api.readEpubChapter} readPercentage={api.readEpubAtPercentage} close={() => setReader(undefined)} />}
+      {hardcoverEnabled && hardcoverReadingBook && <HardcoverReadingSync
+        key={hardcoverReadingBook.id} api={api} {...hardcoverReadingBook}
+        close={() => setHardcoverReadingBook(undefined)}
+        settings={() => { setHardcoverReadingBook(undefined); setPluginSettings('hardcover') }}
+        synced={(direction, updated) => {
+          if (updated) {
+            setSelection(current => current?.id === updated.id ? updated : current)
+            setRefresh(value => value + 1)
+          }
+          setNotice({ tone: 'normal', text: direction === 'push' ?
+            'Reading status sent to Hardcover.' : 'Reading status copied to Passalibre.' })
+          setHardcoverReadingBook(undefined)
+        }} />}
+      {readingOpen && <ReadingDashboard load={api.readingShelf} cover={item => <Cover book={item} compact />}
+        open={item => {
+          setReadingOpen(false)
+          if (item.formats.includes('epub')) openReader(item)
+          else { selectBook(item); showBookDetails(item.id) }
+        }} close={() => setReadingOpen(false)} />}
+      {reader && <EpubReader key={reader.id} id={reader.id} title={reader.title} finished={reader.finished}
+        read={api.readEpubChapter} readPercentage={api.readEpubAtPercentage}
+        onOpened={typeof api.recordReadingOpen === 'function' ? async () => {
+          await api.recordReadingOpen(reader.id)
+          setRefresh(value => value + 1)
+          const updated = await api.bookDetails(reader.id)
+          if (updated) setSelection(current => current?.id === reader.id ? updated : current)
+        } : undefined}
+        onFinished={typeof api.setReadingStatus === 'function' ? () => changeReadingStatus(reader.id, 'finished') : undefined}
+        close={() => setReader(undefined)} />}
       {conversionTarget && <BookConversion title={conversionTarget.title} convert={() => convertBook(conversionTarget.id)}
         close={() => setConversionTarget(undefined)} />}
       {seriesToEdit && <SeriesOrder key={seriesToEdit} name={seriesToEdit} load={api.seriesOrder}
@@ -1174,14 +1310,33 @@ function App({ api }: { api: DesktopApi }) {
         save={metadata => saveBook(downloadTarget.id, metadata)} close={() => setDownloadTarget(undefined)}
         openSettings={() => setSettingsOpen(true)} />}
       {filtersOpen && <LibraryFilters filters={filters} initialBrowse={browseFilter} loadOptions={api.bookFilterOptions} apply={applyFilters} close={() => setFiltersOpen(false)} />}
-      {savedViewsOpen && <SavedViewsDialog views={savedViews} active={{ query, filters, sort, view, groupBySeries: activeTab.groupBySeries }}
+      {mergePreview && <WorkspaceDialog title="Merge books" close={trashBusy ? undefined : () => setMergePreview(undefined)}
+        actions={<>
+          <button type="button" className="outline" disabled={trashBusy} onClick={() => setMergePreview(undefined)}>Cancel</button>
+          <button type="button" className="primary" disabled={trashBusy} onClick={async () => {
+            if (await changeTrash([mergePreview.duplicate.id], false, mergePreview.keep.id)) setMergePreview(undefined)
+          }}>Merge books</button>
+        </>}>
+        <label>Keep entry
+          <select value={mergePreview.keep.id} disabled={trashBusy} onChange={() =>
+            setMergePreview({ keep: mergePreview.duplicate, duplicate: mergePreview.keep })}>
+            {[mergePreview.keep, mergePreview.duplicate].map(book =>
+              <option key={book.id} value={book.id}>{book.title} · {book.authors.join(', ') || 'Unknown author'} · {book.formats.map(format => format.toUpperCase()).join(', ') || 'No files'} · #{book.recordId}</option>)}
+          </select>
+        </label>
+        <p>The chosen entry keeps its existing files. Available formats it lacks are copied from the duplicate.</p>
+        <p>“{mergePreview.duplicate.title}” and its original files will move to Trash.</p>
+        {notice?.tone === 'error' && <p role="alert">{notice.text}</p>}
+      </WorkspaceDialog>}
+      {savedViewsOpen && <SavedViewsDialog views={savedViews} active={{ query, filters, sort, view, groupBy: savedGroup }}
         canOpen={hasTabSpace(session)} change={changeSavedViews} open={openSavedView} close={() => setSavedViewsOpen(false)} />}
       {settingsOpen && <NetworkSettings api={api} close={() => setSettingsOpen(false)}
         openBackup={() => { setSettingsOpen(false); setBackupOpen(true) }} />}
       {backupOpen && <LibraryBackup api={api} close={() => setBackupOpen(false)} />}
       {pluginsOpen && <PluginsDialog api={api} close={() => setPluginsOpen(false)} openPlugin={setPluginSettings}
-        officialPlugins={officialPlugins} pluginsLoadFailed={pluginsLoadFailed} refreshPlugins={refreshPluginWorkspace}
-        openAndroidSync={() => setAndroidSyncOpen(true)} openBooklane={() => setBooklaneOpen(true)} />}
+        officialPlugins={officialPlugins} pluginsLoadFailed={pluginsLoadFailed} refreshPlugins={refreshPluginWorkspace} refreshCommunity={loadCommunityPlugins}
+        openAndroidSync={() => setAndroidSyncOpen(true)} openBooklane={() => setBooklaneOpen(true)}
+        openPluginView={showPluginView} />}
       {booklaneEnabled && booklaneOpen && <BooklaneSettings api={api} close={() => setBooklaneOpen(false)} />}
       {booklaneEnabled && booklaneSyncOpen && <BooklaneLibrarySync api={api} currentId={selected} currentTitle={book?.title}
         selectedIds={checked ? [...checked] : []} onFilesChanged={received => {

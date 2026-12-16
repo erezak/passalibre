@@ -6,10 +6,11 @@ import type { ProxyConfig, Session } from 'electron'
 import type { BookDetails } from '../shared/contracts.js'
 import type { MetadataLookupRequest } from '../shared/metadata-lookup.js'
 import { parseNetworkProxy, type NetworkProxy } from '../shared/network-proxy.js'
+import type { CoverProviderFactory, CoverProviderRegistration } from '../shared/cover-download.js'
 import { findBookCovers } from './cover-download.js'
 import { createOpenLibraryLookup } from './open-library.js'
 import type { createHardcoverOAuth } from './plugins/hardcover-oauth.js'
-import type { createHardcoverPlugin } from './plugins/hardcover.js'
+import type { createHardcoverCoverProvider, createHardcoverPlugin } from './plugins/hardcover.js'
 
 const settingsFile = 'network-proxy.json'
 const settingsLimit = 4096
@@ -75,6 +76,7 @@ type AppProxyTargets = {
   hardcover?: (fetcher: typeof fetch) => Promise<{
     oauth: ReturnType<typeof createHardcoverOAuth>
     lookup: ReturnType<typeof createHardcoverPlugin>
+    covers: ReturnType<typeof createHardcoverCoverProvider>
     checkStorage?: () => Promise<void>
     useCustomCallback: () => boolean
   }>
@@ -101,6 +103,14 @@ export function createMetadataNetwork(profile: string, metadataSession: Pick<Ses
     if (!targets.hardcover) throw new Error('Install and enable Hardcover in Settings.')
     return hardcover ??= await targets.hardcover(request)
   }
+
+  async function getReadingToken() {
+    const connection = await getHardcover()
+    const credential = await connection.oauth.getReadingStatusCredential()
+    if (!credential) throw new Error('Authorize reading status sync in Hardcover settings first.')
+    return credential()
+  }
+
 
   async function apply(proxy: NetworkProxy) {
     const config = proxyConfig(proxy)
@@ -177,7 +187,7 @@ export function createMetadataNetwork(profile: string, metadataSession: Pick<Ses
       if (id !== 'hardcover') return false
       return run(async () => Boolean(await (await getHardcover()).oauth.getCredential()))
     },
-    connectMetadataPluginWithBrowser(id: unknown) {
+    connectMetadataPluginWithBrowser(id: unknown, authorizeReading = false) {
       if (id !== 'hardcover') throw new Error('Browser sign-in is unavailable for this plugin.')
       return run(async () => {
         if (!configured) throw new Error(unavailable)
@@ -188,12 +198,49 @@ export function createMetadataNetwork(profile: string, metadataSession: Pick<Ses
           if (attempt.signal.aborted) throw new Error('Hardcover sign-in was cancelled.')
           await plugin.checkStorage?.()
           if (attempt.signal.aborted) throw new Error('Hardcover sign-in was cancelled.')
-          await plugin.oauth.signIn(plugin.useCustomCallback())
+          await plugin.oauth.signIn(plugin.useCustomCallback(), authorizeReading)
         } finally {
           signInAttempt = undefined
         }
       })
     },
+    isHardcoverReadingAuthorized() {
+      return run(async () => Boolean(await (await getHardcover()).oauth.getReadingStatusCredential()))
+    },
+    hardcoverReadingService() {
+      return run(async () => {
+        if (!configured) throw new Error(unavailable)
+        const service = (await getHardcover()).lookup.readingService(getReadingToken)
+        return {
+          preview: (book: Parameters<typeof service.preview>[0]) => run(async () => {
+            if (!configured) throw new Error(unavailable)
+            const review = await service.preview(book)
+            return { ...review, apply: (direction: Parameters<typeof review.apply>[0]) => run(async () => {
+              if (!configured) throw new Error(unavailable)
+              return review.apply(direction)
+            }) }
+          }),
+        }
+      })
+    },
+
+    hardcoverLibraryService() {
+      return run(async () => {
+        if (!configured) throw new Error(unavailable)
+        const service = (await getHardcover()).lookup.libraryService(getReadingToken)
+        const invoke = <Args extends unknown[], Result>(operation: (...args: Args) => Promise<Result>) =>
+          (...args: Args) => run(async () => {
+            if (!configured) throw new Error(unavailable)
+            return operation(...args)
+          })
+        return {
+          list: invoke(service.list),
+          candidates: invoke(service.candidates),
+          put: invoke(service.put),
+        }
+      })
+    },
+
     cancelMetadataPluginSignIn(id: unknown) {
       if (id !== 'hardcover') return
       signInAttempt?.abort()
@@ -230,11 +277,13 @@ export function createMetadataNetwork(profile: string, metadataSession: Pick<Ses
       })
     },
 
-    findBookCovers(book: Pick<BookDetails, 'title' | 'authors' | 'additional'>) {
+    hardcoverCoverProvider: (async () => (await getHardcover()).covers) satisfies CoverProviderFactory,
+
+    findBookCovers(book: Pick<BookDetails, 'title' | 'authors' | 'additional'>, providers: CoverProviderRegistration[] = []) {
       return run(async () => {
         if (!configured) throw new Error(unavailable)
         return findBookCovers((url, init) => init?.redirect === 'manual' && targets.fetchCoverRedirect
-          ? targets.fetchCoverRedirect(url, init) : request(url, init), book)
+          ? targets.fetchCoverRedirect(url, init) : request(url, init), book, providers)
       })
     },
 

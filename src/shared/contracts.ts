@@ -1,7 +1,10 @@
+import type { LibraryGroup } from './library-grouping.js'
 import type { OfficialPluginId, OfficialPluginStatus } from './official-plugins.js'
 import type { BooklaneSyncPreview, BooklaneSyncProgressChoice, BooklaneSyncResult, BooklaneSyncSavedPosition } from './booklane-sync.js'
 import type { BooklanePosition, BooklanePreview } from './booklane-progress.js'
 import type { AndroidSyncDevice, AndroidSyncPreview, AndroidSyncResult } from './android-sync.js'
+import type { CommunityPluginSettings } from './community-plugins.js'
+import type { ReadingSyncDirection, ReadingSyncPreview } from './reading-service.js'
 import type { MetadataPluginId } from './included-plugins.js'
 import type { NetworkProxy } from './network-proxy.js'
 import type { MetadataLookupRequest, MetadataMatch } from './metadata-lookup.js'
@@ -216,15 +219,47 @@ export function parseBookEditRequest(id: unknown, metadata: unknown) {
   return { id, metadata: parseBookMetadata(metadata) }
 }
 
+export const readingStatuses = ['want-to-read', 'reading', 'finished'] as const
+export type ReadingStatus = typeof readingStatuses[number]
+export type ReadingShelf = 'continue' | ReadingStatus
+export const maxLegacyReadingIds = 500
+
+export function isReadingStatus(value: unknown): value is ReadingStatus {
+  return typeof value === 'string' && (readingStatuses as readonly string[]).includes(value)
+}
+
+export function parseReadingStatusRequest(id: unknown, status: unknown): { id: string; status: ReadingStatus | null } {
+  if (typeof id !== 'string' || !bookIdPattern.test(id)) throw new Error('Invalid book ID.')
+  if (status !== null && !isReadingStatus(status)) throw new Error('Invalid reading status.')
+  return { id, status }
+}
+
+export function parseReadingShelfRequest(shelf: unknown, offset: unknown, legacyIds: unknown = []):
+  { shelf: ReadingShelf; offset: number; legacyIds: string[] } {
+  if (shelf !== 'continue' && !isReadingStatus(shelf)) throw new Error('Invalid reading shelf.')
+  const { offset: start } = parseBookPageRequest('', offset)
+  if (!Array.isArray(legacyIds) || legacyIds.length > maxLegacyReadingIds) {
+    throw new Error('Invalid recent reading list.')
+  }
+  const ids = Array.from(legacyIds, id => {
+    if (typeof id !== 'string' || !bookIdPattern.test(id)) throw new Error('Invalid recent reading book ID.')
+    return id
+  })
+  return { shelf, offset: start, legacyIds: [...new Set(ids)] }
+}
+
 export interface Book extends Pick<BookMetadata, 'title' | 'authors'> {
   id: string
   importedAt: string
   hasCover: boolean
   formats: BookFormat[]
   coverRevision?: number
+  readingStatus?: ReadingStatus
+  lastReadAt?: string
 }
 
 export interface BookDetails extends Book {
+  hardcoverDuplicate?: { otherBook?: { id: string; title: string; authors: string[]; recordId: number } }
   trashedFormats?: BookFormat[]
   additional: AdditionalBookMetadata
   lastModified: string
@@ -369,9 +404,17 @@ export interface CoverSearch {
   token: string
   candidates: { source: string; preview: string; width: number; height: number }[]
   unavailable: string[]
+  providerErrors?: Record<string, string>
 }
 
 export interface DesktopApi {
+  pluginCall(id: OfficialPluginId, action: string, args: unknown[]): Promise<unknown>
+  communityPlugins(): Promise<CommunityPluginSettings>
+  setCommunityPluginsEnabled(enabled: boolean): Promise<void>
+  installCommunityPlugin(): Promise<void>
+  setCommunityPluginEnabled(id: string, revision: string, enabled: boolean): Promise<void>
+  removeCommunityPlugin(id: string): Promise<void>
+  isHardcoverReadingAuthorized(): Promise<boolean>
   officialPlugins(): Promise<OfficialPluginStatus[]>
   installOfficialPlugin(id: OfficialPluginId): Promise<void>
   installOfficialPluginFile(): Promise<boolean>
@@ -396,11 +439,15 @@ export interface DesktopApi {
   restoreLibraryBackup(): Promise<string | null>
   restoredWorkspace(): Promise<Record<string, string> | null>
   openRestoredLibrary(): Promise<void>
-  bookPage(query: string, offset: number, sort?: BookSort, filters?: BookFilters): Promise<BookPage>
+  bookPage(query: string, offset: number, sort?: BookSort, filters?: BookFilters, group?: LibraryGroup): Promise<BookPage>
   bookFilterOptions(field: BookFilterField, query: string): Promise<BookFilterOption[]>
   seriesOrder(name: string): Promise<SeriesOrderBook[]>
   saveSeriesOrder(name: string, entries: SeriesOrderEntry[]): Promise<number>
+  readingShelf(shelf: ReadingShelf, offset: number, legacyIds?: string[]): Promise<BookPage>
+  setReadingStatus(id: string, status: ReadingStatus | null): Promise<BookDetails>
+  recordReadingOpen(id: string): Promise<void>
   trashPage(offset: number): Promise<BookPage>
+  mergeBooks(keepId: string, duplicateId: string): Promise<TrashMutation>
   moveBooksToTrash(ids: string[]): Promise<TrashMutation>
   restoreBooks(ids: string[]): Promise<TrashMutation>
   bookDetails(id: string): Promise<BookDetails | null>
@@ -408,7 +455,9 @@ export interface DesktopApi {
   editBooks(ids: string[], change: BulkMetadataChange): Promise<number>
   lookupBookMetadata(request: MetadataLookupRequest): Promise<MetadataMatch[]>
   isMetadataPluginConnected(id: MetadataPluginId): Promise<boolean>
-  connectMetadataPluginWithBrowser(id: MetadataPluginId): Promise<void>
+  connectMetadataPluginWithBrowser(id: MetadataPluginId, authorizeReading?: boolean): Promise<void>
+  previewReadingSync(service: string, bookId: string): Promise<ReadingSyncPreview>
+  applyReadingSync(service: string, token: string, direction: ReadingSyncDirection): Promise<BookDetails | null>
   cancelMetadataPluginSignIn(id: MetadataPluginId): Promise<void>
   disconnectMetadataPlugin(id: MetadataPluginId): Promise<void>
   lookupPluginMetadata(id: MetadataPluginId, request: MetadataLookupRequest): Promise<MetadataMatch[]>

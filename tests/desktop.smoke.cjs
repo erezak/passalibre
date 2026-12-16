@@ -39,7 +39,7 @@ async function installOfficialPlugin(app, settings, id, name) {
       return { canceled: false, filePaths: [file] }
     }
   }, path)
-  await settings.getByRole('button', { name: 'Install from file…' }).click()
+  await settings.getByRole('button', { name: 'Install official plugin from file…' }).click()
   await settings.getByRole('button', { name: 'Disable ' + name, exact: true }).waitFor()
 }
 
@@ -112,13 +112,14 @@ test('metadata lookup fits a zoomed window and its saved proxy handles the conne
     await settings.getByRole('button', { name: 'Test connection' }).click()
     await settings.getByRole('alert').waitFor()
     ok(attempts.some(attempt => /^CONNECT openlibrary\.org:443 HTTP\/1\.[01]$/i.test(attempt)))
-    equal(await settings.getByRole('button', { name: 'Install from file…' }).count(), 0)
+    equal(await settings.getByRole('button', { name: 'Install official plugin from file…' }).count(), 0)
     await settings.getByRole('button', { name: 'Close' }).click()
     const pluginsButton = page.getByRole('button', { name: 'Plugins', exact: true })
     await pluginsButton.click()
     const plugins = page.getByRole('dialog', { name: 'Plugins', exact: true })
     await plugins.getByRole('listitem').last().waitFor()
-    equal(await plugins.getByRole('listitem').count(), 5)
+    equal(await plugins.getByRole('listitem').count(), 7)
+    await installOfficialPlugin(app, plugins, 'google-books', 'Google Books')
     await installOfficialPlugin(app, plugins, 'hardcover', 'Hardcover')
     await plugins.getByRole('button', { name: 'Hardcover settings…' }).click()
     const plugin = page.getByRole('dialog', { name: 'Hardcover', exact: true })
@@ -128,6 +129,15 @@ test('metadata lookup fits a zoomed window and its saved proxy handles the conne
     await plugin.getByRole('button', { name: 'Close' }).click()
     await plugins.getByRole('button', { name: 'Close' }).click()
     equal(await pluginsButton.evaluate(button => button === document.activeElement), true)
+    const grouping = page.getByRole('combobox', { name: 'Group books' })
+    await grouping.selectOption('plugin:hardcover')
+    await page.getByRole('heading', { name: 'Unassigned', exact: true }).waitFor()
+    await grouping.selectOption('reading-status')
+    await page.getByRole('heading', { name: 'No read status', exact: true }).waitFor()
+    await grouping.selectOption('author')
+    await page.getByRole('heading', { name: 'Robert Jordan', exact: true }).waitFor()
+    equal(await page.getByRole('button', { name: 'Edit series order', exact: true }).count(), 0)
+    await grouping.selectOption('none')
     const tile = page.getByRole('button', { name: /The Dragon Reborn Robert Jordan/ })
     await tile.dblclick()
     const bookDetails = page.getByRole('dialog', { name: 'Book details' })
@@ -745,8 +755,12 @@ test('native folder import distinguishes cancel, folder-only, and recursive impo
     await bottom.getByText('Imported 1 book. 1 file already in the library. 1 could not be imported.').waitFor()
     equal(await page.getByRole('button', { name: /Top Shelf Ada Grove/ }).count(), 1)
     await page.locator('.workspace-heading').getByText('2 books').waitFor()
-    await bottom.getByText('View import failures').click()
-    await bottom.getByText(/nested\/broken\.epub/).waitFor()
+    const statusHeight = (await bottom.boundingBox()).height
+    await bottom.getByRole('button', { name: 'View import failures' }).click()
+    const failures = page.getByRole('dialog', { name: 'Import failures' })
+    await failures.getByText(/nested\/broken\.epub/).waitFor()
+    equal((await bottom.boundingBox()).height, statusHeight)
+    await failures.getByRole('button', { name: 'Close' }).click()
     await importFrom('This folder only')
     await bottom.getByText('1 file already in the library.', { exact: true }).waitFor()
     equal(await page.getByRole('button', { name: /Top Shelf Ada Grove/ }).getAttribute('aria-pressed'), 'true')
@@ -862,6 +876,71 @@ test('Plugins updates an older Lamp-lit Library install without enabling it', { 
     await dialog.getByRole('button', { name: 'Enable Lamp-lit Library', exact: true }).waitFor()
     equal(await update.count(), 0)
     deepEqual(await readFile(join(folder, 'lamp-lit-library.plugin')), Buffer.concat([Buffer.from([0]), current]))
+  } finally {
+    await app.close()
+  }
+})
+
+test('resumes a book from the reading dashboard and preserves finished status', { timeout: 90_000 }, async t => {
+  const folder = await mkdtemp(join(tmpdir(), 'passalibre-reading-'))
+  t.after(() => rm(folder, { recursive: true, force: true }))
+  const profile = join(folder, 'profile')
+  const file = join(folder, 'book.epub')
+  await makeEpub(file, { title: 'Reading dashboard book' })
+  const catalog = await Catalog.open(join(profile, 'library'))
+  try {
+    equal((await catalog.importBooks([file])).imported.length, 1)
+  } finally {
+    catalog.close()
+  }
+
+  const app = await launchDesktop(profile)
+  try {
+    const page = await app.firstWindow()
+    await page.getByRole('button', { name: /Reading dashboard book Ada Grove/ }).click()
+    await page.getByLabel('Reading status').selectOption('want-to-read')
+    await page.getByRole('button', { name: 'Reading', exact: true }).click()
+    const dashboard = page.getByRole('dialog', { name: 'Reading dashboard' })
+    await dashboard.getByRole('button', { name: 'Want to Read', exact: true }).click()
+    await dashboard.getByRole('button', { name: /Reading dashboard book.*Read EPUB/ }).click()
+    const reader = page.getByRole('dialog', { name: 'EPUB reader' })
+    await reader.getByText('The library door opened.', { exact: true }).waitFor()
+    await reader.getByRole('button', { name: 'Close reader' }).click()
+    await page.getByRole('button', { name: 'Reading', exact: true }).click()
+    await dashboard.getByRole('button', { name: /Reading dashboard book.*Resume reading/ }).click()
+    await reader.getByRole('button', { name: 'Mark as finished', exact: true }).click()
+    await reader.getByText('Book marked as finished.').waitFor()
+    await reader.getByRole('button', { name: 'Close reader' }).click()
+  } finally {
+    await app.close()
+  }
+
+  const reopened = await launchDesktop(profile)
+  try {
+    const page = await reopened.firstWindow()
+    await page.getByRole('button', { name: 'Reading', exact: true }).click()
+    const dashboard = page.getByRole('dialog', { name: 'Reading dashboard' })
+    await dashboard.getByText('Open an EPUB in Passalibre to start reading.').waitFor()
+    await dashboard.getByRole('button', { name: 'Finished', exact: true }).click()
+    await dashboard.getByRole('button', { name: /Reading dashboard book/ }).waitFor()
+  } finally {
+    await reopened.close()
+  }
+})
+
+test('loads OneDrive through its official plugin package in the desktop app', { timeout: 60_000 }, async t => {
+  const profile = await mkdtemp(join(tmpdir(), 'passalibre-onedrive-plugin-'))
+  t.after(() => rm(profile, { recursive: true, force: true }))
+  const app = await launchDesktop(profile)
+  try {
+    const page = await app.firstWindow()
+    await page.getByRole('button', { name: 'Plugins', exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: 'Plugins', exact: true })
+    equal(await dialog.getByRole('button', { name: 'OneDrive library…', exact: true }).count(), 0)
+    await installOfficialPlugin(app, dialog, 'onedrive', 'OneDrive')
+    await dialog.getByRole('button', { name: 'OneDrive library…', exact: true }).click()
+    await page.getByRole('dialog', { name: 'OneDrive library', exact: true })
+      .getByRole('button', { name: 'Sign in to OneDrive', exact: true }).waitFor()
   } finally {
     await app.close()
   }

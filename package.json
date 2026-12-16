@@ -1,6 +1,6 @@
 {
   "name": "passalibre",
-  "version": "0.1.0-preview.6",
+  "version": "0.1.3",
   "description": "A personal desktop library for your ebooks",
   "author": "Erez Korn / Booklane Labs",
   "private": true,
@@ -14,7 +14,7 @@
     "typecheck": "tsc -p tsconfig.desktop.json --noEmit && tsc -p tsconfig.renderer.json",
     "start": "node scripts/start.cjs",
     "dev": "tsc -p tsconfig.desktop.json && node scripts/build-official-plugins.cjs && vite build && node scripts/start.cjs",
-    "test": "corepack pnpm build && node --experimental-vm-modules --test tests/catalog.test.cjs tests/service.test.cjs tests/startup.test.cjs tests/book-export-metadata.test.cjs tests/cover-download.test.cjs tests/updated-epub-package.test.cjs tests/updated-epub.test.cjs tests/hardcover.test.cjs tests/hardcover-oauth.test.cjs tests/hardcover-credentials.test.cjs tests/android-folder-sync.test.cjs tests/booklane-progress.test.cjs tests/booklane-library-sync.test.cjs tests/booklane-wifi.test.cjs tests/official-plugins.test.cjs",
+    "test": "corepack pnpm build && node --experimental-vm-modules --test tests/catalog.test.cjs tests/service.test.cjs tests/startup.test.cjs tests/book-export-metadata.test.cjs tests/cover-download.test.cjs tests/updated-epub-package.test.cjs tests/updated-epub.test.cjs tests/hardcover.test.cjs tests/hardcover-oauth.test.cjs tests/hardcover-credentials.test.cjs tests/android-folder-sync.test.cjs tests/booklane-progress.test.cjs tests/booklane-library-sync.test.cjs tests/booklane-wifi.test.cjs tests/official-plugins.test.cjs tests/community-plugins.test.cjs tests/onedrive-calibre.test.cjs tests/onedrive-oauth.test.cjs tests/onedrive-migration.test.cjs",
     "test:desktop": "node --test tests/desktop.smoke.cjs",
     "package:dir": "corepack pnpm build && electron-builder --dir --publish never",
     "package": "corepack pnpm build && electron-builder --publish never",
@@ -30,9 +30,11 @@
     "directories": {
       "output": "release"
     },
+    "asarUnpack": ["dist/desktop/desktop/community-worker.js"],
     "files": [
       "dist/**/*",
       "!dist/desktop/desktop/plugins/**/*",
+      "!dist/desktop/desktop/onedrive-*.js",
       "package.json",
       "resources/branding/icon.png",
       "LICENSE",
@@ -57,7 +59,7 @@
   },
   "dependencies": {
     "fast-xml-parser": "^5.12.1",
-    "image-size": "^2.2.0",
+    "image-size": "^2.3.0",
     "multicast-dns": "^7.2.5",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
@@ -71,12 +73,12 @@
     "@types/react-dom": "^19.3.0",
     "@types/yauzl": "3.4.0",
     "@types/yazl": "^3.3.1",
-    "electron": "^45.5.0",
+    "electron": "^45.7.0",
     "electron-builder": "^26.18.0",
     "jsdom": "^27.4.0",
-    "playwright-core": "^1.65.1",
+    "playwright-core": "^1.66.0",
     "typescript": "^5.9.3",
-    "vite": "^7.3.8"
+    "vite": "^8.4.2"
   },
   "license": "Apache-2.0"
 }

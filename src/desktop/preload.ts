@@ -2,6 +2,13 @@
 const { contextBridge, ipcRenderer } = require('electron') as typeof import('electron')
 
 const api: import('../shared/contracts.js').DesktopApi = {
+  pluginCall: (id, action, args) => ipcRenderer.invoke('official-plugin-call', id, action, args),
+  communityPlugins: () => ipcRenderer.invoke('community-plugins'),
+  setCommunityPluginsEnabled: enabled => ipcRenderer.invoke('set-community-plugins-enabled', enabled),
+  installCommunityPlugin: () => ipcRenderer.invoke('install-community-plugin'),
+  setCommunityPluginEnabled: (id, revision, enabled) => ipcRenderer.invoke('set-community-plugin-enabled', id, revision, enabled),
+  removeCommunityPlugin: id => ipcRenderer.invoke('remove-community-plugin', id),
+  isHardcoverReadingAuthorized: () => ipcRenderer.invoke('is-hardcover-reading-authorized'),
   officialPlugins: () => ipcRenderer.invoke('official-plugins'),
   installOfficialPlugin: id => ipcRenderer.invoke('install-official-plugin', id),
   installOfficialPluginFile: () => ipcRenderer.invoke('install-official-plugin-file'),
@@ -28,13 +35,19 @@ const api: import('../shared/contracts.js').DesktopApi = {
   restoreLibraryBackup: () => ipcRenderer.invoke('restore-library-backup'),
   restoredWorkspace: () => ipcRenderer.invoke('restored-workspace'),
   openRestoredLibrary: () => ipcRenderer.invoke('open-restored-library'),
-  bookPage: (query, offset, sort, filters) => filters === undefined
+  bookPage: (query, offset, sort, filters, group) => group !== undefined
+    ? ipcRenderer.invoke('book-page', query, offset, sort, filters, group)
+    : filters === undefined
     ? ipcRenderer.invoke('book-page', query, offset, sort)
     : ipcRenderer.invoke('book-page', query, offset, sort, filters),
   bookFilterOptions: (field, query) => ipcRenderer.invoke('book-filter-options', field, query),
   seriesOrder: name => ipcRenderer.invoke('series-order', name),
   saveSeriesOrder: (name, entries) => ipcRenderer.invoke('save-series-order', name, entries),
+  readingShelf: (shelf, offset, legacyIds) => ipcRenderer.invoke('reading-shelf', shelf, offset, legacyIds),
+  setReadingStatus: (id, status) => ipcRenderer.invoke('set-reading-status', id, status),
+  recordReadingOpen: id => ipcRenderer.invoke('record-reading-open', id),
   trashPage: offset => ipcRenderer.invoke('trash-page', offset),
+  mergeBooks: (keepId, duplicateId) => ipcRenderer.invoke('merge-books', keepId, duplicateId),
   moveBooksToTrash: ids => ipcRenderer.invoke('move-books-to-trash', ids),
   restoreBooks: ids => ipcRenderer.invoke('restore-books', ids),
   bookDetails: id => ipcRenderer.invoke('book-details', id),
@@ -42,7 +55,11 @@ const api: import('../shared/contracts.js').DesktopApi = {
   editBooks: (ids, change) => ipcRenderer.invoke('edit-books', ids, change),
   lookupBookMetadata: request => ipcRenderer.invoke('lookup-book-metadata', request),
   isMetadataPluginConnected: id => ipcRenderer.invoke('is-metadata-plugin-connected', id),
-  connectMetadataPluginWithBrowser: id => ipcRenderer.invoke('connect-metadata-plugin-with-browser', id),
+  connectMetadataPluginWithBrowser: (id, authorizeReading) => authorizeReading === undefined
+    ? ipcRenderer.invoke('connect-metadata-plugin-with-browser', id)
+    : ipcRenderer.invoke('connect-metadata-plugin-with-browser', id, authorizeReading),
+  previewReadingSync: (service, id) => ipcRenderer.invoke('preview-reading-sync', service, id),
+  applyReadingSync: (service, token, direction) => ipcRenderer.invoke('apply-reading-sync', service, token, direction),
   cancelMetadataPluginSignIn: id => ipcRenderer.invoke('cancel-metadata-plugin-sign-in', id),
   disconnectMetadataPlugin: id => ipcRenderer.invoke('disconnect-metadata-plugin', id),
   lookupPluginMetadata: (id, request) => ipcRenderer.invoke('lookup-plugin-metadata', id, request),

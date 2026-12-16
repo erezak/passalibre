@@ -8,7 +8,9 @@ function message(error: unknown, fallback: string) {
     ? error.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '') || fallback : fallback
 }
 
-export function NetworkSettings({ api, close, openBackup }: { api: DesktopApi; close: () => void; openBackup: () => void }) {
+export function NetworkSettings({ api, close, openBackup }: {
+  api: DesktopApi; close: () => void; openBackup: () => void
+}) {
   const [stored, setStored] = useState<NetworkProxy>()
   const [mode, setMode] = useState<NetworkProxy['mode']>('system')
   const [url, setUrl] = useState('')

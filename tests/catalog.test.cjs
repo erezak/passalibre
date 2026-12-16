@@ -81,6 +81,7 @@ test('backs up a live library and restores verified catalog data and files to a 
     await catalog.attachBookFile(book.id, pdf)
     catalog.editBook(book.id, { title: 'Catalog-only title', authors: ['A. Example'],
       additional: { series: 'Recovery', seriesIndex: 0.5 } })
+    catalog.setPluginBookFields(book.id, 'hardcover', { 'match-status': 'Matched' })
     catalog.moveBookFormatsToTrash(book.id, ['pdf'])
     catalog.moveBooksToTrash([book.id])
     const metadataOnly = catalog.createBook({ title: 'Future reading', authors: [] })
@@ -99,6 +100,7 @@ test('backs up a live library and restores verified catalog data and files to a 
       deepEqual(recovered.trashPage(0).books.map(({ id }) => id), [book.id])
       recovered.restoreBooks([book.id])
       equal(recovered.bookDetails(book.id).title, 'Catalog-only title')
+      deepEqual(recovered.getPluginBookFields(book.id, 'hardcover'), { 'match-status': 'Matched' })
       deepEqual(recovered.bookDetails(book.id).additional, { series: 'Recovery', seriesIndex: 0.5 })
       deepEqual(await readFile(await recovered.original(book.id, 'epub')), await readFile(replacement))
       recovered.restoreBookFormats(book.id, ['pdf'])
@@ -260,6 +262,55 @@ test('groups normalized series across pages and counts only books matching the s
   }
 })
 
+test('groups filtered pages by read status, primary author, and identifier presence', async t => {
+  const { library } = await workspace(t)
+  const catalog = await Catalog.open(library)
+  try {
+    const reading = catalog.createBook({ title: 'Atlas C', authors: ['Ada', 'Zoe'],
+      additional: { identifiers: [{ type: 'Hardcover', value: '1' }, { type: 'hardcover', value: '2' }] } })
+    const finished = catalog.createBook({ title: 'Atlas A', authors: ['Ａda'] })
+    const unknown = catalog.createBook({ title: 'Atlas B', authors: [] })
+    const wanted = catalog.createBook({ title: 'Atlas D', authors: ['Zoe'] })
+    catalog.createBook({ title: 'Excluded', authors: ['Zoe'] })
+    catalog.setReadingStatus(reading.id, 'reading')
+    catalog.setReadingStatus(finished.id, 'finished')
+    catalog.setReadingStatus(wanted.id, 'want-to-read')
+
+    const status = catalog.bookPage('Atlas', 0, 'title-asc', {}, 'reading-status')
+    deepEqual(status.groups.map(group => group.name), ['Reading', 'Want to read', 'Finished', 'No read status'])
+    deepEqual(status.books.map(book => book.id), [reading.id, wanted.id, finished.id, unknown.id])
+    catalog.setReadingStatus(reading.id, null)
+    equal(catalog.bookPage('Atlas', 0, 'title-asc', {}, 'reading-status').groups.at(-1).count, 2)
+
+    const authors = catalog.bookPage('Atlas', 0, 'title-asc', {}, 'author')
+    deepEqual(authors.groups, [{ name: 'Ada', count: 2 }, { name: 'Zoe', count: 1 }, { name: 'Unknown author', count: 1 }])
+    deepEqual(authors.books.map(book => book.id), [finished.id, reading.id, wanted.id, unknown.id])
+
+    const identifiers = catalog.bookPage('Atlas', 0, 'title-asc', {}, { identifier: 'hardcover' })
+    deepEqual(identifiers.groups, [{ name: 'With ID', count: 1 }, { name: 'Without ID', count: 3 }])
+    deepEqual(identifiers.books.map(book => book.id), [reading.id, finished.id, unknown.id, wanted.id])
+    catalog.setPluginBookFields(reading.id, 'hardcover', { 'match-status': 'Matched' })
+    catalog.setPluginBookFields(finished.id, 'hardcover', { 'match-status': 'Not found' })
+    catalog.setPluginBookFields(unknown.id, 'booklane', { 'match-status': 'Other namespace' })
+    const customGroups = catalog.bookPage('Atlas', 0, 'title-asc', {}, { pluginId: 'hardcover', field: 'match-status' })
+    deepEqual(customGroups.groups, [
+      { name: 'Matched', count: 1 }, { name: 'Not found', count: 1 }, { name: 'Unassigned', count: 2 },
+    ])
+    deepEqual(customGroups.books.map(book => book.id), [reading.id, finished.id, unknown.id, wanted.id])
+    deepEqual(catalog.getPluginBookFields(unknown.id, 'hardcover'), {})
+    catalog.setPluginBookFields(unknown.id, 'hardcover', { 'match-status': 'Duplicate match', 'duplicate-book-id': reading.id })
+    deepEqual(catalog.bookDetails(unknown.id).hardcoverDuplicate.otherBook, {
+      id: reading.id, title: reading.title, authors: reading.authors, recordId: reading.recordId,
+    })
+    catalog.moveBooksToTrash([reading.id])
+    deepEqual(catalog.bookDetails(unknown.id).hardcoverDuplicate, {})
+
+
+  } finally {
+    catalog.close()
+  }
+})
+
 test('loads the full active series and saves numeric changes atomically against its previous order', async t => {
   const { library } = await workspace(t)
   const catalog = await Catalog.open(library)
@@ -305,6 +356,85 @@ test('loads the full active series and saves numeric changes atomically against 
     catalog.restoreBooks([trashed.id])
     throws(() => catalog.saveSeriesOrder('café', unchanged), /series changed/i)
     equal(catalog.bookDetails(trashed.id).additional.seriesIndex, 3)
+  } finally {
+    catalog.close()
+  }
+})
+
+test('tracks reading state and opens while keeping Continue limited to active readable books', async t => {
+  const { folder, library } = await workspace(t)
+  const file = join(folder, 'reader.epub')
+  await makeEpub(file)
+  const catalog = await Catalog.open(library)
+  let ids
+  try {
+    const titles = ['New reader', 'Legacy first', 'Legacy second', 'Finished', 'Trashed book', 'Trashed format', 'Metadata only']
+    ids = titles.map(title => catalog.createBook({ title, authors: [] }).id)
+    const [recent, first, second, finished, trashedBook, trashedFormat, metadataOnly] = ids
+    for (const id of ids.slice(0, -1)) await catalog.attachBookFile(id, file)
+    catalog.moveBooksToTrash([trashedBook])
+    catalog.moveBookFormatsToTrash(trashedFormat, ['epub'])
+    equal(catalog.setReadingStatus(recent, 'want-to-read').readingStatus, 'want-to-read')
+    catalog.setReadingStatus(finished, 'finished')
+    catalog.setReadingStatus(metadataOnly, 'want-to-read')
+    throws(() => catalog.setReadingStatus(trashedBook, 'reading'), /no longer in the library/i)
+    throws(() => catalog.setReadingStatus(recent, 'unknown'), /invalid reading status/i)
+
+    const legacy = [second, first, second, finished, trashedBook, trashedFormat, metadataOnly]
+    deepEqual(catalog.readingShelf('continue', 0, legacy).books.map(({ id }) => id), [second, first])
+    for (const id of [recent, finished, trashedBook, trashedFormat, metadataOnly]) catalog.recordReadingOpen(id)
+    equal(catalog.bookDetails(recent).readingStatus, 'reading')
+    ok(Number.isFinite(Date.parse(catalog.bookDetails(recent).lastReadAt)))
+    equal(catalog.bookDetails(finished).readingStatus, 'finished')
+    ok(Number.isFinite(Date.parse(catalog.bookDetails(finished).lastReadAt)))
+    equal(catalog.trashPage(0).books[0].lastReadAt, undefined)
+    equal(catalog.bookDetails(trashedFormat).lastReadAt, undefined)
+    equal(catalog.bookDetails(metadataOnly).lastReadAt, undefined)
+
+    const continuing = catalog.readingShelf('continue', 0, legacy)
+    equal(continuing.total, 3)
+    deepEqual(continuing.books.map(({ id }) => id), [recent, second, first])
+    deepEqual(catalog.readingShelf('reading', 0, legacy).books.map(({ id }) => id), [recent])
+    deepEqual(catalog.readingShelf('want-to-read', 0).books.map(({ id }) => id), [metadataOnly])
+    deepEqual(catalog.readingShelf('finished', 0).books.map(({ id }) => id), [finished])
+    equal(catalog.setReadingStatus(recent, null).readingStatus, undefined)
+    deepEqual(catalog.readingShelf('continue', 0, [recent, first]).books.map(({ id }) => id), [first])
+    catalog.setReadingStatus(first, null)
+    deepEqual(catalog.readingShelf('continue', 0, legacy).books.map(({ id }) => id), [second])
+    throws(() => catalog.readingShelf('continue', 0, ['../invalid']), /invalid recent reading book id/i)
+    throws(() => catalog.readingShelf('continue', 0, Array(501).fill(first)), /invalid recent reading list/i)
+    throws(() => catalog.readingShelf('unknown', 0), /invalid reading shelf/i)
+  } finally {
+    catalog.close()
+  }
+  const reopened = await Catalog.open(library)
+  try {
+    const [recent,,, finished] = ids
+    equal(reopened.bookDetails(recent).readingStatus, undefined)
+    ok(Number.isFinite(Date.parse(reopened.bookDetails(recent).lastReadAt)))
+    equal(reopened.bookDetails(finished).readingStatus, 'finished')
+  } finally {
+    reopened.close()
+  }
+})
+
+test('paginates explicit reading shelves by title and excludes trashed books', async t => {
+  const { library } = await workspace(t)
+  const catalog = await Catalog.open(library)
+  try {
+    for (let number = bookPageSize + 1; number >= 0; number--) {
+      const title = `Volume ${String(number).padStart(3, '0')}`
+      const book = catalog.createBook({ title, authors: [] })
+      catalog.setReadingStatus(book.id, 'want-to-read')
+      if (number === 0) catalog.moveBooksToTrash([book.id])
+    }
+    const first = catalog.readingShelf('want-to-read', 0)
+    const subsequent = catalog.readingShelf('want-to-read', bookPageSize)
+    equal(first.total, bookPageSize + 1)
+    equal(first.books.length, bookPageSize)
+    equal(first.books[0].title, 'Volume 001')
+    deepEqual(subsequent.books.map(({ title }) => title), [`Volume ${bookPageSize + 1}`])
+    equal(subsequent.total, first.total)
   } finally {
     catalog.close()
   }
@@ -861,7 +991,7 @@ test('migrates v3 EPUB records and their fingerprints in place', async t => {
   }
   const migrated = new DatabaseSync(join(library, 'catalog.sqlite'), { readOnly: true })
   try {
-    equal(migrated.prepare('PRAGMA user_version').get().user_version, 9)
+    equal(migrated.prepare('PRAGMA user_version').get().user_version, 11)
   } finally {
     migrated.close()
   }
@@ -885,6 +1015,10 @@ test('upgrades v4 records with a PDF and keeps numeric IDs across database maint
       DROP INDEX books_title;
       DROP INDEX books_imported_at;
       DROP INDEX books_trash;
+      DROP INDEX books_reading_status;
+      DROP INDEX books_recent_reading;
+      ALTER TABLE books DROP COLUMN reading_status;
+      ALTER TABLE books DROP COLUMN last_read_at;
       ALTER TABLE books DROP COLUMN trashed_at;
       DROP INDEX book_formats_content;
       ALTER TABLE book_formats DROP COLUMN trashed_at;
@@ -898,6 +1032,7 @@ test('upgrades v4 records with a PDF and keeps numeric IDs across database maint
       ALTER TABLE books DROP COLUMN last_modified;
       ALTER TABLE books DROP COLUMN cover_revision;
       CREATE INDEX books_title ON books(title COLLATE NOCASE, id);
+      DROP TABLE book_plugin_fields;
       PRAGMA user_version = 4;
     `)
   } finally {
@@ -1047,6 +1182,10 @@ test('upgrades a v5 attachment journal and removes only unindexed attachment lin
       DROP INDEX books_title;
       DROP INDEX books_imported_at;
       DROP INDEX books_trash;
+      DROP INDEX books_reading_status;
+      DROP INDEX books_recent_reading;
+      ALTER TABLE books DROP COLUMN reading_status;
+      ALTER TABLE books DROP COLUMN last_read_at;
       ALTER TABLE books DROP COLUMN trashed_at;
       DROP INDEX book_formats_content;
       ALTER TABLE book_formats DROP COLUMN trashed_at;
@@ -1054,6 +1193,7 @@ test('upgrades a v5 attachment journal and removes only unindexed attachment lin
       ALTER TABLE book_formats DROP COLUMN file_revision;
       ALTER TABLE pending_book_files DROP COLUMN replacement;
       ALTER TABLE pending_books DROP COLUMN format;
+      DROP TABLE book_plugin_fields;
       PRAGMA user_version = 5;
     `)
     const insert = database.prepare('INSERT INTO pending_book_files (stage_id, process_id, book_id, format, storage_path) VALUES (?, ?, ?, ?, ?)')
@@ -2156,4 +2296,134 @@ test('limits chapter input and output and rejects entity declarations', async t 
   equal(chapter.blocks.length, 1)
   equal(chapter.blocks[0].length, 119_999)
   ok(chapter.blocks[0].endsWith('📚'))
+})
+
+test('OneDrive imports directly into managed author and title subfolders and reuses exact copies', async t => {
+  const folder = await mkdtemp(join(await realpath(tmpdir()), 'passalibre-onedrive-local-'))
+  t.after(() => rm(folder, { force: true, recursive: true }))
+  const path = join(folder, 'incoming.epub')
+  await makeEpub(path, { title: 'Embedded title', authors: ['Embedded author'] })
+  const library = join(folder, 'library')
+  const catalog = await Catalog.open(library)
+  try {
+    const metadata = { title: 'Calibre title', authors: ['Calibre author'], additional: { series: 'Shelf', seriesIndex: 2 } }
+    const initial = await catalog.importManagedBook(path, metadata)
+    equal(initial.imported, true)
+    equal(await catalog.original(initial.id, 'epub'),
+      join(library, 'books', 'Calibre author', `Calibre title [${initial.id}]`, 'book.epub'))
+    equal(catalog.bookDetails(initial.id).additional.seriesIndex, 2)
+    deepEqual(await catalog.importManagedBook(path, metadata), { id: initial.id, imported: false })
+    const pdf = join(folder, 'incoming.pdf')
+    await writeFile(pdf, '%PDF-1.7\n')
+    deepEqual(await catalog.importManagedBook(pdf, metadata, initial.id), { id: initial.id, imported: true })
+    deepEqual(catalog.bookDetails(initial.id).formats, ['epub', 'pdf'])
+    equal(dirname(await catalog.original(initial.id, 'pdf')), dirname(await catalog.original(initial.id, 'epub')))
+  } finally {
+    catalog.close()
+  }
+})
+
+test('OneDrive managed import reads EPUBs with minor type marker variations and preserves source bytes', async t => {
+  const { folder, library } = await workspace(t)
+  const catalog = await Catalog.open(library)
+  try {
+    for (const [index, marker] of ['application/epub+zip\r\n', '\ufeffapplication/epub+zip', ' application/epub+zip\t'].entries()) {
+      const source = join(folder, `legacy-${index}.epub`)
+      await makeEpub(source, { extra: { mimetype: marker } })
+      const result = await catalog.importManagedBook(source, undefined)
+      equal(result.imported, true)
+      const original = await catalog.original(result.id, 'epub')
+      deepEqual(await readFile(original), await readFile(source))
+      match(JSON.stringify(await readEpubChapter(original, 0)), /The library door opened/)
+    }
+    const invalid = join(folder, 'wrong.epub')
+    await makeEpub(invalid, { extra: { mimetype: 'application/zip' } })
+    await rejects(catalog.importManagedBook(invalid, undefined), /Invalid EPUB media type/)
+    await makeEpub(invalid, { extra: { mimetype: 'application/epub+zip\n', 'META-INF/container.xml': '<bad/>' } })
+    await rejects(catalog.importManagedBook(invalid, undefined), /EPUB package document is missing/)
+  } finally {
+    catalog.close()
+  }
+})
+
+test('merges missing formats and metadata while preserving the complete duplicate in Trash', async t => {
+  const { folder, library } = await workspace(t)
+  const keeperPdf = join(folder, 'keeper.pdf')
+  const duplicatePdf = join(folder, 'duplicate.pdf')
+  const epub = join(folder, 'copy.epub')
+  await writeFile(keeperPdf, '%PDF-1.7\nKeeper')
+  await writeFile(duplicatePdf, '%PDF-1.7\nDuplicate')
+  await makeEpub(epub)
+  const catalog = await Catalog.open(library)
+  try {
+    const a = { type: 'isbn', value: '0000000001' }
+    const b = { type: 'isbn', value: '0000000002' }
+    const keep = catalog.createBook({ title: 'Keep this', authors: [], additional: { series: 'Kept series', identifiers: [a] } })
+    const duplicate = catalog.createBook({ title: 'Some duplicate', authors: ['Ada Grove'],
+      additional: { publisher: 'Publisher', series: 'Other series', seriesIndex: 3, identifiers: [a, b] } })
+    await catalog.attachBookFile(keep.id, keeperPdf)
+    await catalog.attachBookFile(duplicate.id, duplicatePdf)
+    await catalog.attachBookFile(duplicate.id, epub)
+    catalog.setReadingStatus(duplicate.id, 'finished')
+
+    deepEqual(await catalog.mergeBooks(keep.id, duplicate.id), { changed: 1, bookCount: 1 })
+    const merged = catalog.bookDetails(keep.id)
+    equal(merged.title, 'Keep this')
+    deepEqual(merged.authors, ['Ada Grove'])
+    equal(merged.additional.publisher, 'Publisher')
+    equal(merged.additional.series, 'Kept series')
+    equal(merged.additional.seriesIndex, undefined)
+    deepEqual(merged.additional.identifiers, [a, b])
+    equal(merged.readingStatus, 'finished')
+    deepEqual(merged.formats, ['epub', 'pdf'])
+    equal(await readFile(await catalog.original(keep.id, 'pdf'), 'utf8'), '%PDF-1.7\nKeeper')
+    deepEqual(await readFile(await catalog.original(keep.id, 'epub')), await readFile(epub))
+    equal(catalog.bookDetails(duplicate.id), null)
+    deepEqual(catalog.trashPage(0).books[0].formats, ['epub', 'pdf'])
+    catalog.restoreBooks([duplicate.id])
+    equal(await readFile(await catalog.original(duplicate.id, 'pdf'), 'utf8'), '%PDF-1.7\nDuplicate')
+    deepEqual(await readFile(await catalog.original(duplicate.id, 'epub')), await readFile(epub))
+  } finally {
+    catalog.close()
+  }
+})
+
+test('rolls back all merge changes when the second managed file cannot be placed', async t => {
+  const { folder, library } = await workspace(t)
+  const epub = join(folder, 'book.epub')
+  const pdf = join(folder, 'book.pdf')
+  await makeEpub(epub)
+  await writeFile(pdf, '%PDF-1.7\n%%EOF')
+  const catalog = await Catalog.open(library)
+  try {
+    const keep = catalog.createBook({ title: 'Keep', authors: [], additional: {
+      identifiers: [{ type: 'hardcover', value: '111' }],
+    } })
+    const duplicate = catalog.createBook({ title: 'Duplicate', authors: [], additional: {
+      identifiers: [{ type: 'hardcover', value: '222' }],
+    } })
+    await catalog.attachBookFile(duplicate.id, epub)
+    await catalog.attachBookFile(duplicate.id, pdf)
+    catalog.setReadingStatus(keep.id, null)
+    catalog.setReadingStatus(duplicate.id, 'finished')
+    const bookFolder = join(library, 'books', dirname(bookStoragePath(keep.id, keep.title)))
+    await mkdir(bookFolder, { recursive: true })
+    const occupied = join(bookFolder, 'book.pdf')
+    await writeFile(occupied, 'existing unindexed bytes')
+
+    await rejects(catalog.mergeBooks(keep.id, duplicate.id), /PDF path already contains a file/)
+    deepEqual(catalog.bookDetails(keep.id).formats, [])
+    deepEqual(catalog.bookDetails(duplicate.id).formats, ['epub', 'pdf'])
+    deepEqual(await readdir(bookFolder), ['book.pdf'])
+    equal(await readFile(occupied, 'utf8'), 'existing unindexed bytes')
+
+    await rm(occupied)
+    await catalog.mergeBooks(keep.id, duplicate.id)
+    const merged = catalog.bookDetails(keep.id)
+    deepEqual(merged.formats, ['epub', 'pdf'])
+    equal(merged.readingStatus, undefined)
+    deepEqual(merged.additional.identifiers, [{ type: 'hardcover', value: '111' }])
+  } finally {
+    catalog.close()
+  }
 })

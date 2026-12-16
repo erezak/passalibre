@@ -1,0 +1,18 @@
+.plugin-reference { max-width: 52rem; padding-top: 3rem; padding-bottom: 3rem; }
+.plugin-reference section { border-top: 1px solid var(--line, #3c5147); padding-block: 1.75rem; }
+.plugin-reference section h2 { margin-top: 0; }
+.plugin-jumps { display: flex; flex-wrap: wrap; gap: .5rem 1.25rem; margin-block: 1.5rem 2rem; }
+.plugin-reference dt { font-weight: 700; margin-top: 1rem; }
+.plugin-reference dd { margin: .25rem 0 0; }
+.plugin-reference code { overflow-wrap: anywhere; }
+.plugin-reference pre { padding: 1rem; overflow: auto; border: 1px solid var(--line, #3c5147); border-radius: .5rem; }
+.plugin-reference pre code { overflow-wrap: normal; }
+.plugin-reference .intro { margin-inline: 0; }
+.plugin-jumps { padding: .85rem 1rem; border: 1px solid var(--line); border-radius: .65rem; background: var(--panel); }
+.plugin-jumps a, .plugin-cards a { color: var(--green); text-decoration: underline; text-underline-offset: .22em; }
+.plugin-reference section { scroll-margin-top: 1rem; }
+.plugin-reference section > p, .plugin-reference dd { color: var(--muted); }
+.plugin-cards { list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: .75rem; padding: 0; margin: .8rem 0 1.5rem; }
+.plugin-cards li { display: flex; flex-direction: column; padding: 1rem; border: 1px solid var(--line); border-radius: .7rem; background: var(--panel); }
+.plugin-cards p { color: var(--muted); margin: .35rem 0 .7rem; }
+.plugin-cards a { margin-top: auto; }

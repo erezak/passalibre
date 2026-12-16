@@ -132,13 +132,14 @@ function catalogEntries(root: string, booksFolder = join(root, 'library', 'books
   try {
     database.exec('PRAGMA trusted_schema = OFF; PRAGMA query_only = ON;')
     const schema = database.prepare('PRAGMA user_version').get()?.user_version
-    if (schema !== 9) throw new Error('This backup contains an unsupported catalog version.')
+    if (schema !== 9 && schema !== 10 && schema !== 11) throw new Error('This backup contains an unsupported catalog version.')
     if (database.prepare('PRAGMA quick_check').get()?.quick_check !== 'ok' ||
         database.prepare('PRAGMA foreign_key_check').get()) {
       throw new Error('This backup contains a damaged catalog.')
     }
     const tables = database.prepare("SELECT name, type, strict FROM pragma_table_list WHERE schema = 'main' AND name NOT LIKE 'sqlite_%'").all()
     const required = new Set(['books', 'settings', 'book_formats', 'pending_book_files', 'pending_books', 'book_record_ids'])
+    if (schema === 11) required.add('book_plugin_fields')
     if (tables.length !== required.size || tables.some(({ name, type, strict }) =>
       type !== 'table' || strict !== 1 || typeof name !== 'string' || !required.has(name))) {
       throw new Error('This backup contains an unsupported catalog schema.')

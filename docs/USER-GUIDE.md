@@ -18,7 +18,9 @@ Duplicate review runs for manual file and folder imports.
 
 Use **Search library** to find books by title, author, or other metadata such as series, tags, or ISBN. Choose **Covers** for the cover grid or **List** for a compact title and author view. In **List**, use Up and Down to move between books, or Home and End to jump to the first or last result. The **Sort books** control orders the entire result set by title or date added. When a book has an explicit title sort value, title sorting uses that value.
 
-In current source builds, choose **Group by: Series** in **Covers** to browse the filtered results by series. Numbered books come first in volume order, followed by books without a volume number. Books without a series appear under **Ungrouped**. Workspace tabs and saved views remember grouping. Choose **Edit series order** beside a series heading to edit the volume numbers for the entire series, including books outside the current search or filter. For consecutive numbering, select **Renumber consecutively from 1**, drag books or use the move buttons, review the proposed numbers, and save.
+In current source builds, use **Group by** in **Covers** to browse filtered results by series, read status, or primary author. Read status includes Reading, Want to read, Finished, and No read status. Primary author uses the first listed author for each book. The enabled Hardcover plugin adds **Hardcover match**, which groups books by matching outcome. For a duplicate match, select the book or open **Book details** to see and open the other local entry. Run sync to refresh matches recorded by an earlier version.
+
+When grouping by series, numbered books come first in volume order, followed by books without a volume number. Books without a series appear under **Ungrouped**. Workspace tabs and saved views remember grouping. Choose **Edit series order** beside a series heading to edit the volume numbers for the entire series, including books outside the current search or filter. For consecutive numbering, select **Renumber consecutively from 1**, drag books or use the move buttons, review the proposed numbers, and save.
 
 Choose **Filters…** to narrow the current tab by exact author, series, or tag. Use **Browse authors**, **Browse series**, or **Browse tags** to find and select values already in the library. The list shows up to 20 matching values and counts active books across the whole library. You can also type a value directly. Filters use the same Unicode normalization and lowercase matching as search. A book must match every filled field and any text in **Search library**. Reopen the dialog to change or clear its filters. Filters are saved with the tab.
 
@@ -28,6 +30,10 @@ Single-click a book to select it. Open **Book details** by double-clicking the b
 - Choose **Go to percentage…**, enter a number from 0 to 100, and press **Go** or Enter. Passalibre uses the amount of readable text in each section and scrolls to an approximate position. Zero opens the beginning and 100 opens the end. Books beyond the scan limit (500 sections or 32 MiB of section XHTML) and books with no measurable text still use the **Section** menu.
 - Choose **Accessibility information** in the reader to see any access modes, accessibility features, hazards, summaries, and conformance declared in the EPUB. These are publisher declarations about the book. The panel reports when the EPUB provides none and works offline with books already in your library.
 - To use your system's default app for a format, set its file association in your operating system. In **Book details**, choose **Open EPUB in default app** for an EPUB. Use **Open in reader** in the details pane when the book has one active format, or **Open EPUB** or **Open PDF** when it has both. The system app opens the managed file and can display the original EPUB layout and images or read a PDF.
+
+## Reading dashboard
+
+In current source builds, choose **Reading** in the toolbar. **Continue Reading** resumes books in the built-in EPUB reader and uses saved positions from earlier versions. **Want to Read**, **Reading**, and **Finished** show books by their reading status. Set **Reading status** in the selected book’s details, or choose **Mark as finished** in the EPUB reader. Opening an EPUB moves it to Reading unless it is already Finished.
 
 ## Workspace layouts
 
@@ -64,11 +70,11 @@ To make the same edit across books, choose **Select books**, pick the entries, a
 
 Choose **Download metadata…** to look up a book in [Open Library](https://openlibrary.org/). **ISBN** is always visible and starts with a valid stored ISBN when available. Leave **ISBN** blank to search by title and author. If it is filled, choose **Clear ISBN**. Passalibre loads the description for the selected match when Open Library provides one. ISBN matches can also supply edition details such as publisher, publication date, page count, language, and ISBNs. Review the fields and choose **Apply selected changes**. Selecting a downloaded description can replace existing **Comments**. Search sends the entered ISBN or title and author. The detail lookup sends only Open Library record IDs.
 
-Choose **Download cover…** in **Book details** or under **More book actions → Cover options** in the details pane. Passalibre checks [Open Library](https://openlibrary.org/dev/docs/api/covers) and [Google Books](https://developers.google.com/books/docs/v1/reference/volumes/list) using a stored ISBN when available, or the title and author. Google Books may reject requests without a key. Preview the matches and choose **Use selected cover** to update the catalog.
+Choose **Download cover…** in **Book details** or under **More book actions → Cover options** in the details pane. Passalibre checks Open Library using a stored ISBN when available, or the title and author. Install Google Books or enable and sign in to Hardcover under **Plugins** to add results to the same picker. If several covers are available, choose one and select **Use selected cover**. Provider errors appear alongside any results.
 
 ## Install optional plugins
 
-Open **Plugins** beside **Settings** in the library toolbar. The dialog lists the official themes and integrations from Booklane Labs. Choose **Install** for the plugin you want. You can also download a `.passalibre-plugin.json` file from the [plugin catalog](https://erezak.github.io/passalibre/#plugins) and choose **Install from file…**. When building from source, use the matching files generated under `release/plugins/` by `corepack pnpm build`.
+Open **Plugins** beside **Settings** in the library toolbar. The dialog lists the official themes and integrations from Booklane Labs. Choose **Install** for the plugin you want. You can also download a `.passalibre-plugin.json` file from the [plugin catalog](https://erezak.github.io/passalibre/#plugins) and choose **Install official plugin from file…**. When building from source, use the matching files generated under `release/plugins/` by `corepack pnpm build`.
 
 Choose **Disable** to hide a plugin’s theme or actions. Choose **Enable** to resume using it, or **Remove** to uninstall it. If upgrading from Preview 5, use **Update** on Lamp-lit Library in builds that offer it. Update preserves whether the plugin was enabled. In the published Preview 6 build, use **Install** to get the corrected theme, then choose **Disable** if you want to keep it disabled. Your other official plugins carry over. If upgrading from an earlier preview, install the plugins you use from the dialog. See the [extension documentation](EXTENSIONS.md) for the plugin and theme formats.
 
@@ -90,13 +96,23 @@ Open **Plugins → Hardcover settings…**. Choose **Sign in with Hardcover** an
 
 Linux requires an available desktop keyring. On macOS, rebuilding an unsigned development app may prompt for Keychain access again. Passalibre uses its selected proxy for OAuth token requests and metadata lookups. The default browser uses its own network settings during authorization.
 
-In a book's **Download metadata…** dialog, select **Hardcover** under **Metadata source**. Search by ISBN or clear ISBN to search by title and author. Review the suggested changes and apply the fields you want, including the Hardcover identifier if offered. Formatted descriptions display in the review and Book Details. For an older saved description that still shows tags, edit the book and set **Comments format** to **HTML**. The search sends only the search terms and the authentication header. Cover downloads use their existing providers. This plugin reads Hardcover catalog metadata and leaves your account library and reading activity unchanged.
+In a book's **Download metadata…** dialog, select **Hardcover** under **Metadata source**. Search by ISBN or clear ISBN to search by title and author. Review the suggested changes and apply the fields you want, including the Hardcover identifier if offered. Formatted descriptions display in the review and Book Details. For an older saved description that still shows tags, edit the book and set **Comments format** to **HTML**. The search sends only the search terms and the authentication header. Cover downloads use their existing providers. Metadata lookup does not change reading activity.
+
+In current source builds, open **Plugins → Hardcover settings… → Authorize reading status sync** to grant account access. In the book inspector or Book Details, choose **Review Hardcover status…**. Passalibre matches the book by ISBN and shows both statuses. Choose **Send to Hardcover** or **Copy to Passalibre**. Each transfer requires a review. Local changes alone do not send a status to Hardcover.
+
+### Enable community reading plugins
+
+In current source builds, open **Plugins → Turn on community plugins**, then **Install community plugin from file…**. Choose **Enable…** beside the installed adapter and review the data and destination before granting access. Turning off the global switch pauses all community code while keeping installed packages. See [Community reading plugins](COMMUNITY-READING-PLUGINS.md) for the package format and supported events.
 
 ### Configure a network proxy
 
 Open **Settings** and use **Proxy mode** under **Network proxy** to choose **Use system proxy**, **Connect directly**, or **Use a custom proxy**. For a custom proxy, enter an HTTP, HTTPS, or SOCKS5 address without credentials. For example, `http://127.0.0.1:9051` points to port 9051 on the computer running Passalibre.
 
 Choose **Save changes** to apply the setting to Passalibre's Electron networking, including provider searches and image downloads. System readers manage their own connections. **Test connection** uses the saved setting and sends a fixed sample request to Open Library without book or library information.
+
+## Merge duplicate entries
+
+Choose **Select books**, select two entries, and choose **Merge books…**. Pick the entry to keep and review which copy goes to Trash. The kept entry keeps any file it already has, and Passalibre copies available formats that are missing. The duplicate and its original files stay recoverable in Trash. Restoring it brings back the original entry while leaving the keeper’s additions in place.
 
 ## Trash and restore
 
@@ -184,3 +200,20 @@ Follow these steps if Passalibre reports that the library uses an unsupported ol
 ## Install an example extension
 
 Create `library/extensions/` under the application data directory and copy in a manifest such as [Clear library search](../examples/plugins/clear-search.json). Restart Passalibre to see the command in the sidebar. To deactivate the extension, remove its manifest from the extensions folder and restart. See [Extension manifests](EXTENSIONS.md).
+
+## Copy books from OneDrive
+
+In source builds, choose **Plugins → OneDrive** to copy books from an online OneDrive folder into your local library. See the [OneDrive plugin guide](ONEDRIVE.md) for setup, file handling, and recovery after a failed copy.
+
+
+### Hardcover background sync
+
+In current source builds, enable Hardcover and authorize reading access to start syncing automatically. The status-bar button opens sync progress, including the page being fetched, the number of books loaded so far, and the title of the book being checked or imported. It also opens match choices, recent failures, and a retry action. Hardcover searches by ISBN first, then by title and author. When several matches remain, it prefers the sole entry already on your Hardcover shelves. Choose among any remaining candidates in the status-bar review. Only a completed search with no match marks a book **Not found**.
+
+Matched local books are added to Hardcover using their local status, or **Want to Read** when blank. Every Hardcover-only book appears as a fileless Passalibre entry. A status change on one side syncs to the other. On first sync and when both sides change, Hardcover wins. Unsupported Hardcover statuses remain intact and appear blank locally. Clearing a local status preserves the Hardcover status.
+
+A removal stays in the app where you made it. A book removed from Hardcover stays in Passalibre, and a book in Passalibre Trash stays in Hardcover.
+
+Automatic Hardcover sync runs at most once every 24 hours. Use **Sync now and retry matches** to run sooner. During a rate limit, the status panel shows when a manual retry is available. A shelf scan resumes from its last successful page while Passalibre stays open.
+
+Hardcover shelf errors identify the failed stage. An entry with no usable title is reported individually so other books can still sync.

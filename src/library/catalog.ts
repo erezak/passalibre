@@ -1,3 +1,6 @@
+import { isCommunityPluginId, pluginFieldPattern } from '../shared/library-grouping.js'
+import { isOfficialPluginId } from '../shared/official-plugins.js'
+import type { CatalogGroup } from '../shared/library-grouping.js'
 import type { BooklaneSyncLocalBook } from '../shared/booklane-sync.js'
 import { canonicalBooklaneIsbn, type BooklaneMatch, type BooklanePosition } from '../shared/booklane-progress.js'
 import { createHash, randomUUID } from 'node:crypto'
@@ -6,7 +9,7 @@ import { chmod, copyFile, lstat, mkdir, open, opendir, realpath, rm, type FileHa
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { parseBulkMetadataChange, type BulkMetadataChange } from '../shared/bulk-metadata.js'
-import { bookFilterOptionLimit, bookIdPattern, bookPageSize, isBookFormat, legacyLibraryMessage, maxBookAuthors, maxBookMetadataLength, parseBookEditRequest, parseBookFilterOptionRequest, parseBookFilters, parseBookFormatSelection, parseBookMetadata, parseBookPageRequest, parseSeriesOrderEntries, parseSeriesOrderName, parseTrashIds, type Book, type BookDetails, type BookFilterField, type BookFilterOption, type BookFilters, type BookFormat, type BookMetadata, type BookPage, type BookSort, type ImportDuplicate, type ImportDuplicateAction, type ImportResult, type SeriesOrderBook, type SeriesOrderEntry, type TrashMutation, type Workspace } from '../shared/contracts.js'
+import { bookFilterOptionLimit, bookIdPattern, bookPageSize, isBookFormat, isReadingStatus, legacyLibraryMessage, maxBookAuthors, maxBookMetadataLength, parseBookEditRequest, parseBookFilterOptionRequest, parseBookFilters, parseBookFormatSelection, parseBookMetadata, parseBookPageRequest, parseReadingShelfRequest, parseReadingStatusRequest, parseSeriesOrderEntries, parseSeriesOrderName, parseTrashIds, type Book, type BookDetails, type BookFilterField, type BookFilterOption, type BookFilters, type BookFormat, type BookMetadata, type BookPage, type BookSort, type ImportDuplicate, type ImportDuplicateAction, type ImportResult, type ReadingShelf, type ReadingStatus, type SeriesOrderBook, type SeriesOrderEntry, type TrashMutation, type Workspace } from '../shared/contracts.js'
 import { bookStoragePath, isStoppedProcess, managedBookPath, reconcilePendingCopies, removeEmptyBookFolder, removeInterruptedBook, removeUnindexedFile, requireDirectory, stagedBookPath } from './book-storage.js'
 import { inspectEpub, readCoverImage, validateCoverImage, type Cover } from './epub.js'
 import { booklaneSection, readEpubAtPercentage, readEpubChapter, readEpubForPrint } from './epub-reader.js'
@@ -40,7 +43,7 @@ function booklaneIdentity(row: Record<string, unknown>) {
 
 const defaultTheme = 'passalibre.light'
 const bookProjection = `
-  id, title, authors_json, imported_at, cover IS NOT NULL AS has_cover, cover_revision,
+  id, title, authors_json, imported_at, cover IS NOT NULL AS has_cover, cover_revision, reading_status, last_read_at,
   (SELECT json_group_array(format ORDER BY format) FROM book_formats WHERE book_id = books.id AND trashed_at IS NULL) AS formats_json
 `
 const canonicalTitle = "COALESCE(json_extract(metadata_json, '$.titleSort'), title) COLLATE NOCASE"
@@ -50,6 +53,9 @@ const seriesKey = `book_search_key(${seriesName})`
 const seriesNumber = `CASE WHEN ${seriesKey} IS NOT NULL
   AND json_type(metadata_json, '$.seriesIndex') IN ('integer', 'real')
   THEN json_extract(metadata_json, '$.seriesIndex') END`
+const activeEpub = `EXISTS (
+  SELECT 1 FROM book_formats WHERE book_id = books.id AND format = 'epub' AND trashed_at IS NULL
+)`
 const bookOrders: Record<BookSort, string> = {
   'title-asc': `ORDER BY ${canonicalTitle}, id`,
   'title-desc': `ORDER BY ${canonicalTitle} DESC, id DESC`,
@@ -57,6 +63,35 @@ const bookOrders: Record<BookSort, string> = {
   'added-desc': 'ORDER BY imported_at DESC, id DESC',
   series: `ORDER BY ${seriesKey} IS NULL, ${seriesKey}, ${seriesNumber} NULLS LAST, ${canonicalTitle}, id`,
 }
+const primaryAuthor = "NULLIF(trim(json_extract(authors_json, '$[0]')), '')"
+const readingStatusRank = `CASE reading_status
+  WHEN 'reading' THEN 0 WHEN 'want-to-read' THEN 1 WHEN 'finished' THEN 2 ELSE 3 END`
+const readingStatusName = `CASE reading_status
+  WHEN 'reading' THEN 'Reading' WHEN 'want-to-read' THEN 'Want to read'
+  WHEN 'finished' THEN 'Finished' ELSE 'No read status' END`
+const identifierRank = `CASE WHEN EXISTS (
+  SELECT 1 FROM json_each(metadata_json, '$.identifiers') AS identifier
+  WHERE identifier.type = 'object'
+    AND lower(json_extract(identifier.value, '$.type')) = (SELECT type FROM group_identifier)
+    AND NULLIF(trim(json_extract(identifier.value, '$.value')), '') IS NOT NULL
+) THEN 0 ELSE 1 END`
+
+const pluginGroupValue = `(SELECT NULLIF(trim(value), '') FROM book_plugin_fields
+  WHERE book_id = books.id AND plugin_id = (SELECT plugin_id FROM group_field)
+  AND field = (SELECT field FROM group_field))`
+
+function groupExpressions(group: CatalogGroup) {
+  if (typeof group === 'object' && 'pluginId' in group) {
+    return { key: `book_search_key(${pluginGroupValue})`, name: `coalesce(${pluginGroupValue}, 'Unassigned')` }
+  }
+  switch (group) {
+    case 'series': return { key: seriesKey, name: seriesName }
+    case 'author': return { key: `book_search_key(${primaryAuthor})`, name: `coalesce(${primaryAuthor}, 'Unknown author')` }
+    case 'reading-status': return { key: readingStatusRank, name: readingStatusName }
+    default: return { key: identifierRank, name: `CASE ${identifierRank} WHEN 0 THEN 'With ID' ELSE 'Without ID' END` }
+  }
+}
+
 const bookFilterConditions = {
   author: `json_type(books.authors_json) = 'array' AND EXISTS (
     SELECT 1 FROM json_each(books.authors_json) WHERE type = 'text' AND book_search_key(value) = ?
@@ -111,6 +146,8 @@ interface BookRow {
   has_cover: number
   cover_revision: number
   formats_json: string
+  reading_status: ReadingStatus | null
+  last_read_at: string | null
 }
 
 const searchKey = (text: string) => text.normalize('NFKC').toLowerCase()
@@ -143,6 +180,8 @@ function bookFromRow(row: BookRow): Book {
     hasCover: Boolean(row.has_cover),
     formats: JSON.parse(row.formats_json),
     ...(row.cover_revision ? { coverRevision: row.cover_revision } : {}),
+    ...(isReadingStatus(row.reading_status) ? { readingStatus: row.reading_status } : {}),
+    ...(row.last_read_at ? { lastReadAt: row.last_read_at } : {}),
   }
 }
 
@@ -198,7 +237,7 @@ export class Catalog {
       database.exec('BEGIN IMMEDIATE')
       const version = Number(database.prepare('PRAGMA user_version').get()?.user_version)
       if (version === 1 || version === 2) throw new Error(legacyLibraryMessage)
-      if (![0, 3, 4, 5, 6, 7, 8, 9].includes(version)) throw new Error('This library requires a newer version of Passalibre.')
+      if (![0, 3, 4, 5, 6, 7, 8, 9, 10, 11].includes(version)) throw new Error('This library requires a newer version of Passalibre.')
       requireDirectory(booksFolder, true)
       if (version === 0) database.exec(`
         CREATE TABLE books (
@@ -266,6 +305,26 @@ export class Catalog {
         ALTER TABLE pending_books ADD COLUMN format TEXT NOT NULL DEFAULT 'epub' CHECK (format IN ('epub', 'pdf'));
         PRAGMA user_version = 9;
       `)
+      if (version < 10) database.exec(`
+        ALTER TABLE books ADD COLUMN reading_status TEXT CHECK (reading_status IN ('', 'want-to-read', 'reading', 'finished'));
+        ALTER TABLE books ADD COLUMN last_read_at TEXT;
+        CREATE INDEX books_reading_status ON books(reading_status, ${canonicalTitle}, id)
+          WHERE trashed_at IS NULL AND reading_status IS NOT NULL;
+        CREATE INDEX books_recent_reading ON books(last_read_at DESC, id)
+          WHERE trashed_at IS NULL AND reading_status = 'reading' AND last_read_at IS NOT NULL;
+        PRAGMA user_version = 10;
+      `)
+      if (version < 11) database.exec(`
+        CREATE TABLE book_plugin_fields (
+          book_id TEXT NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+          plugin_id TEXT NOT NULL,
+          field TEXT NOT NULL,
+          value TEXT NOT NULL,
+          PRIMARY KEY (book_id, plugin_id, field)
+        ) STRICT;
+        CREATE INDEX plugin_fields_value ON book_plugin_fields(plugin_id, field, value);
+        PRAGMA user_version = 11;
+      `)
       database.exec('CREATE INDEX IF NOT EXISTS books_imported_at ON books(imported_at, id) WHERE trashed_at IS NULL')
       const pendingFiles = database.prepare('SELECT * FROM pending_book_files').all() as unknown as PendingBookFile[]
       const clearFile = database.prepare('DELETE FROM pending_book_files WHERE stage_id = ?')
@@ -324,7 +383,7 @@ export class Catalog {
     return this.bookCount
   }
 
-  bookPage(query: string, offset: number, sort?: BookSort, filters?: BookFilters): BookPage {
+  bookPage(query: string, offset: number, sort?: BookSort, filters?: BookFilters, group?: CatalogGroup): BookPage {
     const request = parseBookPageRequest(query, offset, sort)
     const bookFilters = parseBookFilters(filters)
     const key = searchKey(query.trim())
@@ -351,22 +410,32 @@ export class Catalog {
       }
     }
     const page: BookPage = { books: [], total }
-    if (request.sort === 'series' && offset === 0) {
+    const grouping = group ?? (request.sort === 'series' ? 'series' : undefined)
+    const expressions = grouping && groupExpressions(grouping)
+    const groupField = typeof grouping === 'object' && 'pluginId' in grouping ? grouping : undefined
+    const groupIdentifier = typeof grouping === 'object' && 'identifier' in grouping ? grouping.identifier : undefined
+    const groupingCte = groupField ? 'WITH group_field(plugin_id, field) AS (VALUES (?, ?))'
+      : groupIdentifier ? 'WITH group_identifier(type) AS (VALUES (?))' : ''
+    const bindings = groupField ? [groupField.pluginId, groupField.field, ...parameters]
+      : groupIdentifier ? [groupIdentifier, ...parameters] : parameters
+    if (expressions && offset === 0) {
       page.groups = this.database.prepare(`
-        WITH matching AS (
-          SELECT ${seriesKey} AS series_key, ${seriesName} AS series_name FROM books ${where}
-        )
-        SELECT min(series_name) AS name, count(*) AS count FROM matching
-        GROUP BY series_key ORDER BY series_key NULLS LAST
-      `).all(...parameters).map(({ name, count }) => ({
+        ${groupingCte}
+        SELECT min(${expressions.name}) AS name, count(*) AS count FROM books ${where}
+        GROUP BY ${expressions.key} ORDER BY ${expressions.key} NULLS LAST
+      `).all(...bindings).map(({ name, count }) => ({
         name: typeof name === 'string' ? name : null, count: Number(count),
       }))
     }
     if (offset < total) {
+      const order = grouping === 'series' ? bookOrders.series : expressions
+        ? `ORDER BY ${expressions.key} NULLS LAST, ${canonicalTitle}, id`
+        : bookOrders[request.sort]
       const rows = this.database.prepare(`
+        ${groupingCte}
         SELECT ${bookProjection} FROM books ${where}
-        ${bookOrders[request.sort]} LIMIT ? OFFSET ?
-      `).all(...parameters, bookPageSize, offset)
+        ${order} LIMIT ? OFFSET ?
+      `).all(...bindings, bookPageSize, offset)
       page.books = (rows as unknown as BookRow[]).map(bookFromRow)
     }
     return page
@@ -428,6 +497,65 @@ export class Catalog {
     return (rows as unknown as BookFilterOption[]).map(({ value, count }) => ({ value, count }))
   }
 
+  readingShelf(shelf: ReadingShelf, offset: number, legacyIds?: string[]): BookPage {
+    const request = parseReadingShelfRequest(shelf, offset, legacyIds)
+    if (request.shelf !== 'continue') {
+      const where = 'WHERE trashed_at IS NULL AND reading_status = ?'
+      const total = Number(this.database.prepare(`SELECT count(*) AS total FROM books ${where}`).get(request.shelf)?.total)
+      const rows = this.database.prepare(`
+        SELECT ${bookProjection} FROM books ${where}
+        ${bookOrders['title-asc']} LIMIT ? OFFSET ?
+      `).all(request.shelf, bookPageSize, request.offset)
+      return { books: (rows as unknown as BookRow[]).map(bookFromRow), total }
+    }
+    const candidates = `
+      WITH candidates(candidate_id, opened_at, legacy_order) AS (
+        SELECT id, last_read_at, NULL FROM books
+        WHERE trashed_at IS NULL AND reading_status = 'reading' AND last_read_at IS NOT NULL AND ${activeEpub}
+        UNION ALL
+        SELECT books.id, NULL, legacy.key FROM json_each(?) AS legacy
+        JOIN books ON books.id = legacy.value
+        WHERE trashed_at IS NULL AND reading_status IS NULL AND last_read_at IS NULL AND ${activeEpub}
+      )
+    `
+    const savedIds = JSON.stringify(request.legacyIds)
+    const total = Number(this.database.prepare(`${candidates} SELECT count(*) AS total FROM candidates`).get(savedIds)?.total)
+    const rows = this.database.prepare(`
+      ${candidates}
+      SELECT ${bookProjection} FROM candidates JOIN books ON books.id = candidate_id
+      ORDER BY opened_at DESC NULLS LAST, legacy_order, books.id LIMIT ? OFFSET ?
+    `).all(savedIds, bookPageSize, request.offset)
+    return { books: (rows as unknown as BookRow[]).map(bookFromRow), total }
+  }
+
+  setReadingStatus(id: string, status: ReadingStatus | null,
+    expected?: { status: ReadingStatus | null; lastModified: string; lastReadAt?: string }): BookDetails {
+    const request = parseReadingStatusRequest(id, status)
+    return this.transaction(() => {
+      if (expected) {
+        const current = this.bookDetails(request.id)
+        if (!current || (current.readingStatus ?? null) !== expected.status ||
+            current.lastModified !== expected.lastModified || current.lastReadAt !== expected.lastReadAt) {
+          throw new Error('The local book changed. Preview its reading status again.')
+        }
+      }
+      // An explicit clear suppresses older saved positions until the book is opened again.
+      const result = this.database.prepare('UPDATE books SET reading_status = ? WHERE id = ? AND trashed_at IS NULL')
+        .run(request.status ?? '', request.id)
+      if (!result.changes) throw new Error('This book is no longer in the library.')
+      return this.bookDetails(request.id)!
+    })
+  }
+
+  recordReadingOpen(id: string): void {
+    if (typeof id !== 'string' || !bookIdPattern.test(id)) throw new Error('Invalid book ID.')
+    this.database.prepare(`
+      UPDATE books SET last_read_at = ?,
+        reading_status = CASE WHEN reading_status = 'finished' THEN reading_status ELSE 'reading' END
+      WHERE id = ? AND trashed_at IS NULL AND ${activeEpub}
+    `).run(new Date().toISOString(), id)
+  }
+
   trashPage(offset: number): BookPage {
     const request = parseBookPageRequest('', offset)
     const total = Number(this.database.prepare('SELECT count(*) AS total FROM books WHERE trashed_at IS NOT NULL').get()?.total)
@@ -440,6 +568,100 @@ export class Catalog {
 
   moveBooksToTrash(ids: string[]): TrashMutation {
     return this.changeTrashState(ids, true)
+  }
+
+  async mergeBooks(keepId: string, duplicateId: string): Promise<TrashMutation> {
+    if (parseTrashIds([keepId, duplicateId]).length !== 2) throw new Error('Select two different library books.')
+    const duplicate = this.bookDetails(duplicateId)
+    const keep = this.bookDetails(keepId)
+    if (!duplicate || !keep) throw new Error('Both books must be in the active library.')
+    const missing = duplicate.formats.filter(format => !keep.formats.includes(format))
+    const blocked = missing.find(format => keep.trashedFormats?.includes(format))
+    if (blocked) throw new Error(`Restore the kept book’s ${blocked.toUpperCase()} file from Trash before merging.`)
+
+    const sourceFormats = this.database.prepare(`
+      SELECT format, file_revision, sha256 FROM book_formats WHERE book_id = ? AND trashed_at IS NULL ORDER BY format
+    `)
+    const duplicateSnapshot = () => JSON.stringify([this.bookDetails(duplicateId), sourceFormats.all(duplicateId)])
+    const originalSnapshot = duplicateSnapshot()
+    const stagedFiles: { stageId: string; staged: string; format: BookFormat; storagePath: string;
+      byteLength: number; sha256: string; journaled: boolean }[] = []
+    let committed = false
+    try {
+      const previousFormats = sourceFormats.all(duplicateId)
+      for (const format of missing) {
+        const source = await this.original(duplicateId, format)
+        const { storagePath } = this.bookFileTarget(keepId, format, false)
+        const stageId = randomUUID()
+        const staged = stagedBookPath(this.booksFolder, stageId, process.pid)
+        const digest = await this.stageBookFile(source, staged, format)
+        stagedFiles.push({ stageId, staged, format, storagePath, ...digest, journaled: false })
+        if (previousFormats.find(row => row.format === format)?.sha256 !== digest.sha256) {
+          throw new Error('The duplicate book file changed. Review the merge again.')
+        }
+      }
+      for (const file of stagedFiles) {
+        this.recordPendingFile(file.stageId, keepId, file.storagePath, file.format, false)
+        file.journaled = true
+      }
+      this.transaction(() => {
+        const current = this.bookDetails(keepId)
+        if (!current || duplicateSnapshot() !== originalSnapshot || !duplicate.formats.every(format =>
+          current.formats.includes(format) || stagedFiles.some(file => file.format === format))) {
+          throw new Error('The books changed. Review the merge again.')
+        }
+        for (const file of stagedFiles) {
+          if (this.bookFileTarget(keepId, file.format, false).storagePath !== file.storagePath) {
+            throw new Error('The destination book changed. Review the merge again.')
+          }
+          const destination = managedBookPath(this.booksFolder, keepId, file.storagePath, 'ensure', file.format, null)
+          try {
+            linkSync(file.staged, destination.file)
+          } catch (error) {
+            if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
+              throw new Error(`The managed ${file.format.toUpperCase()} path already contains a file.`)
+            }
+            throw new Error(`Could not place the managed ${file.format.toUpperCase()} file.`)
+          }
+          this.database.prepare(`
+            INSERT INTO book_formats (book_id, format, byte_length, sha256) VALUES (?, ?, ?, ?)
+          `).run(keepId, file.format, file.byteLength, file.sha256)
+          this.clearPendingFile(file.stageId)
+        }
+        const from = duplicate.additional
+        const to = current.additional
+        const additional = { ...from, ...to }
+        if (to.series && to.series !== from.series) additional.seriesIndex = to.seriesIndex
+        if (to.comments) additional.commentsFormat = to.commentsFormat
+        const keptIdentifiers = to.identifiers ?? []
+        const hasHardcoverId = keptIdentifiers.some(identifier => identifier.type === 'hardcover')
+        const identifiers = [...keptIdentifiers,
+          ...(from.identifiers ?? []).filter(identifier => !hasHardcoverId || identifier.type !== 'hardcover')]
+        additional.identifiers = [...new Map(identifiers.map(value => [JSON.stringify(value), value])).values()]
+          .slice(0, maxBookAuthors)
+        const metadata = parseBookMetadata({ ...current, authors: current.authors.length ? current.authors : duplicate.authors,
+          additional })
+        this.writeBookMetadata(current, metadata, new Date().toISOString())
+        this.database.prepare(`
+          UPDATE books SET reading_status = COALESCE(reading_status, ?),
+            last_read_at = COALESCE(last_read_at, ?) WHERE id = ?
+        `).run(duplicate.readingStatus ?? null, duplicate.lastReadAt ?? null, keepId)
+        this.database.prepare(`
+          UPDATE books SET cover = source.cover, cover_mime = source.cover_mime, cover_revision = books.cover_revision + 1
+          FROM books AS source WHERE books.id = ? AND source.id = ? AND books.cover IS NULL AND source.cover IS NOT NULL
+        `).run(keepId, duplicateId)
+        this.database.prepare('UPDATE books SET trashed_at = ? WHERE id = ?').run(new Date().toISOString(), duplicateId)
+      })
+      committed = true
+    } finally {
+      for (const file of stagedFiles) {
+        await this.cleanStagedFile(file.staged, file.stageId, keepId, file.storagePath, file.format,
+          null, file.journaled && !committed)
+      }
+    }
+    this.bookCount = undefined
+    this.matchingCount = undefined
+    return { changed: 1, bookCount: this.countAllBooks() }
   }
 
   restoreBooks(ids: string[]): TrashMutation {
@@ -460,7 +682,71 @@ export class Catalog {
     return { changed, bookCount: this.countAllBooks() }
   }
 
+  private validatePluginId(pluginId: string) {
+    if (!isOfficialPluginId(pluginId) && !isCommunityPluginId(pluginId)) throw new Error('Invalid plugin ID.')
+  }
+
+  getPluginBookFields(bookId: string, pluginId: string): Record<string, string> {
+    this.validatePluginId(pluginId)
+    if (!bookIdPattern.test(bookId)) throw new Error('Invalid book ID.')
+    const rows = this.database.prepare(`
+      SELECT field, value FROM book_plugin_fields WHERE book_id = ? AND plugin_id = ?
+    `).all(bookId, pluginId) as { field: string; value: string }[]
+    return Object.fromEntries(rows.map(({ field, value }) => [field, value]))
+  }
+
+  setPluginBookFields(bookId: string, pluginId: string, fields: Record<string, string | null>): void {
+    this.validatePluginId(pluginId)
+    if (!bookIdPattern.test(bookId)) throw new Error('Invalid book ID.')
+    const entries = Object.entries(fields)
+    if (entries.length > 32 || entries.some(([field, value]) => !pluginFieldPattern.test(field) ||
+      (value !== null && (typeof value !== 'string' || value.length > 2048 || value.includes('\0'))))) {
+      throw new Error('Invalid book plugin fields.')
+    }
+    this.transaction(() => {
+      const set = this.database.prepare(`
+        INSERT INTO book_plugin_fields (book_id, plugin_id, field, value) VALUES (?, ?, ?, ?)
+        ON CONFLICT (book_id, plugin_id, field) DO UPDATE SET value = excluded.value
+      `)
+      const remove = this.database.prepare('DELETE FROM book_plugin_fields WHERE book_id = ? AND plugin_id = ? AND field = ?')
+      for (const [field, value] of entries) {
+        if (value === null) remove.run(bookId, pluginId, field)
+        else set.run(bookId, pluginId, field, value)
+      }
+    })
+  }
+
+  pluginBookInventory(offset: number, pluginId: string): { book: BookDetails; trashed: boolean; fields: Record<string, string> }[] {
+    this.validatePluginId(pluginId)
+    const request = parseBookPageRequest('', offset)
+    return this.database.prepare('SELECT id, trashed_at FROM books ORDER BY id LIMIT ? OFFSET ?')
+      .all(bookPageSize, request.offset).map(row => ({
+        book: this.readBookDetails(String(row.id), true)!,
+        trashed: row.trashed_at !== null,
+        fields: this.getPluginBookFields(String(row.id), pluginId),
+      }))
+  }
+
   bookDetails(id: string): BookDetails | null {
+    const book = this.readBookDetails(id, false)
+    if (!book) return null
+    const fields = this.getPluginBookFields(id, 'hardcover')
+    if (fields['match-status'] !== 'Duplicate match') return book
+
+    const otherId = fields['duplicate-book-id']
+    const other = otherId && otherId !== id && bookIdPattern.test(otherId)
+      ? this.database.prepare(`
+        SELECT books.id, books.title, books.authors_json, book_record_ids.record_id
+        FROM books JOIN book_record_ids ON book_record_ids.book_id = books.id
+        WHERE books.id = ? AND books.trashed_at IS NULL
+      `).get(otherId) : undefined
+    book.hardcoverDuplicate = other ? { otherBook: {
+      id: String(other.id), title: String(other.title), authors: JSON.parse(String(other.authors_json)), recordId: Number(other.record_id),
+    } } : {}
+    return book
+  }
+
+  private readBookDetails(id: string, includeTrashed: boolean): BookDetails | null {
     if (!bookIdPattern.test(id)) throw new Error('Invalid book ID.')
     const row = this.database.prepare(`
       SELECT ${bookProjection}, metadata_json,
@@ -470,8 +756,8 @@ export class Catalog {
           WHERE book_id = books.id AND trashed_at IS NULL) AS sizes,
         (SELECT json_group_array(format ORDER BY format) FROM book_formats
           WHERE book_id = books.id AND trashed_at IS NOT NULL) AS trashed_formats
-      FROM books WHERE id = ? AND trashed_at IS NULL
-    `).get(id)
+      FROM books WHERE id = ? AND (? OR trashed_at IS NULL)
+    `).get(id, Number(includeTrashed))
     if (!row) return null
     const trashedFormats = JSON.parse(String(row.trashed_formats)) as BookFormat[]
     return {
@@ -799,6 +1085,13 @@ export class Catalog {
     return this.storeBookFile(id, 'pdf', source, false, sourceKey)
   }
 
+  backupLibraryId(): string {
+    this.database.prepare("INSERT OR IGNORE INTO settings VALUES ('backup_library_id', ?)").run(randomUUID())
+    const value = this.database.prepare("SELECT value FROM settings WHERE key = 'backup_library_id'").get()?.value
+    if (typeof value !== 'string' || !bookIdPattern.test(value)) throw new Error('Invalid library identity.')
+    return value
+  }
+
   async original(id: string, format?: BookFormat): Promise<string> {
     if (!bookIdPattern.test(id)) throw new Error('Invalid book ID.')
     if (format !== undefined && !isBookFormat(format)) throw new Error('Unsupported book file format.')
@@ -984,6 +1277,16 @@ export class Catalog {
     `).all().map(row => `.${row.format}:${row.sha256}`)
   }
 
+  async importManagedBook(file: string, metadata: BookMetadata | undefined, target?: string) {
+    const format = extname(file).slice(1).toLowerCase()
+    if (!isBookFormat(format)) throw new Error('Passalibre can import EPUB and PDF files.')
+    const result = await this.importBook(file, format, {
+      metadata: metadata && parseBookMetadata(metadata), attachTo: target,
+    })
+    if (result.status === 'review') throw new Error('Unexpected duplicate review.')
+    return { id: result.book.id, imported: result.status === 'imported' }
+  }
+
   async importDeviceBook(file: string) {
     const format = extname(file).slice(1).toLowerCase()
     if (!isBookFormat(format)) throw new Error('Select an EPUB or PDF file.')
@@ -1144,7 +1447,7 @@ export class Catalog {
   }
 
   private async importBook(file: string, format: BookFormat = 'epub',
-    review?: { name?: string; expectedDigest?: string; booklaneSync?: boolean }): Promise<ImportOutcome> {
+    review?: { name?: string; expectedDigest?: string; booklaneSync?: boolean; metadata?: BookMetadata; attachTo?: string }): Promise<ImportOutcome> {
     const inspect = this.extensions.formats.get(extname(file).slice(1).toLowerCase())
     if (format === 'epub' && !inspect) throw new Error('Select an EPUB file.')
     const id = randomUUID()
@@ -1164,7 +1467,14 @@ export class Catalog {
         if (!existing) {
           const titleFallback = basename(file, extname(file)).trim().slice(0, 500) || 'Untitled PDF'
           parsed ??= format === 'pdf' ? { title: titleFallback, authors: [], cover: undefined, metadata: undefined } : await inspect!(pending, titleFallback)
-          const { title, authors, cover, metadata: additional = {} } = parsed
+          const target = review?.attachTo ? this.bookDetails(review.attachTo) : null
+          if (target && !target.formats.includes(format) && !target.trashedFormats?.includes(format)) {
+            const book = await this.attachBookFile(target.id, file)
+            return { status: 'imported', book }
+          }
+          const { cover } = parsed
+          const { title, authors, additional = {} } = review?.metadata ??
+            { title: parsed.title, authors: parsed.authors, additional: parsed.metadata }
           if (review?.name) {
             const duplicate = this.proposeImportDuplicate(file, review.name, sha256, title, authors)
             if (duplicate) return { status: 'review', duplicate }
@@ -1182,7 +1492,7 @@ export class Catalog {
             // An import may have committed while this file was being inspected.
             existing = this.findFingerprint(byteLength, sha256, format, invalid)
             if (existing) return
-            const importedAt = new Date().toISOString()
+            const importedAt = review?.metadata?.importedAt ?? new Date().toISOString()
             managedBookPath(this.booksFolder, id, storagePath, 'existing', format)
             renameSync(pending, managed)
             moved = true

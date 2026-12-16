@@ -131,6 +131,12 @@ async function capture(output, profile) {
     await inspector.getByRole('heading', { name: 'The Orchard Key' }).waitFor()
     await screenshot('workspace-tabs')
 
+    await page.getByRole('button', { name: 'Plugins', exact: true }).click()
+    const plugins = page.getByRole('dialog', { name: 'Plugins', exact: true })
+    await plugins.getByRole('heading', { name: 'Metadata and covers' }).waitFor()
+    await plugins.getByRole('heading', { name: 'Sync and storage' }).waitFor()
+    await screenshot('plugins-dialog')
+
     const versions = await app.evaluate(() => process.versions)
     await writeFile(join(output, 'capture-versions.json'), JSON.stringify({ width, height, versions }, null, 2) + '\n')
   } finally {
