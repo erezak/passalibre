@@ -20,6 +20,7 @@ export interface OfficialPluginHost {
 
 export interface OfficialDesktopPlugin {
   start?(): void
+  isBusy?(): boolean
   stop?(): Promise<void>
   call(action: string, args: unknown[]): unknown
 }

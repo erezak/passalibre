@@ -1,12 +1,12 @@
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import type { BookMetadata } from '../shared/contracts.js'
-import type { OneDriveCopyFailure, OneDriveCopyJob, OneDriveCopyProgress, OneDriveMigrationResult, OneDrivePreview, OneDriveScanProgress } from '../shared/onedrive.js'
+import type { OneDriveBackupProgress, OneDriveCopyFailure, OneDriveCopyJob, OneDriveCopyProgress, OneDriveMigrationResult, OneDrivePreview, OneDriveScanProgress } from '../shared/onedrive.js'
 import { bookCopyFilename } from '../library/book-storage.js'
 import type { LibraryClient } from './library-client.js'
-import { createOneDriveJobStore, type CopyOutcome } from './onedrive-job-store.js'
+import { createOneDriveBackupStore, createOneDriveJobStore, type CopyOutcome } from './onedrive-job-store.js'
 import { readCalibreCatalog } from './onedrive-calibre.js'
 import { createOneDriveGraph, hashFile, maxOneDriveFileBytes, type DriveItem } from './onedrive-graph.js'
 
@@ -454,5 +454,143 @@ export function createOneDriveMigration(graph: Graph, client: LocalLibrary, pers
       if ((await graph.download(manifest)).sha256 !== digest.sha256) throw new Error('The OneDrive catalog failed verification.')
     })
     return { books: books.length, files: verified.size, folder: destination.name }
+  }
+}
+
+type BackupCheckpoint = { progress: OneDriveBackupProgress }
+
+export function createOneDriveBackup(graph: Graph, client: LocalLibrary, profile: string) {
+  const store = createOneDriveBackupStore<BackupCheckpoint>(profile)
+  let active: { account: string; progress: OneDriveBackupProgress } | undefined
+  let stopping = false
+
+  async function copy(key: string, libraryId: string, checkpoint: BackupCheckpoint) {
+    const progress = checkpoint.progress
+    const save = () => store.save(key, checkpoint)
+    try {
+      const local = await localInventory(client)
+      const signature = createHash('sha256').update(local.signature).digest('hex')
+      Object.assign(progress, {
+        total: local.candidates.reduce((total, row) => total + row.files.length + Number(row.hasCover), 0),
+        processed: 0, uploaded: 0, reused: 0,
+      })
+      save()
+      const app = await graph.appFolder()
+      const library = await graph.childFolder(app.id, 'Library')
+      const snapshot = await graph.childFolder(library.id, 'Library-' + libraryId)
+      const folders = new Map<string, string>([['', snapshot.id]])
+      async function folder(parts: string[]): Promise<string> {
+        const key = parts.join('/')
+        const existing = folders.get(key)
+        if (existing) return existing
+        const parent = await folder(parts.slice(0, -1))
+        const child = await graph.childFolder(parent, parts.at(-1)!)
+        folders.set(key, child.id)
+        return child.id
+      }
+      async function verifiedFile(parent: string, name: string, path: string) {
+        const digest = await hashFile(path)
+        const existing = (await graph.list(parent)).find(item => item.name.toLowerCase() === name.toLowerCase())
+        if (existing?.folder) throw new Error('A folder blocks a backup file.')
+        if (existing && existing.size === digest.size) {
+          const previous = await graph.download(existing)
+          if (previous.size === digest.size && previous.sha256 === digest.sha256) {
+            return { item: existing, digest, reused: true }
+          }
+        }
+        const item = await graph.upload(parent, name, path, digest.size, existing)
+        const check = await graph.download(item)
+        if (check.size !== digest.size || check.sha256 !== digest.sha256) throw new Error('Backup verification failed.')
+        return { item, digest, reused: false }
+      }
+      await folder(['books'])
+      const books: CloudBook[] = []
+      for (const row of local.candidates) {
+        const files: CloudFile[] = []
+        const bookPath = row.files.flatMap(file => 'path' in file.source ? [file.source.path] : [])[0]
+        const parts = bookPath
+          ? ['books', basename(dirname(dirname(bookPath))), basename(dirname(bookPath))]
+          : ['covers', row.id]
+        const entries = [...row.files]
+        const cover = row.hasCover ? await client.call('cover', row.id) : undefined
+        if (cover) entries.push({ name: 'cover.' + (cover.mime === 'image/jpeg' ? 'jpg' : cover.mime.slice(6)),
+          kind: 'cover', source: { bytes: cover.bytes } })
+        else if (row.hasCover) throw new Error('Could not read a backup cover.')
+        for (const file of entries) {
+          if (stopping) return
+          const name = 'path' in file.source ? basename(file.source.path) : file.name
+          progress.currentFile = [...parts, name].join('/')
+          save()
+          const destination = await folder(parts)
+          const result = await inScratch(async dir => {
+            if ('path' in file.source) return verifiedFile(destination, name, file.source.path)
+            if (!('bytes' in file.source)) throw new Error('Invalid backup source.')
+            const path = join(dir, 'cover')
+            await writeFile(path, file.source.bytes, { flag: 'wx', mode: 0o600 })
+            return verifiedFile(destination, name, path)
+          })
+          files.push({ ...result.digest, name: progress.currentFile, itemId: result.item.id, kind: file.kind })
+          progress.processed += 1
+          if (result.reused) progress.reused += 1
+          else progress.uploaded += 1
+          save()
+        }
+        books.push({ book: row.book, files })
+      }
+      if (stopping) return
+      progress.currentFile = 'catalog.json'
+      save()
+      if (createHash('sha256').update((await localInventory(client)).signature).digest('hex') !== signature) {
+        progress.error = 'The local library changed during backup. Resume to pick up the changes.'
+        return
+      }
+      await inScratch(async dir => {
+        const path = join(dir, 'catalog.json')
+        await writeFile(path, JSON.stringify({ format: 'passalibre-onedrive-library', version: 1, books }), { mode: 0o600 })
+        await verifiedFile(snapshot.id, 'catalog.json', path)
+      })
+      progress.state = 'completed'
+      delete progress.currentFile
+    } catch {
+      progress.error = progress.currentFile
+        ? 'Could not upload or verify this file. Resume to try again.'
+        : 'Could not prepare the backup. Resume to try again.'
+    } finally {
+      if (progress.state === 'running') progress.state = 'paused'
+      save()
+    }
+  }
+
+  return {
+    status(account: string, libraryId: string) {
+      if (active?.account === account) return active.progress
+      const progress = store.read(account + '/' + libraryId)?.progress
+      if (progress?.state === 'running') progress.state = 'paused'
+      return progress ?? null
+    },
+    start(account: string, libraryId: string, resume: boolean) {
+      if (active) throw new Error('Wait for the current OneDrive backup to finish.')
+      stopping = false
+      const key = account + '/' + libraryId
+      const saved = resume ? store.read(key) : undefined
+      if (resume && (!saved || saved.progress.state === 'completed')) throw new Error('There is no backup to resume.')
+      const checkpoint: BackupCheckpoint = saved ?? {
+        progress: { id: randomUUID(), state: 'running', total: 0, processed: 0, uploaded: 0, reused: 0 },
+      }
+      checkpoint.progress.state = 'running'
+      delete checkpoint.progress.error
+      delete checkpoint.progress.currentFile
+      store.save(key, checkpoint)
+      active = { account, progress: checkpoint.progress }
+      void copy(key, libraryId, checkpoint).catch(() => {
+        checkpoint.progress.state = 'paused'
+        checkpoint.progress.error = 'Could not save backup progress. Resume to try again.'
+      }).finally(() => { active = undefined })
+      return checkpoint.progress
+    },
+    running: () => Boolean(active),
+    pause() {
+      if (active) stopping = true
+    },
   }
 }

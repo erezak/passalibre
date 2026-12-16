@@ -57,3 +57,14 @@ export interface OneDriveStatus {
   current: OneDriveCopyJob | null
   history: OneDriveCopyJob[]
 }
+
+export interface OneDriveBackupProgress {
+  id: string
+  state: 'running' | 'paused' | 'completed'
+  total: number
+  processed: number
+  uploaded: number
+  reused: number
+  currentFile?: string
+  error?: string
+}
