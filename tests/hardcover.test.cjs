@@ -406,3 +406,22 @@ test('Hardcover skips a repeat automatic run after restart but allows a manual s
     await sync.stop()
   }
 })
+
+test('an untitled Hardcover warning identifies the exact account and shelf entry', async () => {
+  const { createHardcoverBackground } = require('../dist/desktop/desktop/plugins/hardcover-background.js')
+  const { setTimeout: delay } = require('node:timers/promises')
+  const sync = createHardcoverBackground({
+    authorized: async () => true,
+    remote: async () => ({
+      list: async () => ({ accountId: 4, books: [{ bookId: 51, userBookId: 7, title: '', missingTitle: true, isbns: [] }] }),
+    }),
+    inventory: async () => [],
+  })
+  try {
+    sync.start()
+    for (let count = 0; count < 100 && sync.status().phase !== 'error'; count++) await delay(5)
+    assert.match(sync.status().failures[0], /Hardcover book 51.*Shelf entry ID 7.*Account ID 4/)
+  } finally {
+    await sync.stop()
+  }
+})

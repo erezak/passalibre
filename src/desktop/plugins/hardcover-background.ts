@@ -272,7 +272,7 @@ export function createHardcoverBackground(host: HardcoverBackgroundHost, cadence
         if (!active) return
         if (claimed.has(entry.bookId) || reserved.has(entry.bookId)) continue
         if (entry.missingTitle) {
-          failures.push(`Hardcover book ${entry.bookId} has no usable title and could not be imported.`)
+          failures.push(`Hardcover book ${entry.bookId} has no usable title and could not be imported. Shelf entry ID ${entry.userBookId} · Account ID ${accountId}.`)
           continue
         }
         currentBook = { title: entry.title, action: 'importing' }
