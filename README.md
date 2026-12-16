@@ -2,7 +2,7 @@
 
 **A bookshelf worth browsing, with the tools to make it yours.**
 
-Passalibre is a local-first desktop ebook library from Booklane Labs. It’s for readers who keep their own EPUB collections and want to browse by cover, tidy up a catalog, and get back to reading from the same workspace.
+Passalibre is a local-first desktop ebook library from Booklane Labs. It’s free and open source, and it’s for readers who keep their own EPUB collections and want to browse by cover, tidy up a catalog, and get back to reading from the same workspace.
 
 [![Desktop CI](https://github.com/erezak/passalibre/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/erezak/passalibre/actions/workflows/ci.yml)
 
@@ -19,7 +19,7 @@ Passalibre is a local-first desktop ebook library from Booklane Labs. It’s for
 
 ## Get started
 
-Passalibre is available as version 0.1.1 for macOS, Windows, and Linux. See [Download Passalibre](https://erezak.github.io/passalibre/#start) and the [installation guide](docs/INSTALL.md) for supported architectures and signing limitations. You can also run it from source or [build a local package](docs/BUILDING.md#package-the-app-locally).
+Download the [latest release](https://github.com/erezak/passalibre/releases/latest) for macOS, Windows, or Linux. See the [installation guide](docs/INSTALL.md) for supported architectures, checksums, and signing limitations. You can also run it from source or [build a local package](docs/BUILDING.md#package-the-app-locally).
 
 With Node.js 24 and [Corepack](https://github.com/nodejs/corepack) installed, run these commands in a terminal.
 
@@ -40,11 +40,16 @@ See the [roadmap](docs/ROADMAP.md) for product direction and the [current limita
 
 ## Local by default
 
-Your books and catalog live on your computer. Browsing, editing, and built-in reading work without an account or internet connection. Optional online lookups send an ISBN or a title and author to the relevant providers. Passalibre keeps original import files in place and stores catalog edits separately from managed book files.
+Your catalog and managed book files live on your computer. Browsing, editing, and built-in reading work without an account or internet connection. Optional online lookups send an ISBN or a title and author to the relevant providers. Passalibre keeps original import files in place and stores catalog edits separately from managed book files.
 
 ## Make it your own
 
-The **Plugins** dialog offers the Copper & Paper and Lamp-lit Library themes, plus official integrations for Hardcover, Android Folder Sync, and Booklane. [Browse the plugin catalog](https://erezak.github.io/passalibre/#plugins) or [read the installation steps](docs/USER-GUIDE.md#install-optional-plugins).
+Open **Plugins** to install the Copper & Paper and Lamp-lit Library themes or add integrations for OneDrive, Hardcover, Google Books, Booklane, and Android Folder Sync.
+
+- **OneDrive** backs up your library in the background and shows file progress in the status bar. Backups can resume after restarting Passalibre. This requires Passalibre 0.1.3 and OneDrive plugin v5. [OneDrive guide](docs/ONEDRIVE.md)
+- **Booklane** syncs EPUBs and reading positions with Booklane for Android. Wi-Fi works with Android developer options off when both apps support Wi-Fi sync. [Booklane sync guide](docs/BOOKLANE-SYNC.md)
+
+[Browse the plugin catalog](https://erezak.github.io/passalibre/#plugins) or [read the installation steps](docs/USER-GUIDE.md#install-optional-plugins).
 
 Community extensions can add themes and a small set of library commands, such as focusing or clearing search. Themes can use custom palettes, scoped styles, and local image assets. Extensions use [declarative manifests](docs/EXTENSIONS.md). Passalibre does not run executable community plugins.
 
