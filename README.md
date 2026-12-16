@@ -19,7 +19,7 @@ Passalibre is a local-first desktop ebook library from Booklane Labs. It’s for
 
 ## Get started
 
-Passalibre is available as an early public preview (v0.1) for macOS, Windows, and Linux. See [Download preview](https://erezak.github.io/passalibre/#start) and the [installation guide](docs/PREVIEW-INSTALL.md) for supported architectures and signing limitations. You can also run it from source or [build a local package](docs/BUILDING.md#package-the-app-locally).
+Passalibre is available as version 0.1.0 for macOS, Windows, and Linux. See [Download Passalibre](https://erezak.github.io/passalibre/#start) and the [installation guide](docs/INSTALL.md) for supported architectures and signing limitations. You can also run it from source or [build a local package](docs/BUILDING.md#package-the-app-locally).
 
 With Node.js 24 and [Corepack](https://github.com/nodejs/corepack) installed, run these commands in a terminal.
 
