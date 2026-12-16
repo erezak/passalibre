@@ -467,3 +467,5 @@ button.status-item:focus-visible { outline-offset: -2px; }
 .hardcover-reading-sync dd { margin: 0; font-weight: 600; }
 .hardcover-reading-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .reader-status-message { align-self: center; }
+.library-backup-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.library-backup-result span { overflow-wrap: anywhere; }

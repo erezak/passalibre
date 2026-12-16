@@ -2,7 +2,6 @@
 
 OneDrive v5 adds a background backup with a dedicated progress dialog, a status bar entry, and account-scoped resume checkpoints. Backups reuse one folder per library and keep its managed author and book paths.
 
-
 ## OneDrive plugin
 
 Source builds can sign in to personal OneDrive, select a remote folder, detect a Calibre catalog, and preview a merge with local books. Choose Copy to import EPUB and PDF files into the local library’s managed author and title subfolders. The optional plugin saves sign-in and copy history, resumes interrupted jobs, shows failures by file, and backs up the active library to its OneDrive app folder. See the [OneDrive plugin guide](ONEDRIVE.md).
@@ -15,11 +14,13 @@ Current source builds add signed community adapters with global opt-in, per-plug
 
 Current source builds show Continue Reading, Want to Read, Reading, and Finished shelves. A successful built-in EPUB open records recency, and readers can set status in the library or mark a book finished in the reader.
 
+## Library backup and restore
+
+Current source builds can back up the catalog, managed files, and portable reading and workspace state. Restore verifies the backup in a separate profile before offering to open it.
 
 ## Reflowable EPUB reader
 
 Current source builds render formatted chapters with images, tables, footnotes, and book-provided contents. Reading preferences are stored locally. The app keeps a chapter location when text reflows and falls back to extracted text for sections without supported rich content.
-
 
 ## Hardcover background sync
 
