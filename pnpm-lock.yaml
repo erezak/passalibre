@@ -5,6 +5,7 @@ settings:
   excludeLinksFromLockfile: false
 
 overrides:
+  node-api-version>semver: 7.8.6
   app-builder-lib@26.18.0>tar: 8.0.4
   node-gyp@12.4.0>tar: 8.0.4
   app-builder-lib@26.18.0>minimatch: 11.0.10
@@ -2900,7 +2901,7 @@ snapshots:
 
   node-api-version@0.2.1:
     dependencies:
-      semver: 7.7.4
+      semver: 7.8.6
 
   node-gyp@12.4.0(patch_hash=cd014b981e30260c7e5ef8e4e4149a160e1553672768fffa50dc665866a2739b):
     dependencies:
