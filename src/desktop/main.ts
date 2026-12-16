@@ -1,6 +1,7 @@
 import { groupingPlugin, isBuiltInLibraryGroup, isLibraryGroup } from '../shared/library-grouping.js'
 import { resolvePluginRedirect } from './plugin-network.js'
 import { officialPluginRuntimes } from './official-plugin-catalog.js'
+import type { CoverProviderFactory, CoverProviderRegistration } from '../shared/cover-download.js'
 import type { OfficialDesktopPlugin, OfficialDesktopModule, OfficialPluginHost } from './official-plugin-runtime.js'
 import { randomUUID } from 'node:crypto'
 import { appendFile, readFile } from 'node:fs/promises'
@@ -156,7 +157,7 @@ function registerHandlers(client: LibraryClient) {
     setRuntimeProxy: config => app.setProxy(config),
     async hardcover(fetcher) {
       if (!/^[a-zA-Z0-9._~-]{1,128}$/.test(clientId)) throw new Error('Hardcover browser sign-in is unavailable.')
-      const [{ createHardcoverCredentialStore }, { createHardcoverOAuth }, { createHardcoverPlugin }] = await Promise.all([
+      const [{ createHardcoverCredentialStore }, { createHardcoverOAuth }, { createHardcoverPlugin, createHardcoverCoverProvider }] = await Promise.all([
         pluginStore.load<typeof import('./plugins/hardcover-credentials.js')>('hardcover', 'hardcover-credentials.js'),
         pluginStore.load<typeof import('./plugins/hardcover-oauth.js')>('hardcover', 'hardcover-oauth.js'),
         pluginStore.load<typeof import('./plugins/hardcover.js')>('hardcover', 'hardcover.js'),
@@ -168,9 +169,15 @@ function registerHandlers(client: LibraryClient) {
           return decrypted.result
         },
       })
+      const oauth = createHardcoverOAuth({ clientId, fetcher, openExternal: url => shell.openExternal(url), store })
+      const lookup = createHardcoverPlugin(fetcher, 1500)
       return {
-        oauth: createHardcoverOAuth({ clientId, fetcher, openExternal: url => shell.openExternal(url), store }),
-        lookup: createHardcoverPlugin(fetcher, 1500),
+        oauth,
+        lookup,
+        covers: createHardcoverCoverProvider(lookup, async () => {
+          const credential = await oauth.getCredential()
+          return credential?.()
+        }),
         useCustomCallback: useHardcoverCustomCallback,
         async checkStorage() {
           try {
@@ -390,8 +397,8 @@ function registerHandlers(client: LibraryClient) {
   handle('official-plugins', () => pluginStore.list())
   handle('install-official-plugin', id => changePlugins(async () => {
     const key = pluginId(id)
-    if (key === 'hardcover') {
-      await pluginStore.installBundled(key, await readFile(join(__dirname, 'bundled-plugin-packages', 'hardcover.json')))
+    if (key === 'hardcover' || key === 'google-books') {
+      await pluginStore.installBundled(key, await readFile(join(__dirname, 'bundled-plugin-packages', key + '.json')))
       return
     }
     if (!network.isConfigured()) throw new Error('Check and save your proxy settings before downloading plugins.')
@@ -715,12 +722,19 @@ function registerHandlers(client: LibraryClient) {
     if (typeof id !== 'string' || !bookIdPattern.test(id)) throw new Error('Invalid book ID.')
     const book = await client.call('bookDetails', id)
     if (!book) throw new Error('This book is no longer in the library.')
-    const { candidates, unavailable } = await network.findBookCovers(book)
+    const googleBooks: CoverProviderFactory = async readMetadata => {
+      const module = await pluginStore.load<typeof import('./plugins/google-books.js')>('google-books', 'google-books.js')
+      return module.createCoverProvider(readMetadata)
+    }
+    const providers: CoverProviderRegistration[] = []
+    if (enabledPlugins.has('hardcover')) providers.push({ name: 'Hardcover', load: network.hardcoverCoverProvider })
+    if (enabledPlugins.has('google-books')) providers.push({ name: 'Google Books', load: googleBooks })
+    const { candidates, unavailable, providerErrors } = await network.findBookCovers(book, providers)
     const token = randomUUID()
     coverSearch = { id, token, revision: book.coverRevision ?? 0, expires: performance.now() + 10 * 60_000,
       images: candidates.map(({ bytes }) => bytes) }
     return {
-      token, unavailable,
+      token, unavailable, providerErrors,
       candidates: candidates.map(({ source, bytes, mime, width, height }) => ({
         source, preview: `data:${mime};base64,${Buffer.from(bytes).toString('base64')}`, width, height,
       })),

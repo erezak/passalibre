@@ -9,7 +9,7 @@ export function CoverDownload({ book, api, apply, close }: {
   close: () => void
 }) {
   const [result, setResult] = useState<CoverSearch>()
-  const [selected, setSelected] = useState(0)
+  const [selected, setSelected] = useState<number>()
   const [working, setWorking] = useState<'search' | 'apply'>()
   const [error, setError] = useState('')
 
@@ -18,8 +18,9 @@ export function CoverDownload({ book, api, apply, close }: {
     setResult(undefined)
     setError('')
     try {
-      setResult(await api.findBookCovers(book.id))
-      setSelected(0)
+      const next = await api.findBookCovers(book.id)
+      setResult(next)
+      setSelected(next.candidates.length === 1 ? 0 : undefined)
     } catch (error) {
       setError(message(error, 'Could not search for covers.'))
     } finally {
@@ -28,7 +29,7 @@ export function CoverDownload({ book, api, apply, close }: {
   }
 
   async function save() {
-    if (!result?.candidates[selected]) return
+    if (selected === undefined || !result?.candidates[selected]) return
     setWorking('apply')
     setError('')
     try {
@@ -44,21 +45,23 @@ export function CoverDownload({ book, api, apply, close }: {
   return <WorkspaceDialog title="Download cover" description={book.title} close={working === 'apply' ? undefined : close}
     actions={<>
       <button type="button" className="outline" disabled={working === 'apply'} onClick={close}>Cancel</button>
-      {Boolean(result?.candidates.length) && <button type="button" className="primary" disabled={Boolean(working)}
+      {Boolean(result?.candidates.length) && <button type="button" className="primary" disabled={Boolean(working) || selected === undefined}
         onClick={() => void save()}>{working === 'apply' ? 'Saving…' : 'Use selected cover'}</button>}
     </>}>
     <div className="cover-download">
-      <p>Search sends the book’s ISBN or its title and author to Open Library and Google Books.</p>
+      <p>Search sends the book’s ISBN or its title and author to Open Library and any enabled cover plugins, such as Google Books or Hardcover. Hardcover requires sign-in.</p>
       <button type="button" className="outline" disabled={Boolean(working)} onClick={() => void search()}>
         {working === 'search' ? 'Searching…' : result || error ? 'Search again' : 'Search for covers'}
       </button>
       {working === 'search' && <p role="status">Looking for matching covers…</p>}
       {error && <p className="metadata-error" role="alert">{error}</p>}
       {result && result.candidates.length === 0 && <p role="status">No matching covers found.</p>}
-      {result && result.unavailable.length > 0 && <p role="status">{result.unavailable.join(' and ')} could not be reached.</p>}
+      {result?.unavailable.map(source => <p key={source} role="status">
+        {source}{result.providerErrors?.[source] ? ` · ${result.providerErrors[source]}` : ' could not be reached.'}
+      </p>)}
       {result && result.candidates.length > 0 && <fieldset className="cover-results" disabled={Boolean(working)}>
         <legend>Choose a cover</legend>
-        {result.candidates.map(({ preview, source, width, height }, index) => <label key={source}>
+        {result.candidates.map(({ preview, source, width, height }, index) => <label key={index}>
           <img src={preview} alt={`Cover from ${source}`} />
           <span>
             <input type="radio" name="download-cover" checked={selected === index} onChange={() => setSelected(index)} />

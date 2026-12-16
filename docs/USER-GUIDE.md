@@ -70,7 +70,7 @@ To make the same edit across books, choose **Select books**, pick the entries, a
 
 Choose **Download metadata…** to look up a book in [Open Library](https://openlibrary.org/). **ISBN** is always visible and starts with a valid stored ISBN when available. Leave **ISBN** blank to search by title and author. If it is filled, choose **Clear ISBN**. Passalibre loads the description for the selected match when Open Library provides one. ISBN matches can also supply edition details such as publisher, publication date, page count, language, and ISBNs. Review the fields and choose **Apply selected changes**. Selecting a downloaded description can replace existing **Comments**. Search sends the entered ISBN or title and author. The detail lookup sends only Open Library record IDs.
 
-Choose **Download cover…** in **Book details** or under **More book actions → Cover options** in the details pane. Passalibre checks [Open Library](https://openlibrary.org/dev/docs/api/covers) and [Google Books](https://developers.google.com/books/docs/v1/reference/volumes/list) using a stored ISBN when available, or the title and author. Google Books may reject requests without a key. Preview the matches and choose **Use selected cover** to update the catalog.
+Choose **Download cover…** in **Book details** or under **More book actions → Cover options** in the details pane. Passalibre checks Open Library using a stored ISBN when available, or the title and author. Install Google Books or enable and sign in to Hardcover under **Plugins** to add results to the same picker. If several covers are available, choose one and select **Use selected cover**. Provider errors appear alongside any results.
 
 ## Install optional plugins
 

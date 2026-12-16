@@ -1,15 +1,15 @@
-name: Publish v0.1.1
+name: Publish v0.1.2
 
 on:
   push:
     branches: [main]
     paths:
-      - 'docs/releases/v0.1.1.md'
+      - 'docs/releases/v0.1.2.md'
 
 permissions:
   contents: read
 
-concurrency: passalibre-0.1.1
+concurrency: passalibre-0.1.2
 
 jobs:
   packages:
@@ -33,7 +33,7 @@ jobs:
       contents: write
     env:
       GH_REPO: ${{ github.repository }}
-      RELEASE_TAG: v0.1.1
+      RELEASE_TAG: v0.1.2
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -59,7 +59,7 @@ jobs:
           test "v$(jq -r .version package.json)" = "$RELEASE_TAG"
           plugin_input="$RUNNER_TEMP/plugin-input"
           assets="$RUNNER_TEMP/preview-assets"
-          plugins=(hardcover android-folder-sync booklane onedrive copper-paper lamp-lit-library)
+          plugins=(google-books hardcover android-folder-sync booklane onedrive copper-paper lamp-lit-library)
           for plugin in "${plugins[@]}"; do
             name="$plugin.passalibre-plugin.json"
             linux_file="$plugin_input/passalibre-plugins-Linux-X64/$name"
@@ -81,6 +81,7 @@ jobs:
             Passalibre-macos-arm64.zip
             Passalibre-windows-x64.exe
             Passalibre-linux-x64.AppImage
+            google-books.passalibre-plugin.json
             hardcover.passalibre-plugin.json
             android-folder-sync.passalibre-plugin.json
             booklane.passalibre-plugin.json
@@ -99,7 +100,7 @@ jobs:
             echo "This version tag already exists." >&2
             exit 1
           fi
-          gh release create "$RELEASE_TAG" --target "$GITHUB_SHA" --title "Passalibre 0.1.1" \
+          gh release create "$RELEASE_TAG" --target "$GITHUB_SHA" --title "Passalibre 0.1.2" \
             --notes-file "$GITHUB_WORKSPACE/docs/releases/$RELEASE_TAG.md" --draft "${assets[@]}"
           release_id="$(gh release view "$RELEASE_TAG" --json databaseId,targetCommitish,isDraft,isPrerelease |
             jq -er --arg commit "$GITHUB_SHA" 'select(.targetCommitish == $commit and .isDraft and (.isPrerelease | not)).databaseId')"

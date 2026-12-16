@@ -223,6 +223,8 @@ button:focus-visible, input:focus-visible, select:focus-visible, .divider:focus-
 .network-settings p { margin: 0; color: var(--muted); }
 .network-settings .metadata-error { color: var(--error); }
 .plugins-dialog { width: min(100% - 32px, 650px); }
+.official-plugin-category { border-top: 1px solid var(--border); padding-top: 12px; }
+.official-plugin-category h4 { margin: 0; color: var(--muted); }
 .official-plugin-list { list-style: none; margin: 0; padding: 0; }
 .official-plugin { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; }
 .official-plugin + .official-plugin { border-top: 1px solid var(--border); }

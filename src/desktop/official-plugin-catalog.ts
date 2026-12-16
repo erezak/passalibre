@@ -2,7 +2,8 @@ import type { OfficialPluginId, OfficialThemePluginId } from '../shared/official
 
 export function officialPluginRelease(id: OfficialPluginId) {
   if (id === 'onedrive') return 'onedrive-v4'
-  if (id === 'hardcover') return 'hardcover-v11'
+  if (id === 'hardcover') return 'hardcover-v12'
+  if (id === 'google-books') return 'v0.1.2'
   return id === 'lamp-lit-library' ? 'v0.1.0-preview.6' : 'v0.1.0-preview.5'
 }
 export const officialPluginFormat = 'passalibre-official-plugin'
@@ -11,6 +12,7 @@ export const maxOfficialPluginBytes = 1024 * 1024
 export const officialPluginModules = {
   onedrive: ['onedrive-plugin.js', 'onedrive-credentials.js', 'onedrive-oauth.js', 'onedrive-graph.js',
     'onedrive-calibre.js', 'onedrive-migration.js', 'onedrive-job-store.js'],
+  'google-books': ['google-books.js'],
   hardcover: ['hardcover.js', 'hardcover-oauth.js', 'hardcover-credentials.js', 'hardcover-background.js'],
   'android-folder-sync': ['android-folder-sync.js', 'folder-sync.js'],
   booklane: ['booklane-library-sync.js', 'booklane-transport.js', 'booklane-progress.js', 'booklane-discovery.js'],
@@ -47,6 +49,7 @@ export const previousOfficialPluginPins: Partial<Record<OfficialPluginId, (Offic
     },
   ],
   hardcover: [
+    { version: 'hardcover-v11', bytes: 76755, sha256: '1b1f70cf377e7c716631b78d453f36d1f7e63c1bcd18105e5a84fc3d476b53cb' },
     { version: 'hardcover-v10', bytes: 76692, sha256: '32056354b12d8d1c4e1db0ebfbbfcba213f1ade79cef5f7dbeb8c84879ad1022' },
     { version: 'hardcover-v9', bytes: 76226, sha256: 'a2c6c13c2188712bdbbc1f98c9e42cac2087345e6d672ae25c94ba4105183c0f' },
     { version: 'hardcover-v8', bytes: 76252, sha256: '684fa601e84294c1af9e818df6375427bb0270be2796f033e4fdf58b424754b6' },

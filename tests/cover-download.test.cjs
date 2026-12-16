@@ -1,6 +1,8 @@
 const assert = require('node:assert/strict')
 const { test } = require('node:test')
-const { findBookCovers } = require('../dist/desktop/desktop/cover-download.js')
+const { findBookCovers: searchCovers } = require('../dist/desktop/desktop/cover-download.js')
+const { createCoverProvider } = require('../dist/desktop/desktop/plugins/google-books.js')
+const findBookCovers = (fetcher, book) => searchCovers(fetcher, book, [{ name: 'Google Books', load: createCoverProvider }])
 
 const image = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAACgAAAAyCAAAAAAL2MZMAAAAHklEQVR4nGNoIBIwjCocVTiqcFThqMJRhaMKh49CANqe6C5ZUIFaAAAAAElFTkSuQmCC', 'base64')
 const placeholder = Buffer.from('R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=', 'base64')
@@ -96,4 +98,32 @@ test('cover lookup rejects streamed oversize, invalid MIME and tiny placeholders
       ? Response.json({ totalItems: 0 }) : cover(), isbnBook)
     assert.deepEqual(result, { candidates: [], unavailable })
   }
+})
+
+test('the picker receives multiple covers from an enabled provider and ignores unapproved image hosts', async () => {
+  const hits = []
+  const fetcher = async url => {
+    hits.push(url.hostname)
+    if (url.hostname === 'covers.openlibrary.org') return new Response(null, { status: 404 })
+    return png()
+  }
+  const provider = () => ({
+    name: 'Example provider',
+    imageHosts: ['images.example.com'],
+    search: async query => {
+      assert.deepEqual(query, { isbn: '9780140328721' })
+      return [
+        'https://images.example.com/one',
+        'https://other.example.com/ignored',
+        'https://images.example.com/two',
+        'https://images.example.com/one',
+      ]
+    },
+  })
+  const core = await searchCovers(fetcher, isbnBook)
+  assert.deepEqual(core.candidates, [])
+  const result = await searchCovers(fetcher, isbnBook, [{ name: 'Example provider', load: provider }])
+  assert.deepEqual(hits, ['covers.openlibrary.org', 'covers.openlibrary.org', 'images.example.com', 'images.example.com'])
+  assert.deepEqual(result.candidates.map(candidate => candidate.source), ['Example provider', 'Example provider'])
+  assert.deepEqual(result.unavailable, [])
 })

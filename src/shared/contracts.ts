@@ -404,6 +404,7 @@ export interface CoverSearch {
   token: string
   candidates: { source: string; preview: string; width: number; height: number }[]
   unavailable: string[]
+  providerErrors?: Record<string, string>
 }
 
 export interface DesktopApi {

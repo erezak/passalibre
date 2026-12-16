@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Install Passalibre plugins and learn how to build themes, reading adapters, and official integrations.">
+  <meta name="theme-color" content="#101b17">
+  <link rel="canonical" href="https://erezak.github.io/passalibre/plugins/">
+  <link rel="icon" type="image/webp" href="../assets/passalibre.webp">
+  <link rel="stylesheet" href="../assets/site.css">
+  <link rel="stylesheet" href="./plugins.css">
+  <title>Plugins and developer contracts · Passalibre</title>
+</head>
+<body>
+  <a class="skip" href="#content">Skip to content</a>
+  <header class="nav wrap">
+    <a class="brand" href="../"><img src="../assets/passalibre.webp" width="40" height="40" alt="">Passalibre</a>
+    <nav aria-label="Main">
+      <a href="../#features">Features</a>
+      <a href="./" aria-current="page">Plugins</a>
+      <a href="../#start">Download</a>
+      <a class="source-link" href="https://github.com/erezak/passalibre">GitHub</a>
+    </nav>
+  </header>
+  <main class="wrap plugin-reference" id="content">
+    <h1>Plugins</h1>
+    <p class="intro">Add cover sources, reading services, sync tools, and themes to Passalibre.</p>
+    <nav class="plugin-jumps" aria-label="On this page">
+      <a href="#directory">Directory</a>
+      <a href="#declarative">Themes and commands</a>
+      <a href="#reading">Reading adapters</a>
+      <a href="#grouping">Group by and fields</a>
+      <a href="#official">Official integrations</a>
+      <a href="#covers">Cover providers</a>
+    </nav>
+
+    <section id="directory">
+      <h2>Plugin directory</h2>
+      <p>Open <strong>Plugins</strong> in the library toolbar. Choose <strong>Install</strong> or use <strong>Install official plugin from file</strong> with a package for your app version.</p>
+      <dl>
+        <dt>Metadata and covers</dt>
+        <dd><strong>Hardcover</strong> looks up metadata and syncs reading status. <strong>Google Books</strong> adds results to Download cover. Hardcover covers and the Google Books package require Passalibre 0.1.2 or later.</dd>
+        <dt>Sync and storage</dt>
+        <dd><strong>Booklane</strong> syncs books and progress with Booklane for Android. <strong>Android Folder Sync</strong> transfers books over USB. <strong>OneDrive</strong> imports books and backs up the local library.</dd>
+        <dt>Themes</dt>
+        <dd><strong>Copper &amp; Paper</strong> is a light theme and <strong>Lamp-lit Library</strong> is a dark theme. Choose an enabled theme under Appearance.</dd>
+      </dl>
+      <p><a href="catalog.json">Plugin catalog JSON</a> · <a href="https://github.com/erezak/passalibre/releases">Versioned packages on GitHub</a></p>
+    </section>
+
+    <section id="declarative">
+      <h2>Themes and commands</h2>
+      <p>Place a JSON manifest in the library’s <code>extensions/</code> directory and restart. A version 1 manifest requires a unique lowercase <code>id</code>, a display <code>name</code> of at most 60 characters, and <code>apiVersion: 1</code>. Provide a single <code>kind</code> or a <code>contributions</code> array of 1 to 20 entries. Each entry has its own ID and name and is registered under the manifest ID.</p>
+      <pre><code>{
+  "id": "example.paper",
+  "name": "Paper",
+  "apiVersion": 1,
+  "kind": "theme",
+  "appearance": "light",
+  "accent": "#935235"
+}</code></pre>
+      <p>Themes use a light or dark palette with an accent and optional named color overrides. A theme can declare a local stylesheet and up to eight local PNG, JPEG, or WebP images. The host accepts decorative rules on defined component hooks. Commands use <code>kind: "command"</code> with <code>action</code> set to <code>focus-search</code> or <code>clear-search</code>. <a href="https://github.com/erezak/passalibre/blob/main/docs/EXTENSIONS.md">Full manifest, theme roles, and asset limits</a></p>
+    </section>
+
+    <section id="reading">
+      <h2>Community reading adapters</h2>
+      <p>In <strong>Plugins</strong>, enable community plugins, install the adapter JSON, and review the publisher fingerprint, destination, events, and fields before enabling it. An update that expands permissions requires another review.</p>
+      <dl>
+        <dt>Package and identity</dt>
+        <dd><code>publicKey</code>, <code>payload</code>, and <code>signature</code> are padded base64. The public key is Ed25519 DER SPKI. Sign the exact UTF-8 payload bytes. Keep the same publisher key and plugin ID for updates.</dd>
+        <dt>Payload and permissions</dt>
+        <dd>Version 1 declares <code>id</code>, <code>name</code>, <code>release</code>, <code>endpoint</code>, <code>events</code>, <code>fields</code>, and base64 <code>wasm</code>. Events are <code>book-opened</code> and <code>status-changed</code>. The event book carries only granted fields from <code>title</code>, <code>authors</code>, <code>identifiers</code>, <code>status</code>, and <code>lastReadAt</code>.</dd>
+        <dt>WebAssembly ABI</dt>
+        <dd>Import two pages of memory as <code>passalibre.memory</code> and export <code>reading_event(i32) → i32</code>. Read UTF-8 JSON from offset 0 with the supplied byte length. Write the result at offset 65536 and return its byte length, or return 0 to skip. The input and output are each limited to 32768 bytes. Invocations start fresh and have a one-second deadline.</dd>
+        <dt>Network delivery</dt>
+        <dd>The host sends the resulting JSON to the approved HTTPS endpoint with a bounded in-memory queue. Delivery uses public IPv4, requires a proxy policy that permits direct access, and disallows redirects. The adapter receives live events once enabled.</dd>
+      </dl>
+      <p><a href="https://github.com/erezak/passalibre/blob/main/docs/COMMUNITY-READING-PLUGINS.md">Complete package, WebAssembly, and signing examples</a></p>
+    </section>
+
+    <section id="grouping">
+      <h2>Group by and custom fields</h2>
+      <p>An enabled official plugin or signed reading adapter can declare <code>groupBy</code> with a <code>label</code> of up to 80 characters and either <code>field</code> or <code>identifier</code>. The latter groups by the presence of the identifier type. Field names begin with a lowercase letter and can contain up to 32 lowercase letters, digits, underscores, or hyphens in total.</p>
+      <pre><code>{ "groupBy": { "label": "Match status", "field": "match-status" } }</code></pre>
+      <p>The app scopes fields to the plugin identity. Field groups display stored values and put blank values under <strong>Unassigned</strong>. A community adapter can return <code>customFields</code> with a string for its declared field or <code>null</code> to clear it, plus an optional <code>payload</code> to deliver. Official desktop plugins receive scoped <code>bookFields.read</code> and <code>bookFields.write</code> methods. <a href="https://github.com/erezak/passalibre/blob/main/src/shared/library-grouping.ts">Grouping schema</a></p>
+    </section>
+
+    <section id="official">
+      <h2>Official integration packages</h2>
+      <p>Executable desktop integrations and workspace views are distributed through Passalibre’s verified official package catalog. The app checks package ID, version, size, and SHA-256 against the pins for that app build. This contract is maintained alongside the desktop app.</p>
+      <dl>
+        <dt>Desktop lifecycle</dt>
+        <dd>A workspace runtime module exports <code>createDesktopPlugin(host)</code>. The returned instance exposes <code>call(action, args)</code> and may expose <code>start()</code> and <code>stop()</code>. The host supplies library access, scoped fields, networking, external navigation, and credential encryption where applicable.</dd>
+        <dt>Workspace view and status</dt>
+        <dd>The view receives <code>open</code>, <code>show()</code>, <code>close()</code>, <code>refreshLibrary()</code>, and <code>call(action, ...args)</code>. Render <code>&lt;StatusItem label="Ready" /&gt;</code> to contribute plain text to the single-line status bar. Pass an <code>onActivate</code> callback when the item should be clickable. The host removes it when the view unmounts.</dd>
+      </dl>
+      <p><a href="https://github.com/erezak/passalibre/blob/main/src/desktop/official-plugin-runtime.ts">Desktop host types</a> · <a href="https://github.com/erezak/passalibre/blob/main/src/shared/official-plugin-runtime.ts">Workspace view types</a></p>
+    </section>
+
+    <section id="covers">
+      <h2>Cover providers</h2>
+      <p>Open Library is the built-in cover source. The Google Books and Hardcover packages contribute candidates to the same <strong>Download cover</strong> dialog. Hardcover uses the plugin’s existing sign-in.</p>
+      <pre><code>type CoverQuery = { isbn: string } | { title: string; authors: string[] }
+
+interface CoverProvider {
+  name: string
+  imageHosts: readonly string[]
+  search(query: CoverQuery, signal: AbortSignal): Promise&lt;readonly string[]&gt;
+}</code></pre>
+      <p>The desktop registry supplies a provider name and a factory. The factory receives a bounded JSON metadata fetch helper. Search should return edition candidates in display order and respect the abort signal. The host checks the declared HTTPS image hosts, limits downloads, and validates type and dimensions. Provider errors leave other results available. When several candidates are returned, the user chooses one before the host saves it. <a href="https://github.com/erezak/passalibre/blob/main/src/shared/cover-download.ts">Cover contract types</a></p>
+    </section>
+  </main>
+  <footer class="wrap"><a href="../">Passalibre home</a> · <a href="https://github.com/erezak/passalibre">Source on GitHub</a></footer>
+</body>
+</html>

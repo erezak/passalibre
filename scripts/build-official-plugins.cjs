@@ -37,7 +37,7 @@ for (const [id, filenames] of Object.entries({ ...officialPluginModules, ...offi
   }) + '\n')
   if (payload.length > maxOfficialPluginBytes) throw new Error(`Official plugin ${id} exceeds the package size limit.`)
   writeFileSync(join(destination, `${id}.passalibre-plugin.json`), payload)
-  if (id === 'hardcover') writeFileSync(join(bundled, 'hardcover.json'), payload)
+  if (id === 'hardcover' || id === 'google-books') writeFileSync(join(bundled, id + '.json'), payload)
   pins[id] = { bytes: payload.length, sha256: createHash('sha256').update(payload).digest('hex') }
 }
 
