@@ -7,12 +7,19 @@ import { CommunityPluginSettingsPanel } from './community-plugin-settings'
 import { WorkspaceDialog } from './workspace-dialog'
 
 const descriptions: Partial<Record<OfficialPluginId, string>> = {
-  hardcover: 'Look up book metadata and sync your Hardcover library in the background.',
+  'google-books': 'Find covers in the Download cover dialog.',
+  hardcover: 'Find covers, look up book metadata and sync your Hardcover library in the background.',
   'android-folder-sync': 'Copy EPUBs and PDFs between your library and an Android folder over USB.',
   booklane: 'Sync EPUBs and reading progress with Booklane for Android.',
   'copper-paper': 'A light theme with a copper accent. Choose it under Appearance after installing.',
   'lamp-lit-library': 'A warm dark theme with a paper texture. Choose it under Appearance after installing.',
 }
+
+const categories: { label: string; ids: OfficialPluginId[] }[] = [
+  { label: 'Metadata and covers', ids: ['hardcover', 'google-books'] },
+  { label: 'Sync and storage', ids: ['android-folder-sync', 'booklane', 'onedrive'] },
+  { label: 'Themes', ids: ['copper-paper', 'lamp-lit-library'] },
+]
 
 export function PluginsDialog({
   api, close, openPlugin, openAndroidSync, openBooklane, openPluginView, officialPlugins, pluginsLoadFailed, refreshPlugins, refreshCommunity,
@@ -67,9 +74,10 @@ export function PluginsDialog({
         <p role="alert">Could not load plugin settings.</p>
         <button type="button" className="outline" disabled={pluginsWorking}
           onClick={() => void changePlugins()}>Retry</button>
-      </> : !officialPlugins ? <p role="status">Loading plugins…</p> : <>
-        <ul className="official-plugin-list" aria-label="Official plugins">
-          {catalog.map(({ id, name }) => {
+      </> : !officialPlugins ? <p role="status">Loading plugins…</p> : categories.map(({ label, ids }) => <section className="official-plugin-category" key={label}>
+        <h4>{label}</h4>
+        <ul className="official-plugin-list" aria-label={label}>
+          {catalog.filter(plugin => ids.includes(plugin.id)).map(({ id, name }) => {
             const state = officialPlugins.find(plugin => plugin.id === id)
             const { installed, enabled, version, updateAvailable } = state ?? {}
             const action = canLoadOfficialPluginView(state) && typeof api.pluginCall === 'function'
@@ -102,7 +110,7 @@ export function PluginsDialog({
             </li>
           })}
         </ul>
-      </>}
+      </section>)}
       <CommunityPluginSettingsPanel api={api} onChanged={refreshCommunity} />
     </div>
   </WorkspaceDialog>

@@ -823,7 +823,9 @@ test('a separate Plugins dialog lists official downloads and preserves opt-in ac
       const dialog = query('.plugins-dialog')
       match(dialog?.querySelector('.dialog-heading p')?.textContent ?? '', /Install optional themes, integrations, and community plugins/)
       deepEqual([...dialog.querySelectorAll('.official-plugin strong')].map(item => item.textContent),
-        ['Hardcover', 'Android Folder Sync', 'Booklane', 'OneDrive', 'Copper & Paper', 'Lamp-lit Library'])
+        ['Hardcover', 'Google Books', 'Android Folder Sync', 'Booklane', 'OneDrive', 'Copper & Paper', 'Lamp-lit Library'])
+      deepEqual([...dialog.querySelectorAll('.official-plugin-category h4')].map(item => item.textContent),
+        ['Metadata and covers', 'Sync and storage', 'Themes'])
       ok(dialog.querySelector('.dialog-actions button'))
     })
     equal(Boolean(button('Hardcover settings…')), false)

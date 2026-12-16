@@ -6,10 +6,11 @@ import type { ProxyConfig, Session } from 'electron'
 import type { BookDetails } from '../shared/contracts.js'
 import type { MetadataLookupRequest } from '../shared/metadata-lookup.js'
 import { parseNetworkProxy, type NetworkProxy } from '../shared/network-proxy.js'
+import type { CoverProviderFactory, CoverProviderRegistration } from '../shared/cover-download.js'
 import { findBookCovers } from './cover-download.js'
 import { createOpenLibraryLookup } from './open-library.js'
 import type { createHardcoverOAuth } from './plugins/hardcover-oauth.js'
-import type { createHardcoverPlugin } from './plugins/hardcover.js'
+import type { createHardcoverCoverProvider, createHardcoverPlugin } from './plugins/hardcover.js'
 
 const settingsFile = 'network-proxy.json'
 const settingsLimit = 4096
@@ -75,6 +76,7 @@ type AppProxyTargets = {
   hardcover?: (fetcher: typeof fetch) => Promise<{
     oauth: ReturnType<typeof createHardcoverOAuth>
     lookup: ReturnType<typeof createHardcoverPlugin>
+    covers: ReturnType<typeof createHardcoverCoverProvider>
     checkStorage?: () => Promise<void>
     useCustomCallback: () => boolean
   }>
@@ -275,11 +277,13 @@ export function createMetadataNetwork(profile: string, metadataSession: Pick<Ses
       })
     },
 
-    findBookCovers(book: Pick<BookDetails, 'title' | 'authors' | 'additional'>) {
+    hardcoverCoverProvider: (async () => (await getHardcover()).covers) satisfies CoverProviderFactory,
+
+    findBookCovers(book: Pick<BookDetails, 'title' | 'authors' | 'additional'>, providers: CoverProviderRegistration[] = []) {
       return run(async () => {
         if (!configured) throw new Error(unavailable)
         return findBookCovers((url, init) => init?.redirect === 'manual' && targets.fetchCoverRedirect
-          ? targets.fetchCoverRedirect(url, init) : request(url, init), book)
+          ? targets.fetchCoverRedirect(url, init) : request(url, init), book, providers)
       })
     },
 

@@ -5,6 +5,8 @@ import { isBookIsbn, normalizeIsbn, parseMetadataLookupRequest, type MetadataLoo
 
 import type { ReadingService, ReadingServiceBook, RemoteReadingStatus } from '../../shared/reading-service.js'
 
+import type { CoverProvider, CoverQuery } from '../../shared/cover-download.js'
+
 const endpoint = 'https://api.hardcover.app/v1/graphql'
 const resultLimit = 6
 const requestTimeout = 8_000
@@ -35,6 +37,20 @@ const searchQuery = `query SearchHardcover($query: String!) {
 }`
 const booksQuery = `query LoadHardcoverBooks($ids: [Int!]!) {
   books(where: { id: { _in: $ids } }, limit: ${resultLimit}) { ${bookFields} }
+}`
+
+const editionCoversQuery = `query HardcoverEditionCovers($isbns: [String!]!) {
+  editions(
+    where: { _or: [{ isbn_13: { _in: $isbns } }, { isbn_10: { _in: $isbns } }] }
+    order_by: [{ users_count: desc_nulls_last }, { id: asc }]
+    limit: ${resultLimit}
+  ) { isbn_10 isbn_13 image { url } book { image { url } } }
+}`
+const bookCoversQuery = `query HardcoverBookCovers($ids: [Int!]!) {
+  books(where: { id: { _in: $ids } }, limit: ${resultLimit}) {
+    id title image { url }
+    contributions(limit: ${maxBookAuthors}, order_by: { id: asc }) { contribution author { name } }
+  }
 }`
 
 const statusMatchLimit = 32
@@ -507,6 +523,36 @@ export function createHardcoverPlugin(fetcher = fetch, requestSpacing = 0) {
         },
       }
     },
+    async findCoverUrls(query: CoverQuery, token: string, signal: AbortSignal): Promise<string[]> {
+      const image = (value: unknown) => {
+        const url = record(record(value)?.image)?.url
+        return typeof url === 'string' ? [url] : []
+      }
+      if ('isbn' in query) {
+        const isbns = equivalentIsbns(query.isbn)
+        const data = await request(editionCoversQuery, { isbns }, token, signal)
+        if (!Array.isArray(data.editions)) throw new Error(invalidResponse)
+        return data.editions.slice(0, resultLimit).flatMap(value => {
+          const edition = record(value)
+          return edition && editionIsbns(edition, isbns).length ? [...image(edition), ...image(edition.book)] : []
+        })
+      }
+      const data = await request(searchQuery, { query: [query.title, ...query.authors].join(' ') }, token, signal)
+      const search = record(data.search)
+      if (!search || search.error || !Array.isArray(search.ids)) throw new Error(invalidResponse)
+      const ids = [...new Set(search.ids.slice(0, resultLimit).filter(bookId))]
+      if (!ids.length) return []
+      const books = await request(bookCoversQuery, { ids }, token, signal)
+      if (!Array.isArray(books.books)) throw new Error(invalidResponse)
+      const normalize = (name: string) => name.normalize('NFKC').trim().toLowerCase().replace(/\s+/gu, ' ')
+      const authors = [...new Set(query.authors.map(normalize))].sort()
+      return books.books.slice(0, resultLimit).flatMap(value => {
+        const book = record(value)
+        if (!book || !bookId(book.id) || !ids.includes(book.id) || normalize(text(book.title) ?? '') !== normalize(query.title)) return []
+        const actual = [...new Set(authorNames(book.contributions).map(normalize))].sort()
+        return authors.length === actual.length && authors.every((name, index) => name === actual[index]) ? image(book) : []
+      })
+    },
     async lookup(value: MetadataLookupRequest, token: string): Promise<MetadataMatch[]> {
       const lookup = parseMetadataLookupRequest(value)
       const signal = AbortSignal.timeout(requestTimeout)
@@ -549,4 +595,18 @@ export function createHardcoverPlugin(fetcher = fetch, requestSpacing = 0) {
     },
   }
   return plugin
+}
+
+export function createHardcoverCoverProvider(
+  lookup: ReturnType<typeof createHardcoverPlugin>,
+  getToken: () => Promise<string | undefined>,
+): CoverProvider {
+  return {
+    name: 'Hardcover',
+    imageHosts: ['assets.hardcover.app'],
+    async search(query, signal) {
+      const token = await getToken()
+      return token ? lookup.findCoverUrls(query, token, signal) : []
+    },
+  }
 }

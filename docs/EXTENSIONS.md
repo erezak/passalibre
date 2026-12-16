@@ -2,7 +2,7 @@
 
 ## First-party plugins
 
-The **Plugins** item in the library toolbar opens a dialog with optional themes and integrations from Booklane Labs. Each plugin has a verified `.passalibre-plugin.json` download. Passalibre checks the file against the catalog built into that app version before enabling the plugin. Preview 6 updates Lamp-lit Library and reuses the other four Preview 5 packages. Passalibre reads community manifests from an existing `library/extensions/` folder. Create that folder manually to add community manifests. The [public plugin catalog](https://erezak.github.io/passalibre/#plugins) links to those files.
+The **Plugins** item in the library toolbar opens a dialog with optional themes and integrations from Booklane Labs. Each plugin has a verified `.passalibre-plugin.json` download. Passalibre checks the file against the catalog built into that app version before enabling the plugin. Preview 6 updates Lamp-lit Library and reuses the other four Preview 5 packages. Passalibre reads community manifests from an existing `library/extensions/` folder. Create that folder manually to add community manifests. The [public plugin catalog](https://erezak.github.io/passalibre/plugins/) links to those files.
 
 | Plugin | Capabilities |
 | --- | --- |
@@ -92,3 +92,7 @@ A community adapter with a custom grouping field can return an object with `cust
 ### Status bar contributions
 
 Verified workspace views receive a `StatusItem` component. Render `<StatusItem label="Ready" />` for plain text. Supply `onActivate` for an action. For example, `<StatusItem label="View sync progress" onActivate={show} />` opens the plugin’s existing dialog. Passalibre renders these items in its single-line status bar and removes each item when its view unmounts.
+
+### Cover providers
+
+Official cover providers use the desktop `CoverProviderFactory` contract. Providers receive an ISBN or a title and authors, and return candidate image URLs. The host downloads and validates images from each provider’s approved HTTPS hosts, and shows the results in **Download cover**. The app applies the selected image through the existing book revision check.
