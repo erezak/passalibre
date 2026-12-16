@@ -163,7 +163,7 @@ async function bootWorkspace(api, storage = new Map(), pluginUi) {
       context: dom.getInternalVMContext(),
       initializeImportMeta(meta) { meta.url = entryUrl },
       async importModuleDynamically(specifier) {
-        equal(specifier, '/official-plugins/onedrive/onedrive-v4/ui.js')
+        equal(specifier, '/official-plugins/onedrive/onedrive-v5/ui.js')
         ok(pluginUi)
         const module = new SourceTextModule(pluginUi, { context: dom.getInternalVMContext() })
         await module.link(dependency => { throw new Error(`Unexpected plugin dependency: ${dependency}`) })
@@ -1931,7 +1931,12 @@ test('OneDrive restores a paused job and offers resume and local library backup'
     resumed = true
     return { books: 2, files: 2, folder: 'Passalibre' }
   }
-  api.oneDriveBackup = async () => ({ name: 'Local Books', files: 2 })
+  let backup = null
+  api.oneDriveBackupStatus = async () => backup
+  api.oneDriveBackup = async () => (backup = { state: 'running', total: 2, processed: 1, uploaded: 1, reused: 0,
+    currentFile: 'books/Author/Title/book.epub' })
+  api.oneDrivePauseBackup = async () => { backup = { ...backup, state: 'paused' } }
+  api.oneDriveResumeBackup = async () => (backup = { ...backup, state: 'completed', processed: 2, uploaded: 1, reused: 1 })
   const window = await bootOneDriveWorkspace(api)
   async function click(text) {
     const control = await until(() => {
@@ -1948,7 +1953,13 @@ test('OneDrive restores a paused job and offers resume and local library backup'
     await click('Resume copy')
     await click('OneDrive · Copy complete')
     await click('Back up local library to OneDrive')
-    await until(() => match(dialog()?.textContent ?? '', /Backed up Local Books to OneDrive \(2 files\)/))
+    await until(() => match(dialog()?.textContent ?? '', /books\/Author\/Title\/book\.epub/))
+    await click('Hide')
+    await until(() => equal(dialog(), null))
+    await click('OneDrive backup · 1 / 2 files')
+    await click('Pause')
+    await click('Resume backup')
+    await until(() => match(dialog()?.textContent ?? '', /2 \/ 2 files verified/))
   } finally {
     window.close()
   }

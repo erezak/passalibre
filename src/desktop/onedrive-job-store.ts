@@ -80,3 +80,25 @@ export function createOneDriveJobStore<Plan>(profile: string) {
     },
   }
 }
+
+export function createOneDriveBackupStore<T>(profile: string) {
+  function use<TValue>(operation: (db: DatabaseSync) => TValue) {
+    const db = new DatabaseSync(join(profile, 'onedrive-backup.sqlite'))
+    try {
+      db.exec('CREATE TABLE IF NOT EXISTS backups(account TEXT PRIMARY KEY, checkpoint TEXT NOT NULL) STRICT')
+      return operation(db)
+    } finally {
+      db.close()
+    }
+  }
+
+  return {
+    read: (account: string): T | undefined => use(db => {
+      const row = db.prepare('SELECT checkpoint FROM backups WHERE account = ?').get(account)
+      return typeof row?.checkpoint === 'string' ? JSON.parse(row.checkpoint) as T : undefined
+    }),
+    save: (account: string, checkpoint: T) => use(db => {
+      db.prepare('INSERT OR REPLACE INTO backups VALUES (?, ?)').run(account, JSON.stringify(checkpoint))
+    }),
+  }
+}

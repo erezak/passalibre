@@ -1076,6 +1076,13 @@ export class Catalog {
     return this.storeBookFile(id, 'pdf', source, false, sourceKey)
   }
 
+  backupLibraryId(): string {
+    this.database.prepare("INSERT OR IGNORE INTO settings VALUES ('backup_library_id', ?)").run(randomUUID())
+    const value = this.database.prepare("SELECT value FROM settings WHERE key = 'backup_library_id'").get()?.value
+    if (typeof value !== 'string' || !bookIdPattern.test(value)) throw new Error('Invalid library identity.')
+    return value
+  }
+
   async original(id: string, format?: BookFormat): Promise<string> {
     if (!bookIdPattern.test(id)) throw new Error('Invalid book ID.')
     if (format !== undefined && !isBookFormat(format)) throw new Error('Unsupported book file format.')

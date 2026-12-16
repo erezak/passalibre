@@ -1,5 +1,5 @@
 /* @jsxRuntime classic */
-import type { OneDriveCopyProgress, OneDriveFolder, OneDriveMigrationResult, OneDrivePreview,
+import type { OneDriveBackupProgress, OneDriveCopyProgress, OneDriveFolder, OneDriveMigrationResult, OneDrivePreview,
   OneDriveScanProgress, OneDriveStatus } from '../../shared/onedrive'
 import type { OfficialPluginViewProps } from '../../shared/official-plugin-runtime'
 
@@ -10,7 +10,7 @@ export function createPluginView(
   const { useCallback, useEffect, useState } = React
 
   const copyLabel = 'Copying to your library…'
-  const backupLabel = 'Backing up your local library…'
+  const backupLabel = 'Preparing your OneDrive backup…'
   const scanLabel = 'Scanning the selected folder…'
   const scanLabels: Record<OneDriveScanProgress['phase'], string> = {
     opening: 'Opening OneDrive folder…',
@@ -32,7 +32,10 @@ export function createPluginView(
     copyLocally: (token: string) => OneDriveMigrationResult
     endCopy: () => void
     resumeCopy: () => OneDriveMigrationResult
-    backup: () => { name: string; files: number }
+    backup: () => OneDriveBackupProgress
+    resumeBackup: () => OneDriveBackupProgress
+    pauseBackup: () => void
+    backupStatus: () => OneDriveBackupProgress | null
     disconnect: () => void
   }
 
@@ -51,7 +54,9 @@ export function createPluginView(
       call(action, ...args) as Promise<ReturnType<Actions[Action]>>, [call])
     const [connected, setConnected] = useState<boolean>()
     const [jobs, setJobs] = useState<OneDriveStatus>()
-    const [backup, setBackup] = useState<{ name: string; files: number }>()
+    const [backup, setBackup] = useState<OneDriveBackupProgress | null>(null)
+    const [backupView, setBackupView] = useState(false)
+    const [pausing, setPausing] = useState(false)
     const [trail, setTrail] = useState<Folder[]>([])
     const [folders, setFolders] = useState<Folder[]>([])
     const [preview, setPreview] = useState<OneDrivePreview>()
@@ -67,7 +72,8 @@ export function createPluginView(
     const lastJob = jobs?.history[0]
     const running = currentJob?.state === 'running'
     const resumable = currentJob?.state === 'paused' || currentJob?.state === 'partial'
-    const background = scanning || copying || running
+    const backingUp = backup?.state === 'running'
+    const background = scanning || copying || running || backingUp
     const progress = copy ?? currentJob
     const processed = progress ? progress.copied + progress.existing + progress.skipped + progress.failed : 0
     const copyCount = progress ? `${processed.toLocaleString()} / ${progress.total.toLocaleString()} files processed` : ''
@@ -107,6 +113,24 @@ export function createPluginView(
       void poll()
       return () => { active = false; clearTimeout(timer) }
     }, [invoke, working, open])
+
+    useEffect(() => {
+      let active = true
+      let timer: ReturnType<typeof setTimeout>
+      async function poll() {
+        try {
+          const status = await invoke('backupStatus')
+          if (!active) return
+          setBackup(status)
+          if (status?.state === 'running') timer = setTimeout(() => void poll(), 500)
+          else setPausing(false)
+        } catch {
+          if (active && backingUp) timer = setTimeout(() => void poll(), 1000)
+        }
+      }
+      void poll()
+      return () => { active = false; clearTimeout(timer) }
+    }, [invoke, backingUp, working, open])
 
     useEffect(() => {
       if (!scanning && !copying) return
@@ -166,13 +190,51 @@ export function createPluginView(
       : result ? 'OneDrive · Copy complete'
       : preview ? 'OneDrive · Ready to review'
       : lastJob?.state === 'completed' ? 'OneDrive · Copy complete'
-      : backup ? 'OneDrive · Backup complete'
       : ''
     const closeDisabled = Boolean(working) && !background
 
+    const backupSummary = backingUp
+      ? backup.total ? `OneDrive backup · ${backup.processed.toLocaleString()} / ${backup.total.toLocaleString()} files` : 'OneDrive backup · Preparing…'
+      : backup?.state === 'paused' ? 'OneDrive backup · Resume' : backup?.state === 'completed' ? 'OneDrive backup · Complete' : ''
+    const showBackup = () => { setBackupView(true); show() }
+    function launchBackup(resume: boolean) {
+      showBackup()
+      void run(backupLabel, async () => {
+        setBackup(await invoke(resume ? 'resumeBackup' : 'backup'))
+        setConnected(true)
+        if (!connected) void invoke('folders', undefined).then(setFolders).catch(() => {})
+      })
+    }
+
     return <>
-      {summary && <StatusItem label={summary} onActivate={show} />}
-      {open && <WorkspaceDialog title="OneDrive library" close={closeDisabled ? undefined : close} actions={<>
+      {backupSummary && <StatusItem label={backupSummary} onActivate={showBackup} />}
+      {open && backupView && <WorkspaceDialog title="OneDrive backup"
+        close={() => { close(); setBackupView(false) }}
+        actions={<>
+          <button type="button" className="outline" data-dialog-focus onClick={() => { close(); setBackupView(false) }}>Hide</button>
+          {backingUp && <button type="button" className="outline" disabled={pausing} onClick={() => {
+            setPausing(true)
+            void invoke('pauseBackup').catch(() => setPausing(false))
+          }}>{pausing ? 'Pausing after this file…' : 'Pause'}</button>}
+          {backup?.state === 'paused' && <button type="button" className="primary" disabled={Boolean(working)}
+            onClick={() => launchBackup(true)}>Resume backup</button>}
+        </>}>
+        <div className="metadata-editor">
+          {error && <p role="alert" className="metadata-error">{error}</p>}
+          {working === backupLabel && <p role="status">{backupLabel}</p>}
+          {backup && <div role="status">
+            <h3>{backingUp ? 'Backing up your library' : backup.state === 'paused' ? 'Backup paused' : 'Backup complete'}</h3>
+            {(backingUp || backup.total > 0) && <progress aria-label="OneDrive backup progress"
+              max={backup.total || undefined} value={backup.total ? backup.processed : undefined} />}
+            <p>{backup.processed.toLocaleString()} / {backup.total.toLocaleString()} files verified · {backup.uploaded.toLocaleString()} uploaded · {backup.reused.toLocaleString()} already backed up</p>
+            {backup.currentFile && <p><bdi>{backup.currentFile}</bdi></p>}
+            {backup.error && <p>{backup.error}</p>}
+            {backingUp && <p>You can hide this dialog and keep using Passalibre.</p>}
+          </div>}
+        </div>
+      </WorkspaceDialog>}
+      {summary && <StatusItem label={summary} onActivate={() => { setBackupView(false); show() }} />}
+      {open && !backupView && <WorkspaceDialog title="OneDrive library" close={closeDisabled ? undefined : close} actions={<>
       <button type="button" className="outline" data-dialog-focus disabled={closeDisabled} onClick={close}>{background ? 'Hide' : 'Close'}</button>
       {!background && connected && resumable && <button type="button" className="primary" disabled={Boolean(working)}
         onClick={() => {
@@ -274,15 +336,10 @@ export function createPluginView(
             Select this folder
           </button>}
         </>}
-        {backup && <p role="status">Backed up {backup.name} to OneDrive ({backup.files.toLocaleString()} files).</p>}
-        {connected !== undefined && !background && <button type="button" className="outline" disabled={Boolean(working)}
-          onClick={() => void run(backupLabel, async () => {
-            setBackup(await invoke('backup'))
-            if (!connected) {
-              setConnected(true)
-              await navigate([])
-            }
-          })}>
+        {backingUp || backup?.state === 'paused' ? <button type="button" className="outline" onClick={showBackup}>
+          View OneDrive backup
+        </button> : connected !== undefined && !background && <button type="button" className="outline" disabled={Boolean(working)}
+          onClick={() => launchBackup(false)}>
           Back up local library to OneDrive
         </button>}
         {!!jobs?.history.length && <details>
@@ -297,6 +354,7 @@ export function createPluginView(
           setConnected(false)
           setPreview(undefined)
           setResult(undefined)
+          setBackup(null)
         })}>Disconnect OneDrive</button>}
       </div>
     </WorkspaceDialog>}

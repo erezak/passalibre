@@ -308,6 +308,7 @@ function registerHandlers(client: LibraryClient) {
     if (changingPlugins || pluginOperations) throw new Error('Wait for the current plugin action to finish.')
     changingPlugins = true
     try {
+      if ((await pluginInstances.get('onedrive'))?.isBusy?.()) throw new Error('Wait for the OneDrive operation to finish.')
       await (await pluginInstances.get('hardcover'))?.stop?.()
       await change()
       await refreshPlugins()

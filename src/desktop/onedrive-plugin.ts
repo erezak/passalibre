@@ -4,7 +4,7 @@ import type { LibraryClient } from './library-client.js'
 import { createOneDriveCredentialStore } from './onedrive-credentials.js'
 import { createOneDriveOAuth } from './onedrive-oauth.js'
 import { createOneDriveGraph, driveItemId } from './onedrive-graph.js'
-import { createOneDriveMigration } from './onedrive-migration.js'
+import { createOneDriveBackup, createOneDriveMigration } from './onedrive-migration.js'
 
 export function createOneDrivePlugin(options: {
   profile: string
@@ -28,7 +28,8 @@ export function createOneDrivePlugin(options: {
     throw error
   })
   const migration = createOneDriveMigration(graph, client, { profile, account: accountId })
-  const backup = createOneDriveMigration(backupGraph, client)
+  const backup = createOneDriveBackup(backupGraph, client, profile)
+  const libraryId = () => client.call('backupLibraryId')
 
   return {
     async connect() {
@@ -53,18 +54,24 @@ export function createOneDrivePlugin(options: {
       if (!await oauth.isConnected()) return { current: null, history: [] }
       return migration.status()
     },
-    async backup() {
+    async backupStatus() {
+      return await oauth.isConnected('backup') ? backup.status(await accountId(), await libraryId()) : null
+    },
+    backupRunning: backup.running,
+    pauseBackup: backup.pause,
+    async backup(resume = false) {
       const account = await oauth.isConnected() ? await accountId() : undefined
       if (!await oauth.isConnected('backup')) {
+        if (resume) throw new Error('Authorize OneDrive backup before resuming.')
         await oauth.connect('backup', async token => {
           if (account && await createOneDriveGraph(fetcher, () => token).account() !== account) {
             throw new Error('Select the same Microsoft account to authorize this OneDrive backup.')
           }
         })
+        accountLookup = undefined
         migration.clear()
       }
-      const result = await backup.backupLocal()
-      return { name: result.folder, files: result.files }
+      return backup.start(await accountId(), await libraryId(), resume)
     },
   }
 }
@@ -76,8 +83,8 @@ export function createDesktopPlugin(host: OfficialPluginHost): OfficialDesktopPl
     clientId: process.env.PASSALIBRE_ONEDRIVE_CLIENT_ID?.trim() || '1931b802-8635-41de-887f-cc6638229884',
   })
   let busy = false
-  async function run<T>(task: () => Promise<T>) {
-    if (busy) throw new Error('Wait for the current OneDrive action to finish.')
+  async function run<T>(task: () => Promise<T>, duringBackup = false) {
+    if (busy || (!duringBackup && service.backupRunning())) throw new Error('Wait for the current OneDrive action to finish.')
     busy = true
     try { return await task() } finally { busy = false }
   }
@@ -85,7 +92,7 @@ export function createDesktopPlugin(host: OfficialPluginHost): OfficialDesktopPl
     ['connect', { arity: 0, run: () => run(service.connect) }],
     ['isConnected', { arity: 0, run: service.isConnected }],
     ['status', { arity: 0, run: service.status }],
-    ['folders', { arity: 1, run: parent => run(() => service.folders(parent)) }],
+    ['folders', { arity: 1, run: parent => run(() => service.folders(parent), true) }],
     ['preview', { arity: 1, run: folder => run(() => service.preview(folder)) }],
     ['scanProgress', { arity: 0, run: service.scanProgress }],
     ['copyProgress', { arity: 0, run: service.copyProgress }],
@@ -95,10 +102,14 @@ export function createDesktopPlugin(host: OfficialPluginHost): OfficialDesktopPl
     } }],
     ['endCopy', { arity: 0, run: () => run(service.endCopy) }],
     ['resumeCopy', { arity: 0, run: () => run(service.resumeCopy) }],
-    ['backup', { arity: 0, run: () => run(service.backup) }],
+    ['backup', { arity: 0, run: () => run(() => service.backup()) }],
+    ['resumeBackup', { arity: 0, run: () => run(() => service.backup(true)) }],
+    ['pauseBackup', { arity: 0, run: service.pauseBackup }],
+    ['backupStatus', { arity: 0, run: service.backupStatus }],
     ['disconnect', { arity: 0, run: () => run(service.disconnect) }],
   ])
   return {
+    isBusy: () => busy || service.backupRunning(),
     call(action, args) {
       const entry = actions.get(action)
       if (!entry || args.length !== entry.arity) throw new Error('Invalid OneDrive action.')

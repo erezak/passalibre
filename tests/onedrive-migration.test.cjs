@@ -265,3 +265,79 @@ test('OneDrive reports distinct import failures without exposing raw exception d
     { file: 'Private.epub', stage: 'import', reason: 'Passalibre could not import the downloaded file.' },
   ])
 })
+
+test('OneDrive backs up in the author and book hierarchy and resumes in the same library folder', async t => {
+  const { mkdir } = require('node:fs/promises')
+  const { createOneDriveBackup } = require('../dist/desktop/desktop/onedrive-migration.js')
+  const profile = await mkdtemp(join(tmpdir(), 'passalibre-backup-test-'))
+  t.after(() => rm(profile, { recursive: true, force: true }))
+  const bookFolder = join(profile, 'books', 'The Author', 'The Book [one]')
+  await mkdir(bookFolder, { recursive: true })
+  for (const format of ['epub', 'pdf']) await writeFile(join(bookFolder, 'book.' + format), format + ' bytes')
+  const row = { id: 'one', title: 'The Book', authors: ['The Author'], lastModified: '1', formats: ['epub', 'pdf'], additional: {} }
+  const client = { async call(method, id, format) {
+    if (method === 'bookPage') return { books: [row], total: 1 }
+    if (method === 'bookDetails') return row
+    if (method === 'original') return join(bookFolder, 'book.' + format)
+    assert.fail(method)
+  } }
+  const children = new Map()
+  const contents = new Map()
+  const attempts = []
+  let interrupt = true
+  const graph = {
+    async appFolder() { return { id: 'app' } },
+    async list(id) { return [...(children.get(id)?.values() ?? [])] },
+    async childFolder(parent, name) {
+      const item = { id: parent + '/' + name, name, folder: true }
+      if (!children.has(parent)) children.set(parent, new Map())
+      children.get(parent).set(name, item)
+      return item
+    },
+    async upload(parent, name, path, size, replace) {
+      attempts.push(parent + '/' + name)
+      if (interrupt && name === 'book.pdf') throw new Error('Offline')
+      const item = { id: parent + '/' + name, name, size, etag: 'v1' }
+      if (!children.has(parent)) children.set(parent, new Map())
+      assert.equal(children.get(parent).get(name), replace)
+      children.get(parent).set(name, item)
+      contents.set(item.id, await readFile(path))
+      return item
+    },
+    async download(item) {
+      const bytes = contents.get(item.id)
+      return { size: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') }
+    },
+  }
+  const first = createOneDriveBackup(graph, client, profile)
+  const parent = 'app/Library/Library-test-library'
+  const remoteBook = parent + '/books/The Author/The Book [one]'
+  async function finish(service) {
+    for (let count = 0; count < 100 && service.running(); count++) {
+      await new Promise(resolve => setTimeout(resolve, 10))
+    }
+    assert.equal(service.running(), false)
+    return service.status('account', 'test-library')
+  }
+  assert.equal(first.start('account', 'test-library', false).state, 'running')
+  assert.equal((await finish(first)).state, 'paused')
+  assert.equal(contents.has(parent + '/catalog.json'), false)
+  const restarted = createOneDriveBackup(graph, client, profile)
+  assert.equal(restarted.status('other-account', 'test-library'), null)
+  assert.equal(restarted.status('account', 'test-library').processed, 1)
+  interrupt = false
+  restarted.start('account', 'test-library', true)
+  const result = await finish(restarted)
+  assert.equal(result.state, 'completed')
+  assert.equal(result.reused, 1)
+  assert.equal(result.uploaded, 1)
+  assert.equal(attempts.filter(path => path === remoteBook + '/book.epub').length, 1)
+  assert.ok(contents.has(remoteBook + '/book.pdf'))
+  const catalog = JSON.parse(contents.get(parent + '/catalog.json'))
+  assert.equal(catalog.books[0].files[0].name, 'books/The Author/The Book [one]/book.epub')
+  await writeFile(join(bookFolder, 'book.epub'), 'changed edition')
+  restarted.start('account', 'test-library', false)
+  assert.equal((await finish(restarted)).state, 'completed')
+  assert.equal(contents.get(remoteBook + '/book.epub').toString(), 'changed edition')
+  assert.equal(children.get('app/Library').size, 1)
+})

@@ -14,7 +14,11 @@ Passalibre can import EPUBs with a padded or UTF-8 BOM-prefixed internal type ma
 
 ## Back up to OneDrive
 
-Choose **Back up local library to OneDrive**. On first use, Microsoft asks for separate permission to write to Passalibre's own OneDrive app folder. The plugin stores active EPUB and PDF files, their cover images, and the supported catalog metadata in **Apps → Passalibre → Library**. It verifies files by SHA-256 readback before writing a versioned catalog manifest. The backup is a snapshot and excludes Trash, workspace settings, credentials, and exact reading positions. Restoring the cloud manifest directly in Passalibre is outside this version.
+Choose **Back up local library to OneDrive**. On first use, Microsoft asks for permission to write to Passalibre’s OneDrive app folder. The backup runs in the background. Click **OneDrive backup** in the status bar to see the current file, files verified, and counts of uploaded and reused files.
+
+Select **Pause** to stop after the current file. Use **Resume backup** after pausing, a failure, or restarting Passalibre. The plugin checks the existing files and reuses verified uploads. If an individual upload was interrupted, that file may have to upload again.
+
+Each library has a persistent folder under **Apps → Passalibre → Library**, named `Library-<id>`. Backups preserve `books/<author>/<book>/` with the original filenames and covers. A catalog manifest records the current backup once verification finishes. Backups update changed files in the same folder and leave older, unreferenced files in place. During an interrupted backup, files in that folder can be newer than its catalog. Resume the backup to finish updating it. Trash, workspace settings, credentials, and exact reading positions are excluded. Passalibre currently provides no direct restore for the cloud manifest.
 
 ## Microsoft application registration
 

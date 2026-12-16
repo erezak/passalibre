@@ -1,4 +1,4 @@
-name: Publish OneDrive plugin v4
+name: Publish OneDrive plugin v5
 
 on:
   push:
@@ -9,7 +9,7 @@ on:
 permissions:
   contents: read
 
-concurrency: passalibre-onedrive-v4
+concurrency: passalibre-onedrive-v5
 
 jobs:
   packages:
@@ -42,9 +42,9 @@ jobs:
           linux="passalibre-plugins-Linux-X64/$asset"
           cmp "$linux" "passalibre-plugins-macOS-ARM64/$asset"
           cmp "$linux" "passalibre-plugins-Windows-X64/$asset"
-          jq -e '.id == "onedrive" and .version == "onedrive-v4" and .format == "passalibre-official-plugin"' "$linux"
+          jq -e '.id == "onedrive" and .version == "onedrive-v5" and .format == "passalibre-official-plugin"' "$linux"
           (cd "$(dirname "$linux")" && sha256sum "$asset" > SHA256SUMS.txt)
-          gh release create onedrive-v4 "$linux" "$(dirname "$linux")/SHA256SUMS.txt" \
-            --target "$GITHUB_SHA" --title 'Passalibre OneDrive plugin v4' \
+          gh release create onedrive-v5 "$linux" "$(dirname "$linux")/SHA256SUMS.txt" \
+            --target "$GITHUB_SHA" --title 'Passalibre OneDrive plugin v5' \
             --notes 'For Passalibre source builds that support the optional OneDrive plugin. The desktop build verifies the package before installing it.' \
             --prerelease --latest=false

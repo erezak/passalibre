@@ -1,5 +1,8 @@
 # Passalibre MVP progress
 
+OneDrive v5 adds a background backup with a dedicated progress dialog, a status bar entry, and account-scoped resume checkpoints. Backups reuse one folder per library and keep its managed author and book paths.
+
+
 ## OneDrive plugin
 
 Source builds can sign in to personal OneDrive, select a remote folder, detect a Calibre catalog, and preview a merge with local books. Choose Copy to import EPUB and PDF files into the local library’s managed author and title subfolders. The optional plugin saves sign-in and copy history, resumes interrupted jobs, shows failures by file, and backs up the active library to its OneDrive app folder. See the [OneDrive plugin guide](ONEDRIVE.md).

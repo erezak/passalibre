@@ -178,11 +178,13 @@ export function createOneDriveGraph(fetcher: typeof fetch, token: () => string |
     }
   }
 
-  async function upload(parent: string, name: string, path: string, size: number) {
+  async function upload(parent: string, name: string, path: string, size: number, replace?: DriveItem) {
     if (!size || size > maxOneDriveFileBytes) throw new Error('Cannot copy this file size to OneDrive.')
-    const session = await read(ref(parent) + ':/' + encodeURIComponent(name) + ':/createUploadSession', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ item: { '@microsoft.graph.conflictBehavior': 'fail', name } }),
+    const route = replace ? ref(replace.id) + '/createUploadSession' : ref(parent) + ':/' + encodeURIComponent(name) + ':/createUploadSession'
+    if (replace && !replace.etag) throw new Error('Cannot safely replace a OneDrive file without a revision.')
+    const session = await read(route, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', ...(replace?.etag && { 'If-Match': replace.etag }) },
+      body: JSON.stringify({ item: { '@microsoft.graph.conflictBehavior': replace ? 'replace' : 'fail', name } }),
     })
     const source = await open(path, 'r')
     try {
