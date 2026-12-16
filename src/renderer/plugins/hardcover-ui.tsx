@@ -18,7 +18,7 @@ interface SyncStatus {
 }
 
 export function createPluginView(React: typeof ReactAPI, Dialog: typeof WorkspaceDialog) {
-  return function HardcoverSync({ open, show, close, call, refreshLibrary }: OfficialPluginViewProps) {
+  return function HardcoverSync({ open, show, close, call, refreshLibrary, StatusItem }: OfficialPluginViewProps) {
     const [status, setStatus] = React.useState<SyncStatus>()
     const [error, setError] = React.useState(false)
     const revision = React.useRef<number | undefined>(undefined)
@@ -55,7 +55,7 @@ export function createPluginView(React: typeof ReactAPI, Dialog: typeof Workspac
       : pending ? `Hardcover · ${pending} to review` : 'Hardcover sync'
     return <>
       {status && status.phase !== 'disconnected' &&
-        <button type="button" className="quiet-control" onClick={show}>{label}</button>}
+        <StatusItem label={label} onActivate={show} />}
       {open && <Dialog title="Hardcover sync" close={close} actions={<>
         <button type="button" className="outline" onClick={close}>Close</button>
         <button type="button" className="primary" disabled={status?.phase === 'working' || status?.phase === 'disconnected' || coolingDown}

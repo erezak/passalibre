@@ -1,6 +1,8 @@
 import * as React from 'react'
+import { createPortal } from 'react-dom'
+import { StatusItem } from './status-bar'
 import type { DesktopApi } from '../shared/contracts'
-import type { OfficialPluginViewProps } from '../shared/official-plugin-runtime'
+import type { OfficialPluginViewProps, PluginStatusItemProps } from '../shared/official-plugin-runtime'
 import type { OfficialPluginId, OfficialPluginStatus } from '../shared/official-plugins'
 import { WorkspaceDialog } from './workspace-dialog'
 
@@ -31,13 +33,14 @@ class PluginViewBoundary extends React.Component<React.PropsWithChildren<{ fallb
   }
 }
 
-function PluginViewSlot({ plugin, open, showView, closeView, refreshLibrary, pluginCall }: {
+function PluginViewSlot({ plugin, open, showView, closeView, refreshLibrary, pluginCall, statusTarget }: {
   plugin: AvailableView
   open: boolean
   showView(id: OfficialPluginId): void
   closeView(id: OfficialPluginId): void
   refreshLibrary(): void
   pluginCall: DesktopApi['pluginCall']
+  statusTarget: HTMLDivElement | null
 }) {
   const { id, version } = plugin
   const [view, setView] = React.useState<React.ComponentType<OfficialPluginViewProps> | null>()
@@ -58,22 +61,25 @@ function PluginViewSlot({ plugin, open, showView, closeView, refreshLibrary, plu
   const show = React.useCallback(() => showView(id), [id, showView])
   const close = React.useCallback(() => closeView(id), [id, closeView])
   const call = React.useCallback((action: string, ...args: unknown[]) => pluginCall(id, action, args), [id, pluginCall])
+  const PluginStatusItem = React.useCallback((props: PluginStatusItemProps) =>
+    statusTarget ? createPortal(<StatusItem {...props} />, statusTarget) : null, [statusTarget])
   const View = view
   if (!View) return open ? <ViewPlaceholder close={close} busy={view === undefined} /> : null
   return <PluginViewBoundary fallback={open ? <ViewPlaceholder close={close} /> : null}>
-    <View open={open} show={show} close={close} refreshLibrary={refreshLibrary} call={call} />
+    <View StatusItem={PluginStatusItem} open={open} show={show} close={close} refreshLibrary={refreshLibrary} call={call} />
   </PluginViewBoundary>
 }
 
-export function OfficialPluginViews({ plugins, active, showView, closeView, refreshLibrary, pluginCall }: {
+export function OfficialPluginViews({ plugins, active, showView, closeView, refreshLibrary, pluginCall, statusTarget }: {
   plugins?: OfficialPluginStatus[]
   active?: OfficialPluginId
   showView(id: OfficialPluginId): void
   closeView(id: OfficialPluginId): void
   refreshLibrary(): void
   pluginCall: DesktopApi['pluginCall']
+  statusTarget: HTMLDivElement | null
 }) {
   return plugins?.filter(canLoadOfficialPluginView).map(plugin => <PluginViewSlot key={`${plugin.id}:${plugin.version}`}
     plugin={plugin} open={active === plugin.id} showView={showView} closeView={closeView}
-    refreshLibrary={refreshLibrary} pluginCall={pluginCall} />)
+    refreshLibrary={refreshLibrary} pluginCall={pluginCall} statusTarget={statusTarget} />)
 }
