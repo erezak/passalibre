@@ -1,3 +1,5 @@
+import { createPortal } from 'react-dom'
+import { StatusBar, StatusItem } from './status-bar'
 import type { CommunityPluginSettings } from '../shared/community-plugins'
 import { isBuiltInLibraryGroup, isLibraryGroup, libraryGroups } from '../shared/library-grouping'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
@@ -135,10 +137,14 @@ function FolderImport({ disabled, pick }: { disabled: boolean; pick: (recursive:
 
 function OperationFailures({ failures, operation }: { failures: ImportResult['failures']; operation: 'import' | 'export' }) {
   const [open, setOpen] = useState(false)
-  return <details className="import-failures" onToggle={event => setOpen(event.currentTarget.open)}>
-    <summary>View {operation} failures</summary>
-    {open && <ul>{failures.map(({ name, reason }, index) => <li key={index}>{name} · {reason}</li>)}</ul>}
-  </details>
+  return <>
+    <StatusItem label={`View ${operation} failures`} onActivate={() => setOpen(true)} />
+    {open && createPortal(<WorkspaceDialog title={operation === 'export' ? 'Export failures' : 'Import failures'}
+      close={() => setOpen(false)} actions={<button type="button" className="outline" data-dialog-focus
+        onClick={() => setOpen(false)}>Close</button>}>
+      <ul>{failures.map(({ name, reason }, index) => <li key={index}>{name} · {reason}</li>)}</ul>
+    </WorkspaceDialog>, document.body)}
+  </>
 }
 
 function ExportSelection({ disabled, start }: {
@@ -423,6 +429,7 @@ function App({ api }: { api: DesktopApi }) {
   const [bulkEdit, setBulkEdit] = useState<string[]>()
   const [pluginsOpen, setPluginsOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [statusTarget, setStatusTarget] = useState<HTMLDivElement | null>(null)
   const [activePluginView, setActivePluginView] = useState<OfficialPluginId>()
   const showPluginView = useCallback((id: OfficialPluginId) => {
     setPluginsOpen(false)
@@ -1216,15 +1223,15 @@ function App({ api }: { api: DesktopApi }) {
             <button type="button" className="text-button" onClick={() => { close(); setCoverTarget(book) }}>Download cover…</button>
           </>}</ActionDropdown>
         </div>}
-        <footer className="status" data-tone={!busy && !exporting ? notice?.tone : undefined}>
-          <span aria-live="polite">{busy ? 'Importing EPUBs…' : exporting ? 'Exporting books…' :
-            notice?.text ?? (workspace ? 'Local library' : 'Opening library…')}</span>
-          {typeof api.pluginCall === 'function' && <OfficialPluginViews plugins={officialPlugins} active={activePluginView}
-            showView={showPluginView} closeView={closePluginView} refreshLibrary={refreshPluginLibrary} pluginCall={api.pluginCall} />}
-          {!busy && !exporting && operationFailures.length > 0 &&
-            <OperationFailures failures={operationFailures} operation={notice?.operation ?? 'import'} />}
-        </footer>
+        <StatusBar tone={!busy && !exporting ? notice?.tone : undefined} pluginItems={setStatusTarget}
+          message={busy ? 'Importing EPUBs…' : exporting ? 'Exporting books…' :
+            notice?.text ?? (workspace ? 'Local library' : 'Opening library…')}
+          actions={!busy && !exporting && operationFailures.length > 0 &&
+            <OperationFailures failures={operationFailures} operation={notice?.operation ?? 'import'} />} />
       </div>
+      {typeof api.pluginCall === 'function' && <OfficialPluginViews plugins={officialPlugins} active={activePluginView}
+        showView={showPluginView} closeView={closePluginView} refreshLibrary={refreshPluginLibrary} pluginCall={api.pluginCall}
+        statusTarget={statusTarget} />}
       {coverFirst && !trashOpen && creatingTab === activeTab.id && <WorkspaceDialog title="New book" actions={null}
         close={() => setCreatingTab(undefined)}>
         <MetadataEditor save={createBook} close={() => setCreatingTab(undefined)} />

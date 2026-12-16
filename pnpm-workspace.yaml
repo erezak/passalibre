@@ -13,6 +13,11 @@ allowBuilds:
   esbuild: true
 
 overrides:
+  node-api-version>semver: 7.8.6
+  app-builder-lib>semver: 7.8.6
+  global-agent>semver: 7.8.6
+  node-abi>semver: 7.8.6
+  node-gyp>semver: 7.8.6
   app-builder-lib@26.18.0>tar: 8.0.4
   node-gyp@12.4.0>tar: 8.0.4
   app-builder-lib@26.18.0>minimatch: 11.0.10

@@ -163,7 +163,7 @@ async function bootWorkspace(api, storage = new Map(), pluginUi) {
       context: dom.getInternalVMContext(),
       initializeImportMeta(meta) { meta.url = entryUrl },
       async importModuleDynamically(specifier) {
-        equal(specifier, '/official-plugins/onedrive/onedrive-v3/ui.js')
+        equal(specifier, '/official-plugins/onedrive/onedrive-v4/ui.js')
         ok(pluginUi)
         const module = new SourceTextModule(pluginUi, { context: dom.getInternalVMContext() })
         await module.link(dependency => { throw new Error(`Unexpected plugin dependency: ${dependency}`) })
@@ -1464,9 +1464,10 @@ test('manual imports ask which library entry to use and retain earlier import fa
     await until(() => match(query('.status').textContent, /Replaced EPUB/))
     equal(Boolean(query('.import-review')), false)
     deepEqual(decisions, [['review-one', 'replace', book.id]])
-    equal(query('.status summary')?.textContent, 'View import failures')
-    query('.status summary').click()
-    await until(() => match(query('.status details')?.textContent ?? '', /broken[.]epub/))
+    equal(button('View import failures').closest('footer')?.className, 'status')
+    button('View import failures').click()
+    await until(() => match(query('dialog[open]')?.textContent ?? '', /broken[.]epub/))
+    equal(query('dialog[open]').closest('.status'), null)
   } finally {
     window.close()
   }
@@ -1887,7 +1888,7 @@ test('selecting a OneDrive folder closes the dialog and the status bar reopens t
     await click('Select this folder')
     await until(() => {
       equal(window.document.querySelector('dialog[open]'), null)
-      match(window.document.querySelector('footer .official-plugin-status')?.textContent ?? '', /5 folders scanned.*14 files found/)
+      match(window.document.querySelector('footer .status-plugins .status-item')?.textContent ?? '', /5 folders scanned.*14 files found/)
     })
     preview.resolve({ token: 'review', folder: 'Books', calibre: true, remoteFiles: 14,
       localFiles: 1, skipped: 0, possibleMatches: [] })

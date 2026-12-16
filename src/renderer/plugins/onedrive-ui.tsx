@@ -46,7 +46,7 @@ export function createPluginView(
     </details>
   }
 
-  function OneDriveMigration({ call, open, show, close, refreshLibrary }: OfficialPluginViewProps) {
+  function OneDriveMigration({ call, open, show, close, refreshLibrary, StatusItem }: OfficialPluginViewProps) {
     const invoke = useCallback(<Action extends keyof Actions>(action: Action, ...args: Parameters<Actions[Action]>) =>
       call(action, ...args) as Promise<ReturnType<Actions[Action]>>, [call])
     const [connected, setConnected] = useState<boolean>()
@@ -171,7 +171,7 @@ export function createPluginView(
     const closeDisabled = Boolean(working) && !background
 
     return <>
-      {summary && <button type="button" className="text-button official-plugin-status" onClick={show}>{summary}</button>}
+      {summary && <StatusItem label={summary} onActivate={show} />}
       {open && <WorkspaceDialog title="OneDrive library" close={closeDisabled ? undefined : close} actions={<>
       <button type="button" className="outline" data-dialog-focus disabled={closeDisabled} onClick={close}>{background ? 'Hide' : 'Close'}</button>
       {!background && connected && resumable && <button type="button" className="primary" disabled={Boolean(working)}
