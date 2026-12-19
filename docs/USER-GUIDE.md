@@ -155,7 +155,7 @@ With Preview 4 and the matching Booklane plugin installed, open **Settings → P
 
 For USB, select **Advanced → USB via ADB**, connect a USB data cable, allow USB debugging, and select the Android SDK Platform-Tools `adb` executable in Passalibre. Enter Booklane's USB pairing code. See the [sync contract](BOOKLANE-SYNC.md) for formats, safeguards and limits.
 
-After you choose **Apply sync**, the setup dialog closes and the approved transfer runs in the background. Click **Booklane** in the status bar to see the current item, or reopen the summary to review the totals and any failed items. Keep Passalibre and Booklane open and connected until the status bar reports completion. This flow requires Passalibre 0.1.4 and its matching Booklane plugin.
+After you choose **Apply sync**, the setup dialog closes and the approved transfer runs in the background. The status bar shows a short progress summary. Click **Booklane** to see the current book, transfer totals, and failures. **Pause** lets the current item finish before waiting for **Resume**. **Stop** lets the current item finish and skips the remaining items. Both keep completed changes. To sync the remaining items after stopping, start a new preview. Keep both apps open and connected during the session. These controls require Passalibre 0.1.5 and its matching Booklane plugin.
 
 ## Exchange Booklane reading progress
 

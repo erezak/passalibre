@@ -4,7 +4,7 @@ OneDrive v5 adds a background backup with a dedicated progress dialog, a status 
 
 ## Booklane background sync
 
-Passalibre 0.1.4 and its matching Booklane plugin run an approved Wi-Fi or USB sync after the setup dialog closes. The status bar reports the current copy or position and opens the transfer results.
+Passalibre 0.1.4 and its matching Booklane plugin run an approved Wi-Fi or USB sync after the setup dialog closes. Passalibre 0.1.5 keeps titles in the transfer dialog and adds Pause, Resume, and Stop between sync items.
 
 ## OneDrive plugin
 

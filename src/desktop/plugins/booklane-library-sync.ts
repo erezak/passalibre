@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { indexBooklaneIdentities } from '../../library/booklane-editions.js'
 import type { BooklanePosition } from '../../shared/booklane-progress.js'
 import { isBooklaneSyncDigest, isBooklaneSyncSection, maxBooklaneSyncBooks, parseBooklaneSyncSnapshot,
-  type BooklaneSyncActivity, type BooklaneSyncFile, type BooklaneSyncLocalBook, type BooklaneSyncPreview, type BooklaneSyncProgress,
+  type BooklaneSyncActivity, type BooklaneSyncControl, type BooklaneSyncFile, type BooklaneSyncLocalBook, type BooklaneSyncPreview, type BooklaneSyncProgress,
   type BooklaneSyncProgressChoice, type BooklaneSyncRemoteBook, type BooklaneSyncResult,
   type BooklaneSyncSavedPosition } from '../../shared/booklane-sync.js'
 import { bookIdPattern, maxTrashBatch } from '../../shared/contracts.js'
@@ -128,6 +128,26 @@ export function createBooklaneLibrarySync(catalog: Pick<LibraryClient, 'call'>, 
     plan: Plan; progress: Map<number, ProgressPlan> } | undefined
   let busy = false
   let activity: BooklaneSyncActivity | undefined
+  let wake: (() => void) | undefined
+
+  function control(action: BooklaneSyncControl) {
+    if (!activity || activity.state === 'stopping') return
+    if (action === 'pause') {
+      if (activity.state === 'running') activity.state = 'pausing'
+      return
+    }
+    activity.state = action === 'stop' ? 'stopping' : 'running'
+    wake?.()
+  }
+
+  async function nextItem() {
+    while (activity?.state === 'pausing' || activity?.state === 'paused') {
+      activity.state = 'paused'
+      await new Promise<void>(resolve => { wake = resolve })
+      wake = undefined
+    }
+    return activity?.state !== 'stopping'
+  }
   let expiry: ReturnType<typeof setTimeout> | undefined
   let wifiPair: { handle: string; pairing: WifiPairing } | undefined
   let wifi: { handle: string; connection: WifiConnection; expires: number } | undefined
@@ -250,7 +270,7 @@ export function createBooklaneLibrarySync(catalog: Pick<LibraryClient, 'call'>, 
       throw new Error('Select the destination EPUB copy before syncing its position.')
     }
     discard()
-    activity = { total: copies.size + choices.length, current: 0, phase: 'checking' }
+    activity = { total: copies.size + choices.length, current: 0, phase: 'checking', state: 'running' }
     if (!selection.serial.startsWith('wifi:') && tool() !== selection.tool) throw new Error('Android Platform-Tools changed. Preview again.')
     return connectPeer(selection.tool, selection.serial, selection.code, async (peer, transport) => {
       if (transport !== selection.transport) throw new Error('The USB connection changed. Preview again.')
@@ -264,7 +284,8 @@ export function createBooklaneLibrarySync(catalog: Pick<LibraryClient, 'call'>, 
       const sent = new Set<number>()
       for (const [index, pair] of fresh.pairs.entries()) {
         if (!pair.copy || !copies.has(index)) continue
-        activity = { total: copies.size + choices.length, current: (activity?.current ?? 0) + 1,
+        if (!await nextItem()) break
+        activity = { state: 'running', total: copies.size + choices.length, current: (activity?.current ?? 0) + 1,
           title: title(pair), phase: pair.copy === 'booklane' ? 'sending' : 'receiving' }
         try {
           if (pair.copy === 'booklane') {
@@ -292,7 +313,7 @@ export function createBooklaneLibrarySync(catalog: Pick<LibraryClient, 'call'>, 
       }
 
       const recentlySent = new Map<string, BooklaneSyncRemoteBook | null>()
-      if (choices.some(choice => sent.has(choice.id))) {
+      if (choices.some(choice => sent.has(choice.id)) && await nextItem()) {
         try {
           const copied = new Set([...sent].map(index => fresh.pairs[index].local?.sha256))
           for (const book of parseBooklaneSyncSnapshot(await peer.snapshot())) {
@@ -305,7 +326,8 @@ export function createBooklaneLibrarySync(catalog: Pick<LibraryClient, 'call'>, 
       }
       for (const choice of choices) {
         const pair = fresh.pairs[choice.id]
-        activity = { total: copies.size + choices.length, current: (activity?.current ?? 0) + 1,
+        if (!await nextItem()) break
+        activity = { state: 'running', total: copies.size + choices.length, current: (activity?.current ?? 0) + 1,
           title: title(pair), phase: 'positions' }
         try {
           if (choice.direction === 'desktop') {
@@ -333,6 +355,7 @@ export function createBooklaneLibrarySync(catalog: Pick<LibraryClient, 'call'>, 
           result.failures.push({ name: title(pair), reason: failure(error, 'Could not apply this reading position.') })
         }
       }
+      if (activity?.state === 'stopping') result.stopped = true
       return result
     })
   }
@@ -345,6 +368,7 @@ export function createBooklaneLibrarySync(catalog: Pick<LibraryClient, 'call'>, 
     preview: (serial: string, code: string, ids: string[] | undefined, positions: unknown) =>
       exclusive(() => preview(serial, code, ids, positions)),
     activity: () => activity ?? null,
+    control,
     apply: (token: unknown, choices: unknown, copies: unknown) => exclusive(async () => {
       try {
         return await apply(token, choices, copies)

@@ -72,6 +72,7 @@ function PluginViewSlot({ plugin, open, showView, closeView, refreshLibrary, api
     endBooklaneWifi: api.endBooklaneWifi,
     previewBooklaneSync: api.previewBooklaneSync,
     booklaneSyncActivity: api.booklaneSyncActivity,
+    controlBooklaneSync: api.controlBooklaneSync,
     applyBooklaneSync: api.applyBooklaneSync,
     discardBooklaneSync: api.discardBooklaneSync,
     chooseAndroidSyncTool: api.chooseAndroidSyncTool,

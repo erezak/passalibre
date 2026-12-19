@@ -58,7 +58,10 @@ export interface BooklaneSyncPreview {
   }[]
 }
 
+export type BooklaneSyncControl = 'pause' | 'resume' | 'stop'
+
 export interface BooklaneSyncActivity {
+  state: 'running' | 'pausing' | 'paused' | 'stopping'
   total: number
   current: number
   title?: string
@@ -66,6 +69,7 @@ export interface BooklaneSyncActivity {
 }
 
 export interface BooklaneSyncResult {
+  stopped?: true
   received: number
   attached: number
   sent: number

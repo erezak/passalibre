@@ -5,7 +5,7 @@ import type { BooklaneSyncSavedPosition } from './booklane-sync.js'
 
 export type BooklaneDeviceSync = Pick<DesktopApi,
   'discoverBooklane' | 'beginBooklaneWifi' | 'pollBooklaneWifi' | 'endBooklaneWifi' |
-  'previewBooklaneSync' | 'booklaneSyncActivity' | 'applyBooklaneSync' | 'discardBooklaneSync' |
+  'previewBooklaneSync' | 'booklaneSyncActivity' | 'controlBooklaneSync' | 'applyBooklaneSync' | 'discardBooklaneSync' |
   'chooseAndroidSyncTool' | 'androidSyncDevices'>
 
 export interface BooklaneWorkspaceSync {

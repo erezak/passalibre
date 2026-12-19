@@ -1,6 +1,6 @@
 /* @jsxRuntime classic */
 import type { AndroidSyncDevice } from '../../shared/android-sync'
-import type { BooklaneSyncActivity, BooklaneSyncPreview, BooklaneSyncProgressChoice, BooklaneSyncResult } from '../../shared/booklane-sync'
+import type { BooklaneSyncActivity, BooklaneSyncControl, BooklaneSyncPreview, BooklaneSyncProgressChoice, BooklaneSyncResult } from '../../shared/booklane-sync'
 import type { BooklaneDeviceSync, BooklaneWorkspaceSync, OfficialPluginViewProps } from '../../shared/official-plugin-runtime'
 
 export function createPluginView(
@@ -104,26 +104,49 @@ export function createPluginView(
       return true
     }
 
-    return { start, busy, activity, result, error }
+    return { start, busy, activity, result, error, control: api.controlBooklaneSync }
   }
 
   function syncLabel(activity: BooklaneSyncActivity | null) {
+    const state = activity?.state
+    if (state === 'pausing') return 'Booklane · Pausing…'
+    if (state === 'paused') return 'Booklane · Paused'
+    if (state === 'stopping') return 'Booklane · Stopping…'
     if (!activity || activity.phase === 'checking') return 'Booklane · Checking sync…'
-    const action = { sending: 'Sending', receiving: 'Receiving', positions: 'Syncing position for' }[activity.phase]
-    return `Booklane · ${activity.current}/${activity.total} · ${action} ${activity.title}`
+    return `Booklane · Syncing ${activity.current}/${activity.total}`
   }
 
-  function BooklaneSyncStatus({ busy, activity, result, error, StatusItem, open, show, close }: ReturnType<typeof useBooklaneBackgroundSync> &
+  function BooklaneSyncStatus({ busy, activity, result, error, control, StatusItem, open, show, close }: ReturnType<typeof useBooklaneBackgroundSync> &
     Pick<OfficialPluginViewProps, 'StatusItem' | 'open' | 'show' | 'close'>) {
+    const [controlError, setControlError] = useState('')
     if (!busy && !result && !error) return null
     const label = busy ? syncLabel(activity) : error ? 'Booklane · Sync failed'
+      : result?.transfer.stopped ? 'Booklane · Sync stopped'
       : result?.transfer.failures.length ? 'Booklane · Sync finished with errors' : 'Booklane · Sync complete'
+    const canControl = busy && activity && activity.state !== 'stopping'
+    const canResume = activity?.state === 'paused' || activity?.state === 'pausing'
+    async function request(action: BooklaneSyncControl) {
+      setControlError('')
+      try { await control(action) } catch { setControlError('Could not change the sync state. Try again.') }
+    }
     return <>
       <StatusItem label={label} onActivate={show} />
-      {open && <WorkspaceDialog title="Booklane sync" close={close}
-        actions={<button type="button" className="outline" data-dialog-focus onClick={close}>Close</button>}>
-        {busy && <p role="status">{label}</p>}
-        {error && <p className="metadata-error" role="alert">{error}</p>}
+      {open && <WorkspaceDialog title="Booklane sync" close={() => { setControlError(''); close() }} actions={<>
+        {canControl && <>
+          <button type="button" className="outline" onClick={() => void request(canResume ? 'resume' : 'pause')}>
+            {canResume ? 'Resume' : 'Pause'}
+          </button>
+          <button type="button" className="outline" onClick={() => void request('stop')}>Stop</button>
+        </>}
+        <button type="button" className="outline" data-dialog-focus onClick={() => { setControlError(''); close() }}>Close</button>
+      </>}>
+        <p role="status">{label}</p>
+        {busy && activity?.title && activity.phase !== 'checking' && <p>
+          {activity.state === 'paused' ? 'Last item' :
+            { sending: 'Sending', receiving: 'Receiving', positions: 'Syncing position for' }[activity.phase]} <bdi>{activity.title}</bdi>
+        </p>}
+        {busy && <p>Pause and Stop take effect after the current item finishes. Completed changes are kept.</p>}
+        {(error || (busy && controlError)) && <p className="metadata-error" role="alert">{error || controlError}</p>}
         {result && <SyncSummary result={result} />}
       </WorkspaceDialog>}
     </>
