@@ -100,7 +100,9 @@
         <dt>Desktop lifecycle</dt>
         <dd>A workspace runtime module exports <code>createDesktopPlugin(host)</code>. The returned instance exposes <code>call(action, args)</code> and may expose <code>start()</code> and <code>stop()</code>. The host supplies library access, scoped fields, networking, external navigation, and credential encryption where applicable.</dd>
         <dt>Workspace view and status</dt>
-        <dd>The view receives <code>open</code>, <code>show()</code>, <code>close()</code>, <code>refreshLibrary()</code>, and <code>call(action, ...args)</code>. Render <code>&lt;StatusItem label="Ready" /&gt;</code> to contribute plain text to the single-line status bar. Pass an <code>onActivate</code> callback when the item should be clickable. The host removes it when the view unmounts.</dd>
+        <dd>The view receives <code>open</code>, <code>show()</code>, <code>close()</code>, <code>refreshLibrary()</code>, and <code>call(action, ...args)</code>. Render <code>&lt;StatusItem label="Ready" /&gt;</code> to contribute plain text to the single-line status bar. Pass an <code>onActivate</code> callback when the item should be clickable. Enabled views stay mounted while their dialogs are closed, so Booklane, Hardcover, and OneDrive can publish progress during background work. The host removes the contribution when the view unmounts.</dd>
+        <dt>Booklane device capability</dt>
+        <dd>Passalibre 0.1.4 registers Booklane’s workspace view and gives it scoped access to phone pairing, device transfer, the library selection, and guarded reading-position updates. Booklane owns the sync dialog and posts progress through <code>StatusItem</code>.</dd>
       </dl>
       <p><a href="https://github.com/erezak/passalibre/blob/main/src/desktop/official-plugin-runtime.ts">Desktop host types</a> · <a href="https://github.com/erezak/passalibre/blob/main/src/shared/official-plugin-runtime.ts">Workspace view types</a></p>
     </section>

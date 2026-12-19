@@ -19,7 +19,8 @@ export const officialPluginModules = {
   booklane: ['booklane-library-sync.js', 'booklane-transport.js', 'booklane-progress.js', 'booklane-discovery.js'],
 } satisfies Record<Exclude<OfficialPluginId, OfficialThemePluginId>, readonly string[]>
 
-export const officialPluginRuntimes: Partial<Record<OfficialPluginId, { desktop: string; renderer: string }>> = {
+export const officialPluginRuntimes: Partial<Record<OfficialPluginId, { desktop?: string; renderer: string }>> = {
+  booklane: { renderer: 'ui.js' },
   hardcover: { desktop: 'hardcover-background.js', renderer: 'ui.js' },
   onedrive: { desktop: 'onedrive-plugin.js', renderer: 'ui.js' },
 }

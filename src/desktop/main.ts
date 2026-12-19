@@ -221,7 +221,7 @@ function registerHandlers(client: LibraryClient) {
   }
   function getDesktopPlugin(id: OfficialPluginId) {
     const runtime = officialPluginRuntimes[id]
-    if (!runtime) throw new Error('This plugin has no workspace actions.')
+    if (!runtime?.desktop) throw new Error('This plugin has no workspace actions.')
     let instance = pluginInstances.get(id)
     if (!instance) {
       const host: OfficialPluginHost = {
