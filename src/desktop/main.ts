@@ -592,7 +592,34 @@ function registerHandlers(client: LibraryClient) {
     return (await getBooklaneSync()).preview(serial, code, ids === undefined ? undefined : parseTrashIds(ids), positions)
   })
   handlePlugin('booklane-sync-activity', 'booklane', () => booklaneSync?.activity?.() ?? null)
-  handlePlugin('apply-booklane-sync', 'booklane', async (token, choices, copies) => (await getBooklaneSync()).apply(token, choices, copies))
+  handlePlugin('control-booklane-sync', 'booklane', action => {
+    if (action !== 'pause' && action !== 'resume' && action !== 'stop') throw new Error('Invalid Booklane sync action.')
+    booklaneSync?.control(action)
+  })
+  handlePlugin('apply-booklane-sync', 'booklane', async (token, choices, copies) => {
+    const owner = window?.webContents
+    const sync = booklaneSync
+    if (!owner || !sync) throw new Error('Preview the library sync again.')
+    let abandoned = false
+    function stop() {
+      abandoned = true
+      sync?.control('stop')
+    }
+    function navigating(details: { isMainFrame: boolean; isSameDocument: boolean }) {
+      if (details.isMainFrame && !details.isSameDocument) stop()
+    }
+    owner.on('did-start-navigation', navigating)
+    owner.once('render-process-gone', stop)
+    owner.once('destroyed', stop)
+    try {
+      return await sync.apply(token, choices, copies)
+    } finally {
+      owner.removeListener('did-start-navigation', navigating)
+      owner.removeListener('render-process-gone', stop)
+      owner.removeListener('destroyed', stop)
+      if (abandoned) await sync.endWifi()
+    }
+  })
   handlePlugin('discard-booklane-sync', 'booklane', token => {
     if (typeof token === 'string') booklaneSync?.discard(token)
   })

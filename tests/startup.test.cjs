@@ -1167,7 +1167,12 @@ test('Booklane USB sync previews each scope and only applies explicitly chosen p
     ] }
   }
   api.discardBooklaneSync = async token => { discarded.push(token) }
-  api.booklaneSyncActivity = async () => ({ total: 3, current: 1, title: 'Island', phase: 'sending' })
+  let syncState = 'running'
+  api.booklaneSyncActivity = async () => ({ total: 3, current: 1, title: 'Island', phase: 'sending', state: syncState })
+  api.controlBooklaneSync = async action => {
+    ok(action === 'pause' || action === 'resume')
+    syncState = action === 'pause' ? 'paused' : 'running'
+  }
   let finishSync
   api.applyBooklaneSync = async (token, choices, copies) => {
     applied.push(structuredClone({ token, choices, copies }))
@@ -1247,8 +1252,13 @@ test('Booklane USB sync previews each scope and only applies explicitly chosen p
     await click('Apply sync')
     await until(() => equal(dialog(), null))
     await until(() => ok(button('Sync with Booklane…')))
-    await click('Booklane · 1/3 · Sending Island')
-    await until(() => ok(window.document.querySelector('dialog[open]')))
+    await click('Booklane · Syncing 1/3')
+    await until(() => match(window.document.querySelector('dialog[open]').textContent, /Sending Island/))
+    ok(button('Stop'))
+    await click('Pause')
+    await until(() => ok(button('Booklane · Paused')))
+    await click('Resume')
+    await until(() => ok(button('Booklane · Syncing 1/3')))
     await click('Close')
     storage.set(savedKey, JSON.stringify(advanced))
     finishSync()

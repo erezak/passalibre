@@ -69,6 +69,7 @@ test('desktop previews and applies both EPUB and progress directions through the
   const phones = new Map()
   const requests = []
   const digest = bytes => createHash('sha256').update(bytes).digest('hex')
+  let holdDownload
   let corrupt
   const server = createServer(async (request, response) => {
     try {
@@ -80,6 +81,7 @@ test('desktop previews and applies both EPUB and progress directions through the
       }
       const [, id, action] = /^\/v1\/books\/([a-z0-9_-]+)\/(epub|progress)$/.exec(request.url)
       if (request.method === 'GET' && action === 'epub') {
+        await holdDownload?.()
         const phone = phones.get(id)
         equal(request.headers['if-match'], '"' + phone.sha256 + '"')
         response.setHeader('Content-Length', phone.byteLength)
@@ -170,6 +172,45 @@ test('desktop previews and applies both EPUB and progress directions through the
     equal(failed.failures.length, 1)
     equal(catalog.workspace().bookCount, 3)
     await rejects(sync.apply(last.token, [], [later.id]), /Preview/)
+
+    corrupt = undefined
+    await addPhone('another', 'Another book', false)
+    await addPhone('third', 'Third book', false)
+    const remaining = await sync.preview('serial', code, undefined, positions)
+    equal(remaining.toDesktop.length, 3)
+    const queued = []
+    holdDownload = () => new Promise(resolve => queued.push(resolve))
+    async function until(predicate) {
+      const deadline = Date.now() + 2000
+      while (!predicate()) {
+        if (Date.now() > deadline) throw new Error('Timed out waiting for Booklane sync')
+        await new Promise(resolve => setTimeout(resolve, 5))
+      }
+    }
+    const applying = sync.apply(remaining.token, [], remaining.toDesktop.map(({ id }) => id))
+    try {
+      await until(() => queued.length === 1)
+      sync.control('pause')
+      equal(sync.activity().state, 'pausing')
+      queued[0]()
+      await until(() => sync.activity()?.state === 'paused')
+      equal(queued.length, 1)
+      sync.control('resume')
+      await until(() => queued.length === 2)
+      sync.control('stop')
+      equal(sync.activity().state, 'stopping')
+      queued[1]()
+      const stopped = await applying
+      equal(stopped.stopped, true)
+      equal(stopped.received, 2)
+      equal(queued.length, 2)
+      equal(sync.activity(), null)
+    } finally {
+      holdDownload = undefined
+      sync.control('stop')
+      queued.forEach(release => release())
+      await applying.catch(() => {})
+    }
   } finally {
     await new Promise(resolve => server.close(resolve))
     catalog.close()
