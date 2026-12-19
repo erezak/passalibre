@@ -2,8 +2,9 @@ import * as React from 'react'
 import { createPortal } from 'react-dom'
 import { StatusItem } from './status-bar'
 import type { DesktopApi } from '../shared/contracts'
-import type { OfficialPluginViewProps, PluginStatusItemProps } from '../shared/official-plugin-runtime'
+import type { BooklaneWorkspaceSync, OfficialPluginViewProps, PluginStatusItemProps } from '../shared/official-plugin-runtime'
 import type { OfficialPluginId, OfficialPluginStatus } from '../shared/official-plugins'
+import { applyBooklanePositions, snapshotReaderPositions } from './reader-position'
 import { WorkspaceDialog } from './workspace-dialog'
 
 type PluginModule = {
@@ -33,13 +34,14 @@ class PluginViewBoundary extends React.Component<React.PropsWithChildren<{ fallb
   }
 }
 
-function PluginViewSlot({ plugin, open, showView, closeView, refreshLibrary, pluginCall, statusTarget }: {
+function PluginViewSlot({ plugin, open, showView, closeView, refreshLibrary, api, statusTarget, selection }: {
   plugin: AvailableView
   open: boolean
   showView(id: OfficialPluginId): void
   closeView(id: OfficialPluginId): void
   refreshLibrary(): void
-  pluginCall: DesktopApi['pluginCall']
+  api: DesktopApi
+  selection: BooklaneWorkspaceSync['selection']
   statusTarget: HTMLDivElement | null
 }) {
   const { id, version } = plugin
@@ -60,26 +62,41 @@ function PluginViewSlot({ plugin, open, showView, closeView, refreshLibrary, plu
 
   const show = React.useCallback(() => showView(id), [id, showView])
   const close = React.useCallback(() => closeView(id), [id, closeView])
-  const call = React.useCallback((action: string, ...args: unknown[]) => pluginCall(id, action, args), [id, pluginCall])
+  const call = React.useCallback((action: string, ...args: unknown[]) => api.pluginCall(id, action, args), [id, api])
   const PluginStatusItem = React.useCallback((props: PluginStatusItemProps) =>
     statusTarget ? createPortal(<StatusItem {...props} />, statusTarget) : null, [statusTarget])
+  const device = React.useMemo(() => ({
+    discoverBooklane: api.discoverBooklane,
+    beginBooklaneWifi: api.beginBooklaneWifi,
+    pollBooklaneWifi: api.pollBooklaneWifi,
+    endBooklaneWifi: api.endBooklaneWifi,
+    previewBooklaneSync: api.previewBooklaneSync,
+    booklaneSyncActivity: api.booklaneSyncActivity,
+    applyBooklaneSync: api.applyBooklaneSync,
+    discardBooklaneSync: api.discardBooklaneSync,
+    chooseAndroidSyncTool: api.chooseAndroidSyncTool,
+    androidSyncDevices: api.androidSyncDevices,
+  }), [api])
   const View = view
   if (!View) return open ? <ViewPlaceholder close={close} busy={view === undefined} /> : null
   return <PluginViewBoundary fallback={open ? <ViewPlaceholder close={close} /> : null}>
-    <View StatusItem={PluginStatusItem} open={open} show={show} close={close} refreshLibrary={refreshLibrary} call={call} />
+    <View booklaneSync={id === 'booklane' ? {
+      device, selection, snapshotReaderPositions, applyReaderPositions: applyBooklanePositions,
+    } : undefined} StatusItem={PluginStatusItem} open={open} show={show} close={close} refreshLibrary={refreshLibrary} call={call} />
   </PluginViewBoundary>
 }
 
-export function OfficialPluginViews({ plugins, active, showView, closeView, refreshLibrary, pluginCall, statusTarget }: {
+export function OfficialPluginViews({ plugins, active, showView, closeView, refreshLibrary, api, statusTarget, selection }: {
   plugins?: OfficialPluginStatus[]
   active?: OfficialPluginId
   showView(id: OfficialPluginId): void
   closeView(id: OfficialPluginId): void
   refreshLibrary(): void
-  pluginCall: DesktopApi['pluginCall']
+  api: DesktopApi
+  selection: BooklaneWorkspaceSync['selection']
   statusTarget: HTMLDivElement | null
 }) {
   return plugins?.filter(canLoadOfficialPluginView).map(plugin => <PluginViewSlot key={`${plugin.id}:${plugin.version}`}
     plugin={plugin} open={active === plugin.id} showView={showView} closeView={closeView}
-    refreshLibrary={refreshLibrary} pluginCall={pluginCall} statusTarget={statusTarget} />)
+    refreshLibrary={refreshLibrary} api={api} statusTarget={statusTarget} selection={selection} />)
 }

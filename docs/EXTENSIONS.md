@@ -93,6 +93,10 @@ A community adapter with a custom grouping field can return an object with `cust
 
 Verified workspace views receive a `StatusItem` component. Render `<StatusItem label="Ready" />` for plain text. Supply `onActivate` for an action. For example, `<StatusItem label="View sync progress" onActivate={show} />` opens the plugin’s existing dialog. Passalibre renders these items in its single-line status bar and removes each item when its view unmounts.
 
+Enabled views stay mounted while their dialogs are closed. Keep operation progress and results in the plugin view and render its status item independently of `open`. Booklane, Hardcover, and OneDrive use this same status bar component. Booklane receives an additional scoped capability for phone pairing and transfers, the current book selection, and guarded reading-position updates.
+
+Official packages are verified against the desktop build’s catalog. Passalibre 0.1.4 registers the Booklane workspace view and its scoped capabilities and ships with the matching package pin.
+
 ### Cover providers
 
 Official cover providers use the desktop `CoverProviderFactory` contract. Providers receive an ISBN or a title and authors, and return candidate image URLs. The host downloads and validates images from each provider’s approved HTTPS hosts, and shows the results in **Download cover**. The app applies the selected image through the existing book revision check.

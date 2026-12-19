@@ -19,6 +19,7 @@ const api: import('../shared/contracts.js').DesktopApi = {
   pollBooklaneWifi: handle => ipcRenderer.invoke('poll-booklane-wifi', handle),
   endBooklaneWifi: () => ipcRenderer.invoke('end-booklane-wifi'),
   previewBooklaneSync: (serial, code, ids, positions) => ipcRenderer.invoke('preview-booklane-sync', serial, code, ids, positions),
+  booklaneSyncActivity: () => ipcRenderer.invoke('booklane-sync-activity'),
   applyBooklaneSync: (token, choices, copies) => ipcRenderer.invoke('apply-booklane-sync', token, choices, copies),
   discardBooklaneSync: token => ipcRenderer.invoke('discard-booklane-sync', token),
   openBooklaneProgress: () => ipcRenderer.invoke('open-booklane-progress'),

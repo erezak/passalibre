@@ -135,6 +135,16 @@ test('the workspace origin serves the built page and its assets with strict MIME
   ]) equal((await serve(new Request(url))).status, 404)
 })
 
+async function pluginPayload(id) {
+  return JSON.parse(await readFile(join(__dirname, `../release/plugins/${id}.passalibre-plugin.json`), 'utf8'))
+}
+
+async function booklaneViewFixture(api) {
+  const { version, view } = await pluginPayload('booklane')
+  api.pluginCall = async () => { throw new Error('Unexpected generic plugin action') }
+  return { id: 'booklane', version, view }
+}
+
 async function bootWorkspace(api, storage = new Map(), pluginUi) {
   const serve = serveRenderer(join(__dirname, '../dist/renderer'))
   const html = await (await serve(new Request(rendererUrl))).text()
@@ -163,9 +173,12 @@ async function bootWorkspace(api, storage = new Map(), pluginUi) {
       context: dom.getInternalVMContext(),
       initializeImportMeta(meta) { meta.url = entryUrl },
       async importModuleDynamically(specifier) {
-        equal(specifier, '/official-plugins/onedrive/onedrive-v5/ui.js')
-        ok(pluginUi)
-        const module = new SourceTextModule(pluginUi, { context: dom.getInternalVMContext() })
+        const asset = /^\/official-plugins\/(onedrive|booklane)\/([a-z0-9.-]+)\/ui\.js$/.exec(specifier)
+        ok(asset)
+        const [, id, version] = asset
+        const payload = await pluginPayload(id)
+        equal(version, payload.version)
+        const module = new SourceTextModule(pluginUi ?? payload.modules['ui.js'], { context: dom.getInternalVMContext() })
         await module.link(dependency => { throw new Error(`Unexpected plugin dependency: ${dependency}`) })
         await module.evaluate()
         return module
@@ -767,8 +780,9 @@ test('a separate Plugins dialog lists official downloads and preserves opt-in ac
   const api = workspaceFixture([
     { id: '1', title: 'Harbor Atlas', authors: ['Ada Grove'], importedAt: '2026-12-04T00:00:00.000Z' },
   ])
-  const plugins = ['booklane', 'android-folder-sync', 'hardcover', 'copper-paper', 'lamp-lit-library']
-    .map(id => ({ id, installed: false, enabled: false }))
+  const booklane = await booklaneViewFixture(api)
+  const plugins = [booklane, ...['android-folder-sync', 'hardcover', 'copper-paper', 'lamp-lit-library'].map(id => ({ id }))]
+    .map(plugin => ({ ...plugin, installed: false, enabled: false }))
   const changes = []
   api.getNetworkProxy = async () => ({ mode: 'system' })
   api.officialPlugins = async () => plugins.map(plugin => ({ ...plugin }))
@@ -1072,7 +1086,8 @@ test('Android Folder Sync requires an explicit preview and reports copy outcomes
 
 test('Booklane Wi-Fi waits for confirmation and keeps the paired address fixed', async () => {
   const api = workspaceFixture([])
-  api.officialPlugins = async () => [{ id: 'booklane', installed: true, enabled: true }]
+  const booklane = await booklaneViewFixture(api)
+  api.officialPlugins = async () => [{ ...booklane, installed: true, enabled: true }]
   let scans = 0
   let polls = 0
   api.discoverBooklane = async () => {
@@ -1137,7 +1152,8 @@ test('Booklane USB sync previews each scope and only applies explicitly chosen p
     { id: first, title: 'Atlas', authors: [], importedAt: '2026-12-04T00:00:00.000Z' },
     { id: second, title: 'Island', authors: [], importedAt: '2026-12-04T00:00:00.000Z' },
   ])
-  api.officialPlugins = async () => [{ id: 'booklane', installed: true, enabled: true }]
+  const booklane = await booklaneViewFixture(api)
+  api.officialPlugins = async () => [{ ...booklane, installed: true, enabled: true }]
   api.discoverBooklane = async () => []
   api.endBooklaneWifi = async () => {}
   const previews = [], applied = [], discarded = []
@@ -1151,8 +1167,11 @@ test('Booklane USB sync previews each scope and only applies explicitly chosen p
     ] }
   }
   api.discardBooklaneSync = async token => { discarded.push(token) }
+  api.booklaneSyncActivity = async () => ({ total: 3, current: 1, title: 'Island', phase: 'sending' })
+  let finishSync
   api.applyBooklaneSync = async (token, choices, copies) => {
     applied.push(structuredClone({ token, choices, copies }))
+    await new Promise(resolve => { finishSync = resolve })
     return { received: 0, attached: 0, sent: 0, progressSent: 1, failures: [], desktopPositions: [
       { id: first, title: 'Atlas', sha256, section: 5, source: { sha256, section: 5 }, method: 'hash' },
     ] }
@@ -1225,9 +1244,17 @@ test('Booklane USB sync previews each scope and only applies explicitly chosen p
     select(progress[0], 'desktop')
     select(progress[1], 'booklane')
     const advanced = [{ ...saved[0], scrollTop: 330 }, saved[1]]
-    storage.set(savedKey, JSON.stringify(advanced))
     await click('Apply sync')
-    await until(() => match(dialog().textContent, /Kept the Passalibre position that changed since the preview/))
+    await until(() => equal(dialog(), null))
+    await until(() => ok(button('Sync with Booklane…')))
+    await click('Booklane · 1/3 · Sending Island')
+    await until(() => ok(window.document.querySelector('dialog[open]')))
+    await click('Close')
+    storage.set(savedKey, JSON.stringify(advanced))
+    finishSync()
+    await click('Booklane · Sync complete')
+    await until(() => match(window.document.querySelector('dialog[open]').textContent,
+      /Kept the Passalibre position that changed since the preview/))
     deepEqual(applied, [{ token: 'preview-2', choices: [{ id: 1, direction: 'desktop' }, { id: 2, direction: 'booklane' }], copies: [2] }])
     deepEqual(JSON.parse(storage.get(savedKey)), advanced)
     await click('Close')

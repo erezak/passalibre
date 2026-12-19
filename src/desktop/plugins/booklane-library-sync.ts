@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { indexBooklaneIdentities } from '../../library/booklane-editions.js'
 import type { BooklanePosition } from '../../shared/booklane-progress.js'
 import { isBooklaneSyncDigest, isBooklaneSyncSection, maxBooklaneSyncBooks, parseBooklaneSyncSnapshot,
-  type BooklaneSyncFile, type BooklaneSyncLocalBook, type BooklaneSyncPreview, type BooklaneSyncProgress,
+  type BooklaneSyncActivity, type BooklaneSyncFile, type BooklaneSyncLocalBook, type BooklaneSyncPreview, type BooklaneSyncProgress,
   type BooklaneSyncProgressChoice, type BooklaneSyncRemoteBook, type BooklaneSyncResult,
   type BooklaneSyncSavedPosition } from '../../shared/booklane-sync.js'
 import { bookIdPattern, maxTrashBatch } from '../../shared/contracts.js'
@@ -127,6 +127,7 @@ export function createBooklaneLibrarySync(catalog: Pick<LibraryClient, 'call'>, 
   let pending: { token: string; serial: string; code: string; tool: string; transport: string; ids?: string[];
     plan: Plan; progress: Map<number, ProgressPlan> } | undefined
   let busy = false
+  let activity: BooklaneSyncActivity | undefined
   let expiry: ReturnType<typeof setTimeout> | undefined
   let wifiPair: { handle: string; pairing: WifiPairing } | undefined
   let wifi: { handle: string; connection: WifiConnection; expires: number } | undefined
@@ -249,6 +250,7 @@ export function createBooklaneLibrarySync(catalog: Pick<LibraryClient, 'call'>, 
       throw new Error('Select the destination EPUB copy before syncing its position.')
     }
     discard()
+    activity = { total: copies.size + choices.length, current: 0, phase: 'checking' }
     if (!selection.serial.startsWith('wifi:') && tool() !== selection.tool) throw new Error('Android Platform-Tools changed. Preview again.')
     return connectPeer(selection.tool, selection.serial, selection.code, async (peer, transport) => {
       if (transport !== selection.transport) throw new Error('The USB connection changed. Preview again.')
@@ -262,6 +264,8 @@ export function createBooklaneLibrarySync(catalog: Pick<LibraryClient, 'call'>, 
       const sent = new Set<number>()
       for (const [index, pair] of fresh.pairs.entries()) {
         if (!pair.copy || !copies.has(index)) continue
+        activity = { total: copies.size + choices.length, current: (activity?.current ?? 0) + 1,
+          title: title(pair), phase: pair.copy === 'booklane' ? 'sending' : 'receiving' }
         try {
           if (pair.copy === 'booklane') {
             const file = fileFor(pair.local)!
@@ -301,6 +305,8 @@ export function createBooklaneLibrarySync(catalog: Pick<LibraryClient, 'call'>, 
       }
       for (const choice of choices) {
         const pair = fresh.pairs[choice.id]
+        activity = { total: copies.size + choices.length, current: (activity?.current ?? 0) + 1,
+          title: title(pair), phase: 'positions' }
         try {
           if (choice.direction === 'desktop') {
             const remote = pair.remote!
@@ -338,7 +344,14 @@ export function createBooklaneLibrarySync(catalog: Pick<LibraryClient, 'call'>, 
     endWifi,
     preview: (serial: string, code: string, ids: string[] | undefined, positions: unknown) =>
       exclusive(() => preview(serial, code, ids, positions)),
-    apply: (token: unknown, choices: unknown, copies: unknown) => exclusive(() => apply(token, choices, copies)),
+    activity: () => activity ?? null,
+    apply: (token: unknown, choices: unknown, copies: unknown) => exclusive(async () => {
+      try {
+        return await apply(token, choices, copies)
+      } finally {
+        activity = undefined
+      }
+    }),
     discard,
   }
 }

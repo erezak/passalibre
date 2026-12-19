@@ -1,6 +1,7 @@
 import type { OfficialPluginId, OfficialThemePluginId } from '../shared/official-plugins.js'
 
 export function officialPluginRelease(id: OfficialPluginId) {
+  if (id === 'booklane') return 'v0.1.4'
   if (id === 'onedrive') return 'onedrive-v5'
   if (id === 'hardcover') return 'hardcover-v12'
   if (id === 'google-books') return 'v0.1.2'
@@ -18,7 +19,8 @@ export const officialPluginModules = {
   booklane: ['booklane-library-sync.js', 'booklane-transport.js', 'booklane-progress.js', 'booklane-discovery.js'],
 } satisfies Record<Exclude<OfficialPluginId, OfficialThemePluginId>, readonly string[]>
 
-export const officialPluginRuntimes: Partial<Record<OfficialPluginId, { desktop: string; renderer: string }>> = {
+export const officialPluginRuntimes: Partial<Record<OfficialPluginId, { desktop?: string; renderer: string }>> = {
+  booklane: { renderer: 'ui.js' },
   hardcover: { desktop: 'hardcover-background.js', renderer: 'ui.js' },
   onedrive: { desktop: 'onedrive-plugin.js', renderer: 'ui.js' },
 }
@@ -35,6 +37,7 @@ interface OfficialPluginPin {
 
 // Recognize this published package only to preserve local preferences on replacement.
 export const previousOfficialPluginPins: Partial<Record<OfficialPluginId, (OfficialPluginPin & { version: string })[]>> = {
+  booklane: [{ version: 'v0.1.0-preview.5', bytes: 42286, sha256: '2c78eed0b40cd1e76298f34a73a5c03aecf89e8906b9dd87c6c325fc72784418' }],
   onedrive: [
     { version: 'onedrive-v4', bytes: 89941, sha256: '15cda8066519538512dce0b8432d6766553285c95bfd8ecaaf4f6734e5ad3f19' },
     { version: 'onedrive-v3', bytes: 89988, sha256: '52f4ad1560d762a2e14b6376ed82998c7a10739a94c781c81993fc8f41b3cdfb' },

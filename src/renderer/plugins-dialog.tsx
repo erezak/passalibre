@@ -101,6 +101,8 @@ export function PluginsDialog({
                     aria-label={`Remove ${name}`} onClick={() => void changePlugins(() => api.removeOfficialPlugin(id))}>Remove</button>
                   {id === 'hardcover' && enabled && !updateAvailable && state?.view && typeof api.pluginCall === 'function' &&
                     <button type="button" className="outline" onClick={() => openPlugin('hardcover')}>Hardcover settings…</button>}
+                  {id === 'booklane' && enabled && !updateAvailable && state?.view && typeof api.pluginCall === 'function' &&
+                    <button type="button" className="outline" onClick={openBooklane}>Booklane…</button>}
                   {enabled && !updateAvailable && action && <button type="button" className="outline" disabled={pluginsWorking} onClick={event => {
                     event.currentTarget.focus({ preventScroll: true })
                     action.open()

@@ -36,22 +36,22 @@
 
     <section id="directory">
       <h2>Plugin directory</h2>
-      <p>Open <strong>Plugins</strong> in the library toolbar. Choose <strong>Install</strong> or use <strong>Install official plugin from file</strong> with a package for your app version. The packages below match Passalibre 0.1.3.</p>
+      <p>Open <strong>Plugins</strong> in the library toolbar. Choose <strong>Install</strong> or use <strong>Install official plugin from file</strong> with a package for your app version. The packages below match Passalibre 0.1.4.</p>
       <h3>Metadata and covers</h3>
       <ul class="plugin-cards">
-        <li><strong>Hardcover</strong><p>Look up book metadata in Hardcover’s catalog.</p><a href="https://github.com/erezak/passalibre/releases/download/v0.1.3/hardcover.passalibre-plugin.json" aria-label="Download Hardcover for Passalibre 0.1.3">Download package</a></li>
-        <li><strong>Google Books</strong><p>Adds Google Books cover results to the Download cover dialog.</p><a href="https://github.com/erezak/passalibre/releases/download/v0.1.3/google-books.passalibre-plugin.json" aria-label="Download Google Books for Passalibre 0.1.3">Download package</a></li>
+        <li><strong>Hardcover</strong><p>Look up book metadata in Hardcover’s catalog.</p><a href="https://github.com/erezak/passalibre/releases/download/v0.1.4/hardcover.passalibre-plugin.json" aria-label="Download Hardcover for Passalibre 0.1.4">Download package</a></li>
+        <li><strong>Google Books</strong><p>Adds Google Books cover results to the Download cover dialog.</p><a href="https://github.com/erezak/passalibre/releases/download/v0.1.4/google-books.passalibre-plugin.json" aria-label="Download Google Books for Passalibre 0.1.4">Download package</a></li>
       </ul>
       <h3>Sync and storage</h3>
       <ul class="plugin-cards">
-        <li><strong>Android Folder Sync</strong><p>Copy EPUBs and PDFs between your library and an Android folder over USB.</p><a href="https://github.com/erezak/passalibre/releases/download/v0.1.3/android-folder-sync.passalibre-plugin.json" aria-label="Download Android Folder Sync for Passalibre 0.1.3">Download package</a></li>
-        <li><strong>Booklane</strong><p>Sync EPUBs and reading progress over Wi-Fi or USB with a compatible Booklane Android build.</p><a href="https://github.com/erezak/passalibre/releases/download/v0.1.3/booklane.passalibre-plugin.json" aria-label="Download Booklane for Passalibre 0.1.3">Download package</a></li>
-        <li><strong>OneDrive</strong><p>Resumable ebook imports and background backups that preserve author and book folders.</p><a href="https://github.com/erezak/passalibre/releases/download/v0.1.3/onedrive.passalibre-plugin.json" aria-label="Download OneDrive for Passalibre 0.1.3">Download package</a></li>
+        <li><strong>Android Folder Sync</strong><p>Copy EPUBs and PDFs between your library and an Android folder over USB.</p><a href="https://github.com/erezak/passalibre/releases/download/v0.1.4/android-folder-sync.passalibre-plugin.json" aria-label="Download Android Folder Sync for Passalibre 0.1.4">Download package</a></li>
+        <li><strong>Booklane</strong><p>Sync EPUBs and reading positions in the background over Wi-Fi or USB with Booklane for Android.</p><a href="https://github.com/erezak/passalibre/releases/download/v0.1.4/booklane.passalibre-plugin.json" aria-label="Download Booklane for Passalibre 0.1.4">Download package</a></li>
+        <li><strong>OneDrive</strong><p>Resumable ebook imports and background backups that preserve author and book folders.</p><a href="https://github.com/erezak/passalibre/releases/download/v0.1.4/onedrive.passalibre-plugin.json" aria-label="Download OneDrive for Passalibre 0.1.4">Download package</a></li>
       </ul>
       <h3>Themes</h3>
       <ul class="plugin-cards">
-        <li><strong>Copper &amp; Paper</strong><p>A light theme with a copper accent.</p><a href="https://github.com/erezak/passalibre/releases/download/v0.1.3/copper-paper.passalibre-plugin.json" aria-label="Download Copper &amp; Paper for Passalibre 0.1.3">Download package</a></li>
-        <li><strong>Lamp-lit Library</strong><p>A textured dark theme with the Focus library search command.</p><a href="https://github.com/erezak/passalibre/releases/download/v0.1.3/lamp-lit-library.passalibre-plugin.json" aria-label="Download Lamp-lit Library for Passalibre 0.1.3">Download package</a></li>
+        <li><strong>Copper &amp; Paper</strong><p>A light theme with a copper accent.</p><a href="https://github.com/erezak/passalibre/releases/download/v0.1.4/copper-paper.passalibre-plugin.json" aria-label="Download Copper &amp; Paper for Passalibre 0.1.4">Download package</a></li>
+        <li><strong>Lamp-lit Library</strong><p>A textured dark theme with the Focus library search command.</p><a href="https://github.com/erezak/passalibre/releases/download/v0.1.4/lamp-lit-library.passalibre-plugin.json" aria-label="Download Lamp-lit Library for Passalibre 0.1.4">Download package</a></li>
       </ul>
       <p><a href="catalog.json">Plugin catalog JSON</a> · <a href="https://github.com/erezak/passalibre/releases">Versioned packages on GitHub</a></p>
     </section>
@@ -100,7 +100,9 @@
         <dt>Desktop lifecycle</dt>
         <dd>A workspace runtime module exports <code>createDesktopPlugin(host)</code>. The returned instance exposes <code>call(action, args)</code> and may expose <code>start()</code> and <code>stop()</code>. The host supplies library access, scoped fields, networking, external navigation, and credential encryption where applicable.</dd>
         <dt>Workspace view and status</dt>
-        <dd>The view receives <code>open</code>, <code>show()</code>, <code>close()</code>, <code>refreshLibrary()</code>, and <code>call(action, ...args)</code>. Render <code>&lt;StatusItem label="Ready" /&gt;</code> to contribute plain text to the single-line status bar. Pass an <code>onActivate</code> callback when the item should be clickable. The host removes it when the view unmounts.</dd>
+        <dd>The view receives <code>open</code>, <code>show()</code>, <code>close()</code>, <code>refreshLibrary()</code>, and <code>call(action, ...args)</code>. Render <code>&lt;StatusItem label="Ready" /&gt;</code> to contribute plain text to the single-line status bar. Pass an <code>onActivate</code> callback when the item should be clickable. Enabled views stay mounted while their dialogs are closed, so Booklane, Hardcover, and OneDrive can publish progress during background work. The host removes the contribution when the view unmounts.</dd>
+        <dt>Booklane device capability</dt>
+        <dd>Passalibre 0.1.4 registers Booklane’s workspace view and gives it scoped access to phone pairing, device transfer, the library selection, and guarded reading-position updates. Booklane owns the sync dialog and posts progress through <code>StatusItem</code>.</dd>
       </dl>
       <p><a href="https://github.com/erezak/passalibre/blob/main/src/desktop/official-plugin-runtime.ts">Desktop host types</a> · <a href="https://github.com/erezak/passalibre/blob/main/src/shared/official-plugin-runtime.ts">Workspace view types</a></p>
     </section>

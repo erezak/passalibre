@@ -1,6 +1,6 @@
 import type { LibraryGroup } from './library-grouping.js'
 import type { OfficialPluginId, OfficialPluginStatus } from './official-plugins.js'
-import type { BooklaneSyncPreview, BooklaneSyncProgressChoice, BooklaneSyncResult, BooklaneSyncSavedPosition } from './booklane-sync.js'
+import type { BooklaneSyncActivity, BooklaneSyncPreview, BooklaneSyncProgressChoice, BooklaneSyncResult, BooklaneSyncSavedPosition } from './booklane-sync.js'
 import type { BooklanePosition, BooklanePreview } from './booklane-progress.js'
 import type { AndroidSyncDevice, AndroidSyncPreview, AndroidSyncResult } from './android-sync.js'
 import type { CommunityPluginSettings } from './community-plugins.js'
@@ -425,6 +425,7 @@ export interface DesktopApi {
   pollBooklaneWifi(handle: string): Promise<boolean>
   endBooklaneWifi(): Promise<void>
   previewBooklaneSync(serial: string, code: string, ids: string[] | undefined, positions: BooklaneSyncSavedPosition[]): Promise<BooklaneSyncPreview>
+  booklaneSyncActivity(): Promise<BooklaneSyncActivity | null>
   applyBooklaneSync(token: string, choices: BooklaneSyncProgressChoice[], copies: number[]): Promise<BooklaneSyncResult>
   discardBooklaneSync(token: string): Promise<void>
   openBooklaneProgress(): Promise<BooklanePreview | null>
