@@ -591,6 +591,7 @@ function registerHandlers(client: LibraryClient) {
     if (typeof serial !== 'string' || typeof code !== 'string') throw new Error('Choose an Android device and enter its pairing code.')
     return (await getBooklaneSync()).preview(serial, code, ids === undefined ? undefined : parseTrashIds(ids), positions)
   })
+  handlePlugin('booklane-sync-activity', 'booklane', () => booklaneSync?.activity?.() ?? null)
   handlePlugin('apply-booklane-sync', 'booklane', async (token, choices, copies) => (await getBooklaneSync()).apply(token, choices, copies))
   handlePlugin('discard-booklane-sync', 'booklane', token => {
     if (typeof token === 'string') booklaneSync?.discard(token)

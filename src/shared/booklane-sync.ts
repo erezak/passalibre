@@ -58,6 +58,13 @@ export interface BooklaneSyncPreview {
   }[]
 }
 
+export interface BooklaneSyncActivity {
+  total: number
+  current: number
+  title?: string
+  phase: 'checking' | 'sending' | 'receiving' | 'positions'
+}
+
 export interface BooklaneSyncResult {
   received: number
   attached: number

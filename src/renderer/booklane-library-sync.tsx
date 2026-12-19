@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { StatusItem } from './status-bar'
 import type { AndroidSyncDevice } from '../shared/android-sync'
-import type { BooklaneSyncPreview, BooklaneSyncProgressChoice, BooklaneSyncResult } from '../shared/booklane-sync'
+import type { BooklaneSyncActivity, BooklaneSyncPreview, BooklaneSyncProgressChoice, BooklaneSyncResult } from '../shared/booklane-sync'
 import type { DesktopApi } from '../shared/contracts'
 import { applyBooklanePositions, snapshotReaderPositions } from './reader-position'
 import { WorkspaceDialog } from './workspace-dialog'
@@ -42,12 +43,95 @@ function sectionLabel(section?: number) {
   return section === undefined ? 'No saved position' : `Section ${section + 1}`
 }
 
-export function BooklaneLibrarySync({ api, currentId, currentTitle, selectedIds, onFilesChanged, close }: {
+type ApprovedSync = {
+  token: string
+  updates: BooklaneSyncProgressChoice[]
+  copies: number[]
+  snapshot: ReturnType<typeof snapshotReaderPositions>
+}
+
+type SyncResult = { transfer: BooklaneSyncResult; positionsSaved: number; positionsChanged: number }
+
+export function useBooklaneBackgroundSync(api: DesktopApi, onFilesChanged: (received: number) => void) {
+  const running = useRef(false)
+  const [busy, setBusy] = useState(false)
+  const [activity, setActivity] = useState<BooklaneSyncActivity | null>(null)
+  const [result, setResult] = useState<SyncResult>()
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    if (!busy) return
+    let active = true
+    let timer: ReturnType<typeof setTimeout>
+    async function poll() {
+      const progress = await api.booklaneSyncActivity().catch(() => null)
+      if (!active) return
+      if (progress) setActivity(progress)
+      timer = setTimeout(() => void poll(), 400)
+    }
+    void poll()
+    return () => { active = false; clearTimeout(timer) }
+  }, [api, busy])
+
+  function start({ token, updates, copies, snapshot }: ApprovedSync) {
+    if (running.current) return false
+    running.current = true
+    setBusy(true)
+    setActivity(null)
+    setResult(undefined)
+    setError('')
+    void (async () => {
+      try {
+        const transfer = await api.applyBooklaneSync(token, updates, copies)
+        if (transfer.received || transfer.attached) onFilesChanged(transfer.received)
+        const eligible = snapshot.unchangedMatches(transfer.desktopPositions)
+        const positionsChanged = transfer.desktopPositions.length - eligible.length
+        setResult({ transfer, positionsSaved: 0, positionsChanged })
+        setResult({ transfer, positionsSaved: applyBooklanePositions(eligible), positionsChanged })
+      } catch (failure) {
+        setError(failure instanceof Error
+          ? failure.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '')
+          : 'Could not complete the sync. Check the connection and preview again.')
+      } finally {
+        await api.endBooklaneWifi().catch(() => {})
+        running.current = false
+        setBusy(false)
+      }
+    })()
+    return true
+  }
+
+  return { start, busy, activity, result, error }
+}
+
+function syncLabel(activity: BooklaneSyncActivity | null) {
+  if (!activity || activity.phase === 'checking') return 'Booklane · Checking sync…'
+  const action = { sending: 'Sending', receiving: 'Receiving', positions: 'Syncing position for' }[activity.phase]
+  return `Booklane · ${activity.current}/${activity.total} · ${action} ${activity.title}`
+}
+
+export function BooklaneSyncStatus({ busy, activity, result, error }: ReturnType<typeof useBooklaneBackgroundSync>) {
+  const [open, setOpen] = useState(false)
+  if (!busy && !result && !error) return null
+  const label = busy ? syncLabel(activity) : error ? 'Booklane · Sync failed'
+    : result?.transfer.failures.length ? 'Booklane · Sync finished with errors' : 'Booklane · Sync complete'
+  return <>
+    <StatusItem label={label} onActivate={() => setOpen(true)} />
+    {open && <WorkspaceDialog title="Booklane sync" close={() => setOpen(false)}
+      actions={<button type="button" className="outline" onClick={() => setOpen(false)}>Close</button>}>
+      {busy && <p role="status">{label}</p>}
+      {error && <p className="metadata-error" role="alert">{error}</p>}
+      {result && <SyncSummary result={result} />}
+    </WorkspaceDialog>}
+  </>
+}
+
+export function BooklaneLibrarySync({ api, currentId, currentTitle, selectedIds, startSync, close }: {
   api: DesktopApi
   currentId?: string
   currentTitle?: string
   selectedIds: string[]
-  onFilesChanged: (received: number) => void
+  startSync: (request: ApprovedSync) => boolean
   close: () => void
 }) {
   const [scope, setScope] = useState<Scope>(selectedIds.length ? 'selected' : currentId ? 'current' : 'library')
@@ -67,7 +151,6 @@ export function BooklaneLibrarySync({ api, currentId, currentTitle, selectedIds,
   const [review, setReview] = useState<{ preview: BooklaneSyncPreview; snapshot: ReturnType<typeof snapshotReaderPositions> }>()
   const [choices, setChoices] = useState<Record<number, Direction | undefined>>({})
   const [copies, setCopies] = useState(new Set<number>())
-  const [result, setResult] = useState<{ transfer: BooklaneSyncResult; positionsSaved: number; positionsChanged: number }>()
 
   useEffect(() => {
     if (mode !== 'wifi') return
@@ -108,7 +191,6 @@ export function BooklaneLibrarySync({ api, currentId, currentTitle, selectedIds,
     setReview(undefined)
     setChoices({})
     setCopies(new Set())
-    setResult(undefined)
     setError('')
   }
 
@@ -170,26 +252,18 @@ export function BooklaneLibrarySync({ api, currentId, currentTitle, selectedIds,
   function applySync() {
     if (!review) return
     const { preview, snapshot } = review
-    return run('Syncing with Booklane…', 'Could not complete the sync. Check the connection and preview again.', async () => {
-      const outgoing = preview.progress.flatMap(({ id, desktopBookId }) =>
-        desktopBookId && choices[id] === 'booklane' && copyAllowsProgress(id) ? [desktopBookId] : [])
-      if (!snapshot.unchangedIds(outgoing)) {
-        clearReview()
-        throw new Error('Desktop reading progress changed. Preview again.')
-      }
-      clearReview(false)
-      const updates = preview.progress.flatMap(({ id }) => {
-        const direction = choices[id]
-        return direction && copyAllowsProgress(id) ? [{ id, direction }] : []
-      })
-      const transfer = await api.applyBooklaneSync(preview.token, updates, [...copies])
-      if (transfer.received || transfer.attached) onFilesChanged(transfer.received)
-      const eligible = snapshot.unchangedMatches(transfer.desktopPositions)
-      const positionsChanged = transfer.desktopPositions.length - eligible.length
-      setResult({ transfer, positionsSaved: 0, positionsChanged })
-      const positionsSaved = applyBooklanePositions(eligible)
-      setResult({ transfer, positionsSaved, positionsChanged })
+    const outgoing = preview.progress.flatMap(({ id, desktopBookId }) =>
+      desktopBookId && choices[id] === 'booklane' && copyAllowsProgress(id) ? [desktopBookId] : [])
+    if (!snapshot.unchangedIds(outgoing)) {
+      clearReview()
+      setError('Desktop reading progress changed. Preview again.')
+      return
+    }
+    const updates = preview.progress.flatMap(({ id }) => {
+      const direction = choices[id]
+      return direction && copyAllowsProgress(id) ? [{ id, direction }] : []
     })
+    if (startSync({ token: preview.token, updates, copies: [...copies], snapshot })) close()
   }
 
   const preview = review?.preview
@@ -341,7 +415,13 @@ export function BooklaneLibrarySync({ api, currentId, currentTitle, selectedIds,
           </label>)}
         </fieldset>}
       </section>}
-      {result && <section className="android-sync-review" aria-label="Sync results">
+
+    </div>
+  </WorkspaceDialog>
+}
+
+function SyncSummary({ result }: { result: SyncResult }) {
+  return <section className="android-sync-review" aria-label="Sync results">
         <p role="status">Added {result.transfer.received} books to Passalibre, added EPUBs to {result.transfer.attached} existing books, and sent {result.transfer.sent} EPUBs to Booklane.</p>
         <p>Saved {result.positionsSaved} positions in Passalibre and sent {result.transfer.progressSent} positions to Booklane.</p>
         {result.positionsChanged > 0 && <p>{result.positionsChanged === 1
@@ -349,7 +429,5 @@ export function BooklaneLibrarySync({ api, currentId, currentTitle, selectedIds,
           : `Kept ${result.positionsChanged} Passalibre positions that changed since the preview.`}</p>}
         {result.transfer.failures.length > 0 && <ul>{result.transfer.failures.map(({ name, reason }, index) =>
           <li key={index} dir="auto"><strong>{name}</strong> — {reason}</li>)}</ul>}
-      </section>}
-    </div>
-  </WorkspaceDialog>
+      </section>
 }

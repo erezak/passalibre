@@ -1151,8 +1151,11 @@ test('Booklane USB sync previews each scope and only applies explicitly chosen p
     ] }
   }
   api.discardBooklaneSync = async token => { discarded.push(token) }
+  api.booklaneSyncActivity = async () => ({ total: 3, current: 1, title: 'Island', phase: 'sending' })
+  let finishSync
   api.applyBooklaneSync = async (token, choices, copies) => {
     applied.push(structuredClone({ token, choices, copies }))
+    await new Promise(resolve => { finishSync = resolve })
     return { received: 0, attached: 0, sent: 0, progressSent: 1, failures: [], desktopPositions: [
       { id: first, title: 'Atlas', sha256, section: 5, source: { sha256, section: 5 }, method: 'hash' },
     ] }
@@ -1225,9 +1228,17 @@ test('Booklane USB sync previews each scope and only applies explicitly chosen p
     select(progress[0], 'desktop')
     select(progress[1], 'booklane')
     const advanced = [{ ...saved[0], scrollTop: 330 }, saved[1]]
-    storage.set(savedKey, JSON.stringify(advanced))
     await click('Apply sync')
-    await until(() => match(dialog().textContent, /Kept the Passalibre position that changed since the preview/))
+    await until(() => equal(dialog(), null))
+    await until(() => equal(button('Sync with Booklane…').disabled, true))
+    await click('Booklane · 1/3 · Sending Island')
+    await until(() => ok(window.document.querySelector('dialog[open]')))
+    await click('Close')
+    storage.set(savedKey, JSON.stringify(advanced))
+    finishSync()
+    await click('Booklane · Sync complete')
+    await until(() => match(window.document.querySelector('dialog[open]').textContent,
+      /Kept the Passalibre position that changed since the preview/))
     deepEqual(applied, [{ token: 'preview-2', choices: [{ id: 1, direction: 'desktop' }, { id: 2, direction: 'booklane' }], copies: [2] }])
     deepEqual(JSON.parse(storage.get(savedKey)), advanced)
     await click('Close')

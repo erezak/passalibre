@@ -22,7 +22,7 @@ import { LibraryBackup, loadRestoredWorkspace } from './library-backup'
 import { NetworkSettings } from './network-settings'
 import { PluginsDialog } from './plugins-dialog'
 import { BooklaneSettings } from './booklane-settings'
-import { BooklaneLibrarySync } from './booklane-library-sync'
+import { BooklaneLibrarySync, BooklaneSyncStatus, useBooklaneBackgroundSync } from './booklane-library-sync'
 import { AndroidSync } from './android-sync'
 import { PluginSettings } from './plugin-settings'
 import { includedMetadataPlugins, type MetadataPluginId } from '../shared/included-plugins'
@@ -490,6 +490,10 @@ function App({ api }: { api: DesktopApi }) {
   const searchFailed = failedSearch?.key === pageKey && failedSearch.revision === refresh
   const hardcoverEnabled = pluginEnabled('hardcover')
   const androidSyncEnabled = pluginEnabled('android-folder-sync')
+  const booklaneSync = useBooklaneBackgroundSync(api, received => {
+    if (received) setTotal(total => total + received)
+    setRefresh(value => value + 1)
+  })
   const booklaneEnabled = pluginEnabled('booklane')
   const selectedPlugin = hardcoverEnabled ? includedMetadataPlugins.find(plugin => plugin.id === pluginSettings) : undefined
   const [filtersOpen, setFiltersOpen] = useState(false)
@@ -1116,7 +1120,7 @@ function App({ api }: { api: DesktopApi }) {
                 <p>{narrowed ? `${page?.total ?? 0} of ${total} ${words}` : `${total} ${words}`}</p>
               </div>
               <div className="view-buttons">
-                {booklaneEnabled && <button type="button" className="outline" disabled={!workspace || busy || trashBusy}
+                {booklaneEnabled && <button type="button" className="outline" disabled={!workspace || busy || trashBusy || booklaneSync.busy}
                   onClick={() => setBooklaneSyncOpen(true)}>Sync with Booklane…</button>}
                 <button className="outline" aria-pressed={!!checked} disabled={!workspace || busy || trashBusy || (!checked && !page?.total)}
                   onClick={() => setChecked(checked ? undefined : new Set())}>{checked ? 'Done selecting' : 'Select books'}</button>
@@ -1240,8 +1244,11 @@ function App({ api }: { api: DesktopApi }) {
         <StatusBar tone={!busy && !exporting ? notice?.tone : undefined} pluginItems={setStatusTarget}
           message={busy ? 'Importing EPUBs…' : exporting ? 'Exporting books…' :
             notice?.text ?? (workspace ? 'Local library' : 'Opening library…')}
-          actions={!busy && !exporting && operationFailures.length > 0 &&
-            <OperationFailures failures={operationFailures} operation={notice?.operation ?? 'import'} />} />
+          actions={<>
+            <BooklaneSyncStatus {...booklaneSync} />
+            {!busy && !exporting && operationFailures.length > 0 &&
+              <OperationFailures failures={operationFailures} operation={notice?.operation ?? 'import'} />}
+          </>} />
       </div>
       {typeof api.pluginCall === 'function' && <OfficialPluginViews plugins={officialPlugins} active={activePluginView}
         showView={showPluginView} closeView={closePluginView} refreshLibrary={refreshPluginLibrary} pluginCall={api.pluginCall}
@@ -1339,10 +1346,7 @@ function App({ api }: { api: DesktopApi }) {
         openPluginView={showPluginView} />}
       {booklaneEnabled && booklaneOpen && <BooklaneSettings api={api} close={() => setBooklaneOpen(false)} />}
       {booklaneEnabled && booklaneSyncOpen && <BooklaneLibrarySync api={api} currentId={selected} currentTitle={book?.title}
-        selectedIds={checked ? [...checked] : []} onFilesChanged={received => {
-          if (received) setTotal(total => total + received)
-          setRefresh(value => value + 1)
-        }} close={() => setBooklaneSyncOpen(false)} />}
+        selectedIds={checked ? [...checked] : []} startSync={booklaneSync.start} close={() => setBooklaneSyncOpen(false)} />}
       <AndroidSync api={api} open={androidSyncEnabled && androidSyncOpen} ids={androidSendIds} onImported={count => {
         setTotal(total => total + count)
         setRefresh(value => value + 1)
