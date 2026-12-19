@@ -605,8 +605,8 @@ function registerHandlers(client: LibraryClient) {
       abandoned = true
       sync?.control('stop')
     }
-    function navigating(details: { isMainFrame: boolean; isInPlace: boolean }) {
-      if (details.isMainFrame && !details.isInPlace) stop()
+    function navigating(details: { isMainFrame: boolean; isSameDocument: boolean }) {
+      if (details.isMainFrame && !details.isSameDocument) stop()
     }
     owner.on('did-start-navigation', navigating)
     owner.once('render-process-gone', stop)
