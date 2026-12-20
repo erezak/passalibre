@@ -71,6 +71,7 @@ test('desktop previews and applies both EPUB and progress directions through the
   const digest = bytes => createHash('sha256').update(bytes).digest('hex')
   let holdDownload
   let corrupt
+  let uploadStatus
   const server = createServer(async (request, response) => {
     try {
       requests.push([request.method, request.url])
@@ -91,6 +92,7 @@ test('desktop previews and applies both EPUB and progress directions through the
       for await (const chunk of request) body.push(chunk)
       const bytes = Buffer.concat(body)
       if (request.method === 'PUT' && action === 'epub') {
+        if (uploadStatus) return response.writeHead(uploadStatus).end()
         equal(digest(bytes), id)
         equal(request.headers['content-type'], 'application/epub+zip')
         phones.set('uploaded', { id: 'uploaded', sha256: id, byteLength: bytes.length,
@@ -146,6 +148,13 @@ test('desktop previews and applies both EPUB and progress directions through the
     transport = 'usb2'
     await rejects(sync.apply(single.token, [], [single.toBooklane[0].id]), /connection changed/)
     transport = 'usb1'
+
+    uploadStatus = 400
+    const rejected = await sync.preview('serial', code, [local.id], positions)
+    const uploadFailure = await sync.apply(rejected.token, [], [rejected.toBooklane[0].id])
+    equal(uploadFailure.sent, 0)
+    match(uploadFailure.failures[0].reason, /accept the EPUB from Passalibre \(HTTP 400\)/)
+    uploadStatus = undefined
 
     const all = await sync.preview('serial', code, undefined, positions)
     const toMobile = all.toBooklane[0]

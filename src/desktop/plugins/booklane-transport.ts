@@ -196,7 +196,7 @@ function verifyEpub(sha256: string, byteLength: number, changed: string) {
   })
 }
 
-function requireStatus(response: IncomingMessage, accepted: readonly number[]) {
+function requireStatus(response: IncomingMessage, accepted: readonly number[], operation: string) {
   if (response.statusCode !== undefined && accepted.includes(response.statusCode)) return
   response.destroy()
   switch (response.statusCode) {
@@ -207,7 +207,7 @@ function requireStatus(response: IncomingMessage, accepted: readonly number[]) {
     case 412: throw new Error('The Android book or its reading progress changed. Preview again.')
     case 413: throw new Error('Booklane Reader rejected an oversized sync request.')
     case 423: throw new Error('Unlock the Android device and open Booklane Reader.')
-    default: throw new Error('Booklane Reader could not complete the sync request.')
+    default: throw new Error(`Booklane Reader could not ${operation} (HTTP ${response.statusCode ?? 'unknown'}).`)
   }
 }
 
@@ -278,7 +278,7 @@ export function createBooklanePeer(port: number, pairingCode: string, sessionSig
   return {
     async snapshot() {
       return exchange('GET', '/v1/library', { Accept: 'application/json' }, 30_000, async response => {
-        requireStatus(response, [200])
+        requireStatus(response, [200], 'read the library snapshot')
         const bytes = await readLimited(response, maxBooklaneSyncSnapshotBytes)
         try {
           return JSON.parse(utf8.decode(bytes)) as unknown
@@ -295,7 +295,7 @@ export function createBooklanePeer(port: number, pairingCode: string, sessionSig
       try {
         await exchange('GET', endpoint, { 'If-Match': '"' + sha256 + '"', Accept: 'application/epub+zip' },
           120_000, async (response, signal) => {
-            requireStatus(response, [200])
+            requireStatus(response, [200], 'send the EPUB to Passalibre')
             if (response.headers['content-length'] !== String(byteLength)) {
               response.destroy()
               throw new Error('The Android EPUB changed size. Preview again.')
@@ -320,7 +320,7 @@ export function createBooklanePeer(port: number, pairingCode: string, sessionSig
         await exchange('PUT', bookPath(sha256) + '/epub', {
           'Content-Type': 'application/epub+zip', 'Content-Length': byteLength,
         }, 120_000, async response => {
-          requireStatus(response, putStatuses)
+          requireStatus(response, putStatuses, 'accept the EPUB from Passalibre')
           await readLimited(response, 4096)
         }, async (outgoing, signal) => {
           await pipeline(source.createReadStream({ end: byteLength - 1 }),
@@ -339,7 +339,7 @@ export function createBooklanePeer(port: number, pairingCode: string, sessionSig
       await exchange('PUT', bookPath(id) + '/progress', {
         'Content-Type': 'application/json', 'Content-Length': bytes.length,
       }, 30_000, async response => {
-        requireStatus(response, putStatuses)
+        requireStatus(response, putStatuses, 'save the reading position')
         await readLimited(response, 4096)
       }, async outgoing => {
         outgoing.end(bytes)
