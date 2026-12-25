@@ -1,6 +1,6 @@
 import { groupingPlugin, isBuiltInLibraryGroup, isLibraryGroup } from '../shared/library-grouping.js'
 import { resolvePluginRedirect } from './plugin-network.js'
-import { officialPluginRuntimes } from './official-plugin-catalog.js'
+import { bundledOfficialPlugins, officialPluginRuntimes } from './official-plugin-catalog.js'
 import type { CoverProviderFactory, CoverProviderRegistration } from '../shared/cover-download.js'
 import type { OfficialDesktopPlugin, OfficialDesktopModule, OfficialPluginHost } from './official-plugin-runtime.js'
 import { randomUUID } from 'node:crypto'
@@ -399,7 +399,7 @@ function registerHandlers(client: LibraryClient) {
   handle('official-plugins', () => pluginStore.list())
   handle('install-official-plugin', id => changePlugins(async () => {
     const key = pluginId(id)
-    if (key === 'hardcover' || key === 'google-books') {
+    if (bundledOfficialPlugins.includes(key)) {
       await pluginStore.installBundled(key, await readFile(join(__dirname, 'bundled-plugin-packages', key + '.json')))
       return
     }
