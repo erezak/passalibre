@@ -92,6 +92,23 @@ test('official plugin downloads reject altered and oversized payloads before rep
   })
 })
 
+test('Booklane installs the matching package from the official repository', async t => {
+  const profile = await profileFor(t)
+  const bytes = await readFile(packageFile('booklane'))
+  let response = new Response(null, { status: 404 })
+  const store = createOfficialPluginStore(profile, async (url, options) => {
+    assert.equal(url, `https://github.com/erezak/passalibre/releases/download/${officialPluginRelease('booklane')}/booklane.passalibre-plugin.json`)
+    assert.equal(options.cache, 'no-store')
+    return response
+  })
+
+  await assert.rejects(store.install('booklane'), /official repository.*HTTP 404/)
+  assert.equal((await store.status('booklane')).installed, false)
+  response = new Response(bytes)
+  assert.equal((await store.install('booklane')).enabled, true)
+  assert.match((await store.readRenderer('booklane', officialPluginRelease('booklane'))).toString(), /createPluginView/)
+})
+
 test('official theme downloads install declarative files and respect lifecycle state', async t => {
   const profile = await profileFor(t)
   for (const [id, manifestId] of Object.entries(officialThemeManifests)) {

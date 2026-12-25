@@ -7,7 +7,6 @@ export function officialPluginRelease(id: OfficialPluginId) {
   if (id === 'google-books') return 'v0.1.2'
   return id === 'lamp-lit-library' ? 'v0.1.0-preview.6' : 'v0.1.0-preview.5'
 }
-export const bundledOfficialPlugins: readonly OfficialPluginId[] = ['hardcover', 'google-books', 'booklane']
 export const officialPluginFormat = 'passalibre-official-plugin'
 export const maxOfficialPluginBytes = 1024 * 1024
 
