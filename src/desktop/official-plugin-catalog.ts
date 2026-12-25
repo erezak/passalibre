@@ -1,7 +1,7 @@
 import type { OfficialPluginId, OfficialThemePluginId } from '../shared/official-plugins.js'
 
 export function officialPluginRelease(id: OfficialPluginId) {
-  if (id === 'booklane') return 'v0.1.5'
+  if (id === 'booklane') return 'v0.1.6'
   if (id === 'onedrive') return 'onedrive-v5'
   if (id === 'hardcover') return 'hardcover-v12'
   if (id === 'google-books') return 'v0.1.2'
@@ -38,6 +38,7 @@ interface OfficialPluginPin {
 // Recognize this published package only to preserve local preferences on replacement.
 export const previousOfficialPluginPins: Partial<Record<OfficialPluginId, (OfficialPluginPin & { version: string })[]>> = {
   booklane: [
+    { version: 'v0.1.5', bytes: 75060, sha256: '8d31d3779e694336d1f4ea6ef7fb8468e704da2e51c92f7380bf5abc1f89924c' },
     { version: 'v0.1.4', bytes: 72144, sha256: 'a5150f8aada8edb13974c7699350e5f61d65cb702a45f31d07fe82c5934a5650' },
     { version: 'v0.1.0-preview.5', bytes: 42286, sha256: '2c78eed0b40cd1e76298f34a73a5c03aecf89e8906b9dd87c6c325fc72784418' },
   ],

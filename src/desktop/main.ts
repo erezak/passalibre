@@ -403,6 +403,7 @@ function registerHandlers(client: LibraryClient) {
       await pluginStore.installBundled(key, await readFile(join(__dirname, 'bundled-plugin-packages', key + '.json')))
       return
     }
+    await network.ready
     if (!network.isConfigured()) throw new Error('Check and save your proxy settings before downloading plugins.')
     await pluginStore.install(key)
   }))

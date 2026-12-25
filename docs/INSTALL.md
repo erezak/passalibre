@@ -1,16 +1,16 @@
 # Install Passalibre
 
-Download the package for your computer from the [v0.1.5 GitHub release](https://github.com/erezak/passalibre/releases/tag/v0.1.5). The packages include the desktop runtime and can run without a separate Node.js installation.
+Download the package for your computer from the [v0.1.6 GitHub release](https://github.com/erezak/passalibre/releases/tag/v0.1.6). The packages include the desktop runtime and can run without a separate Node.js installation.
 
 | Platform | Download | Requirements and verification |
 | --- | --- | --- |
-| macOS | [Passalibre-macos-arm64.zip](https://github.com/erezak/passalibre/releases/download/v0.1.5/Passalibre-macos-arm64.zip) | Apple silicon (ARM64). The runtime requires [macOS 13 Ventura or later](https://www.electronjs.org/blog/electron-44-0#removed-macos-12-support). CI runs the unpacked app on ARM64. |
-| Windows | [Passalibre-windows-x64.exe](https://github.com/erezak/passalibre/releases/download/v0.1.5/Passalibre-windows-x64.exe) | [Windows 10 or later](https://www.electronjs.org/blog/windows-7-to-8-1-deprecation-notice) on an x64 Intel or AMD processor. CI tests installation and launch on a Windows x64 runner. |
-| Linux | [Passalibre-linux-x64.AppImage](https://github.com/erezak/passalibre/releases/download/v0.1.5/Passalibre-linux-x64.AppImage) | x86-64 Linux with a graphical desktop and FUSE 2 compatibility for direct launch. CI runs the unpacked AppImage on Ubuntu 24.04 x64. |
+| macOS | [Passalibre-macos-arm64.zip](https://github.com/erezak/passalibre/releases/download/v0.1.6/Passalibre-macos-arm64.zip) | Apple silicon (ARM64). The runtime requires [macOS 13 Ventura or later](https://www.electronjs.org/blog/electron-44-0#removed-macos-12-support). CI runs the unpacked app on ARM64. |
+| Windows | [Passalibre-windows-x64.exe](https://github.com/erezak/passalibre/releases/download/v0.1.6/Passalibre-windows-x64.exe) | [Windows 10 or later](https://www.electronjs.org/blog/windows-7-to-8-1-deprecation-notice) on an x64 Intel or AMD processor. CI tests installation and launch on a Windows x64 runner. |
+| Linux | [Passalibre-linux-x64.AppImage](https://github.com/erezak/passalibre/releases/download/v0.1.6/Passalibre-linux-x64.AppImage) | x86-64 Linux with a graphical desktop and FUSE 2 compatibility for direct launch. CI runs the unpacked AppImage on Ubuntu 24.04 x64. |
 
 ## Check the download
 
-Save [SHA256SUMS.txt](https://github.com/erezak/passalibre/releases/download/v0.1.5/SHA256SUMS.txt) next to the package. Open a terminal or PowerShell in that folder and run the command for your platform.
+Save [SHA256SUMS.txt](https://github.com/erezak/passalibre/releases/download/v0.1.6/SHA256SUMS.txt) next to the package. Open a terminal or PowerShell in that folder and run the command for your platform.
 
 | Platform | Command |
 | --- | --- |

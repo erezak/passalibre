@@ -96,11 +96,12 @@ async function downloadPackage(fetcher: typeof fetch, id: OfficialPluginId) {
   if (!pin || pin.bytes > maxOfficialPluginBytes) throw new Error('This build has no package for the selected official plugin.')
   const response = await fetcher(`${releaseBase}/${officialPluginRelease(id)}/${id}.passalibre-plugin.json`, {
     credentials: 'omit',
+    cache: 'no-store',
     signal: AbortSignal.timeout(30_000),
   })
   if (!response.ok || !response.body) {
     await response.body?.cancel().catch(() => {})
-    throw new Error('The official plugin package could not be downloaded.')
+    throw new Error(`Could not download ${id} ${officialPluginRelease(id)} from the official repository (HTTP ${response.status}).`)
   }
   const reader = response.body.getReader()
   const bytes = Buffer.alloc(pin.bytes)
