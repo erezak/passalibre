@@ -26,6 +26,10 @@ Current source builds can back up the catalog, managed files, and portable readi
 
 Current source builds render formatted chapters with images, tables, footnotes, and book-provided contents. Reading preferences are stored locally. The app keeps a chapter location when text reflows and falls back to extracted text for sections without supported rich content.
 
+## Hardcover sign-in
+
+Source builds bundle Hardcover v13. Update the plugin under Plugins after rebuilding. It recognizes equivalent permission sets from [Hardcover capabilities](https://api.hardcover.app/capabilities) and reports safe token exchange diagnostics. Reading sync still requires a separate opt-in. Automated tests use simulated token responses. A live account sign-in remains unverified.
+
 ## Hardcover background sync
 
 Current source builds can sync the Hardcover library after reading access is authorized. The plugin owns matching, checkpoints, status reconciliation, and the status-bar view. Group By can use namespaced plugin fields, including Hardcover match status.

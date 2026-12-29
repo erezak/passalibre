@@ -34,12 +34,16 @@ type Tokens = { access: string; refresh?: string; expiresAt?: number; refreshAt?
 
 function hasCatalogScope(scope: string) {
   const scopes = new Set(scope.split(/ +/))
-  return scopes.has(catalogScope) || (scopes.has('read:catalog:data') && scopes.has('read:catalog:search'))
+  return scopes.has('all') || scopes.has(catalogScope) || (scopes.has('read:catalog:data') && scopes.has('read:catalog:search'))
 }
 
 function hasReadingStatusScope(scope?: string) {
   const scopes = new Set(scope?.split(/ +/))
-  return readingStatusScopes.every(required => scopes.has(required))
+  // Hardcover may return parent permissions or their complete expanded set.
+  // The caller must still opt into reading sync separately.
+  return scopes.has('all') || (scopes.has('write:library') &&
+    (scopes.has('read:me:content') || scopes.has('read:me')) &&
+    (scopes.has('read:library') || ['public', 'following', 'private'].every(level => scopes.has('read:library:' + level))))
 }
 type Pending = {
   state: string
@@ -66,11 +70,28 @@ function writeCallback(response: ServerResponse, status: number, message: string
   response.end(message)
 }
 
+// Never propagate a response body, callback URL or transport exception to the renderer.
+class SignInError extends Error {}
+
+function exchangeFailure(status: number, code?: unknown) {
+  const prefix = `Hardcover sign-in failed (HTTP ${status}). `
+  if (status === 429) return new SignInError(prefix + 'Too many requests. Wait a few minutes before signing in again.')
+  if (status >= 500) return new SignInError(prefix + 'Hardcover is temporarily unavailable. Try again later.')
+  if (code === 'invalid_grant') return new SignInError(prefix + 'Hardcover rejected the authorization code. Start a new sign-in.')
+  if (code === 'invalid_client' || code === 'unauthorized_client') {
+    return new SignInError(prefix + 'Hardcover rejected the Passalibre app registration.')
+  }
+  if (code === 'invalid_scope') return new SignInError(prefix + 'Hardcover rejected the requested permissions.')
+  if (status === 407) return new SignInError(prefix + 'Check your proxy authentication settings.')
+  return new SignInError(prefix + 'The token endpoint rejected the request.')
+}
+
 async function readTokens(response: Response): Promise<Tokens> {
   const length = response.headers.get('content-length')
-  if (!response.ok || !response.body || (length !== null && (!/^\d+$/.test(length) || Number(length) > responseLimit))) {
+  if (!response.body || (length !== null && (!/^\d+$/.test(length) || Number(length) > responseLimit))) {
     void response.body?.cancel().catch(() => {})
-    throw new Error()
+    if (!response.ok) throw exchangeFailure(response.status)
+    throw new SignInError('Hardcover returned an empty or oversized sign-in response.')
   }
   const reader = response.body.getReader()
   const decoder = new TextDecoder('utf-8', { fatal: true })
@@ -81,7 +102,7 @@ async function readTokens(response: Response): Promise<Tokens> {
       const chunk = await reader.read()
       if (chunk.done) break
       size += chunk.value.byteLength
-      if (size > responseLimit) throw new Error()
+      if (size > responseLimit) throw response.ok ? new SignInError('Hardcover returned an oversized sign-in response.') : exchangeFailure(response.status)
       json += decoder.decode(chunk.value, { stream: true })
     }
     json += decoder.decode()
@@ -91,12 +112,21 @@ async function readTokens(response: Response): Promise<Tokens> {
   } finally {
     reader.releaseLock()
   }
+  if (!response.ok) {
+    let code: unknown
+    try { code = JSON.parse(json)?.error } catch { /* Some gateways return HTML. */ }
+    throw exchangeFailure(response.status, code)
+  }
   const token = JSON.parse(json)
   if (typeof token?.token_type !== 'string' || token.token_type.toLowerCase() !== 'bearer' ||
-      typeof token.access_token !== 'string' || !validAccess.test(token.access_token)) throw new Error()
+      typeof token.access_token !== 'string' || !validAccess.test(token.access_token)) {
+    throw new SignInError('Hardcover did not return a valid Bearer access token.')
+  }
   const scope: unknown = token.scope
   if (scope !== undefined && (typeof scope !== 'string' || scope.length > 1024 ||
-      !validScope.test(scope) || !hasCatalogScope(scope))) throw new Error()
+      !validScope.test(scope) || !hasCatalogScope(scope))) {
+    throw new SignInError('Hardcover did not confirm catalog access. Review Passalibre permissions in Hardcover.')
+  }
   const refresh = typeof token.refresh_token === 'string' && validRefresh.test(token.refresh_token)
     ? token.refresh_token
     : undefined
@@ -159,17 +189,29 @@ export function createHardcoverOAuth({ clientId, fetcher, openExternal, store }:
       signal.throwIfAborted()
       const response = fetcher(tokenEndpoint, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json',
+          'User-Agent': 'Passalibre/Hardcover-13', 'X-Hardcover-Client': 'Passalibre/Hardcover-13',
+        },
         body: new URLSearchParams({ ...parameters, client_id: clientId }).toString(),
         credentials: 'omit',
         redirect: 'error',
         cache: 'no-store',
         referrerPolicy: 'no-referrer',
         signal,
-      }).then(readTokens)
+      }).then(async response => {
+        try { return await readTokens(response) }
+        catch (error) {
+          if (error instanceof SignInError) throw error
+          if (!response.ok) throw exchangeFailure(response.status)
+          throw new SignInError('Hardcover returned an unreadable token response. Check your network or proxy settings.')
+        }
+      })
       return await Promise.race([response, aborted])
-    } catch {
-      throw new Error('Hardcover could not complete sign-in. Please try again.')
+    } catch (error) {
+      if (timeout.aborted) throw new Error('Hardcover token exchange timed out after 15 seconds. Check your network or proxy settings.')
+      if (error instanceof SignInError) throw error
+      throw new Error('Could not reach the Hardcover token endpoint. Check your network or proxy settings.')
     } finally {
       signal.removeEventListener('abort', onAbort)
     }
