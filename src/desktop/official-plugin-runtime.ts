@@ -2,6 +2,7 @@ import type { HardcoverBackgroundHost } from './plugins/hardcover-background.js'
 import type { LibraryClient } from './library-client.js'
 
 export interface OfficialPluginHost {
+  health?: import('../shared/health.js').HealthCheckProvider
   profile: string
   client: LibraryClient
   bookFields: {

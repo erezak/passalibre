@@ -43,6 +43,10 @@ const api: import('../shared/contracts.js').DesktopApi = {
     ? ipcRenderer.invoke('book-page', query, offset, sort)
     : ipcRenderer.invoke('book-page', query, offset, sort, filters),
   bookFilterOptions: (field, query) => ipcRenderer.invoke('book-filter-options', field, query),
+  healthStatus: () => ipcRenderer.invoke('health-status'),
+  scanHealth: () => ipcRenderer.invoke('health-scan'),
+  healthReport: () => ipcRenderer.invoke('health-report'),
+  dismissHealth: (key, dismissed) => ipcRenderer.invoke('health-dismiss', key, dismissed),
   seriesOrder: name => ipcRenderer.invoke('series-order', name),
   saveSeriesOrder: (name, entries) => ipcRenderer.invoke('save-series-order', name, entries),
   readingShelf: (shelf, offset, legacyIds) => ipcRenderer.invoke('reading-shelf', shelf, offset, legacyIds),

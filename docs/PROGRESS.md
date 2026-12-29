@@ -1,5 +1,9 @@
 # Passalibre MVP progress
 
+## Library Health
+
+Source builds after 0.1.6 add a local health workspace. Worker and compiled renderer tests cover scanning, dismissal, restart, bulk preview and edition comparison. A synthetic catalog exercises 5,000 records. Native Electron testing remains open because the headless sandbox denied creation of Chromium’s singleton socket. Storage cleanup and individual integration checks are outside this slice. See [the design decision](adr/0012-library-health.md).
+
 OneDrive v5 adds a background backup with a dedicated progress dialog, a status bar entry, and account-scoped resume checkpoints. Backups reuse one folder per library and keep its managed author and book paths.
 
 ## Booklane background sync

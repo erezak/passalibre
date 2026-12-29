@@ -1,3 +1,5 @@
+import { LibraryHealth, useHealth } from './library-health'
+import type { HealthBook } from '../shared/health'
 import { createPortal } from 'react-dom'
 import { StatusBar, StatusItem } from './status-bar'
 import type { CommunityPluginSettings } from '../shared/community-plugins'
@@ -409,9 +411,10 @@ function App({ api }: { api: DesktopApi }) {
     const [first, second] = await Promise.all(ids.map(id => api.bookDetails(id))).catch(() => [])
     if (!first || !second) {
       setNotice({ tone: 'error', text: 'Could not load both entries. Select the books again.' })
-      return
+      return false
     }
     setMergePreview({ keep: first, duplicate: second })
+    return true
   }
   const trashMutation = useRef(false)
   const [importReview, setImportReview] = useState<ImportDuplicate[]>([])
@@ -419,6 +422,8 @@ function App({ api }: { api: DesktopApi }) {
   const [refresh, setRefresh] = useState(0)
   const [selection, setSelection] = useState<BookDetails | null>(null)
   const [detailsId, setDetailsId] = useState<string>()
+  const health = useHealth(api)
+  const [healthBulk, setHealthBulk] = useState<HealthBook[]>()
   const [readingOpen, setReadingOpen] = useState(false)
   const [hardcoverReadingBook, setHardcoverReadingBook] = useState<Pick<Book, 'id' | 'title'>>()
   const [reader, setReader] = useState<{ id: string; title?: string; finished?: boolean }>()
@@ -1052,6 +1057,8 @@ function App({ api }: { api: DesktopApi }) {
             onClick={() => setCoverNavigation(value => !value)}>Library</button>}
           <button type="button" className="quiet-control" aria-haspopup="dialog" disabled={!workspace}
             onClick={() => setReadingOpen(true)}>Reading</button>
+          <button type="button" className="quiet-control" aria-haspopup="dialog" aria-label="Library Health"
+            disabled={!workspace || trashOpen || trashBusy} onClick={() => health.show(true)}>Health</button>
           <button type="button" className="quiet-control" onClick={event => {
             event.currentTarget.focus({ preventScroll: true })
             setSettingsOpen(true)
@@ -1241,9 +1248,20 @@ function App({ api }: { api: DesktopApi }) {
         <StatusBar tone={!busy && !exporting ? notice?.tone : undefined} pluginItems={setStatusTarget}
           message={busy ? 'Importing EPUBs…' : exporting ? 'Exporting books…' :
             notice?.text ?? (workspace ? 'Local library' : 'Opening library…')}
-          actions={!busy && !exporting && operationFailures.length > 0 &&
-            <OperationFailures failures={operationFailures} operation={notice?.operation ?? 'import'} />} />
+          actions={<>
+            {health.status.progress && <StatusItem label={`Health · ${health.status.progress.completed}/${health.status.progress.total}`}
+              onActivate={() => health.show(true)} />}
+            {!busy && !exporting && operationFailures.length > 0 &&
+            <OperationFailures failures={operationFailures} operation={notice?.operation ?? 'import'} />}</>} />
       </div>
+      {health.open && <LibraryHealth api={api} status={health.status} start={health.start} close={() => health.show(false)}
+        replace={updateBookFile}
+        edit={setEditingBook} lookup={setDownloadTarget} covers={setCoverTarget} merge={previewMerge}
+        order={setSeriesToEdit} bulk={setHealthBulk} cover={item => <Cover book={item} compact />} />}
+      {healthBulk && <BulkMetadata count={healthBulk.length} preview={healthBulk}
+        save={change => saveBulkMetadata(healthBulk.map(book => book.id), {
+          ...change, expectedModified: healthBulk.map(book => book.lastModified),
+        })} close={() => setHealthBulk(undefined)} />}
       {typeof api.pluginCall === 'function' && <OfficialPluginViews plugins={officialPlugins} active={activePluginView}
         showView={showPluginView} closeView={closePluginView} refreshLibrary={refreshPluginLibrary} api={api}
         selection={{ currentId: selected, currentTitle: book?.title, selectedIds: checked ? [...checked] : [] }}
@@ -1326,6 +1344,14 @@ function App({ api }: { api: DesktopApi }) {
               <option key={book.id} value={book.id}>{book.title} · {book.authors.join(', ') || 'Unknown author'} · {book.formats.map(format => format.toUpperCase()).join(', ') || 'No files'} · #{book.recordId}</option>)}
           </select>
         </label>
+        {[mergePreview.keep, mergePreview.duplicate].map((entry, index) => <div key={entry.id} className="health-comparison">
+          <Cover book={entry} compact />
+          <div><strong>{index ? 'Move to Trash' : 'Keep'} · #{entry.recordId} · {entry.title}</strong>
+            <div>{[entry.authors.join(', '), entry.additional.publisher, entry.additional.publicationDate,
+              entry.additional.languages?.join(', '), entry.additional.identifiers?.map(item => item.value).join(', '),
+              ...entry.formats.map(format => format.toUpperCase() + ' ' + entry.formatSizes[format] + ' bytes')].filter(Boolean).join(' · ')}</div>
+          </div>
+        </div>)}
         <p>The chosen entry keeps its existing files. Available formats it lacks are copied from the duplicate.</p>
         <p>“{mergePreview.duplicate.title}” and its original files will move to Trash.</p>
         {notice?.tone === 'error' && <p role="alert">{notice.text}</p>}

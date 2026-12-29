@@ -14,6 +14,19 @@ Importing the exact same EPUB again reuses its active library entry, even if the
 
 Duplicate review runs for manual file and folder imports.
 
+## Library Health
+
+Available in source builds after 0.1.6. Open **Health** in the toolbar and choose **Run full scan**. You can close the dashboard while the worker checks the library. Click the status bar progress to return. Passalibre checks catalog changes automatically. Run a full scan again after changing files outside Passalibre.
+
+Choose a category, severity and check. Counts represent findings, so a group of four matching editions counts once. Errors flag unreadable content. Warnings call for investigation. Suggestions include optional ISBNs, missing covers and gaps in series. **Dismiss** hides a finding across restarts. Open **Dismissed** to restore it.
+
+- **Review** shows details and lets you choose a replacement file with confirmation. Scans never change books. Only active records and formats are checked.
+- **Edit**, **Series order**, **Find covers** and **Find metadata** open existing workflows. Online searches require an explicit provider action.
+- **Fix selected** previews language, series, publisher or tag changes for up to 500 books before applying them. Filter by the relevant check first. Replacing languages sets the complete list of language codes.
+- **Compare & merge** lets you choose which entry to keep. For groups larger than two, select a pair. Confirm only after comparing editions. The other entry and its files move to Trash. A matching title alone never creates a duplicate finding.
+
+Full scans check file fingerprints, EPUB package, manifest and reading-order references, PDF headers and cover headers and dimensions. They do not validate every chapter link, decode every image or inspect detached files, retained revisions or Trash. A record without any attached formats is allowed.
+
 ## Browse and read
 
 Use **Search library** to find books by title, author, or other metadata such as series, tags, or ISBN. Choose **Covers** for the cover grid or **List** for a compact title and author view. In **List**, use Up and Down to move between books, or Home and End to jump to the first or last result. The **Sort books** control orders the entire result set by title or date added. When a book has an explicit title sort value, title sorting uses that value.
