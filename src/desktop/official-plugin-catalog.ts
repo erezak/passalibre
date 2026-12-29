@@ -3,7 +3,7 @@ import type { OfficialPluginId, OfficialThemePluginId } from '../shared/official
 export function officialPluginRelease(id: OfficialPluginId) {
   if (id === 'booklane') return 'v0.1.6'
   if (id === 'onedrive') return 'onedrive-v5'
-  if (id === 'hardcover') return 'hardcover-v12'
+  if (id === 'hardcover') return 'hardcover-v13'
   if (id === 'google-books') return 'v0.1.2'
   return id === 'lamp-lit-library' ? 'v0.1.0-preview.6' : 'v0.1.0-preview.5'
 }
@@ -57,6 +57,7 @@ export const previousOfficialPluginPins: Partial<Record<OfficialPluginId, (Offic
     },
   ],
   hardcover: [
+    { version: 'hardcover-v12', bytes: 79962, sha256: '1bc63e471fc24d95380a2f30f0783817eac9cc954ad5ba7dfc5fcea23ec0ef0b' },
     { version: 'hardcover-v11', bytes: 76755, sha256: '1b1f70cf377e7c716631b78d453f36d1f7e63c1bcd18105e5a84fc3d476b53cb' },
     { version: 'hardcover-v10', bytes: 76692, sha256: '32056354b12d8d1c4e1db0ebfbbfcba213f1ade79cef5f7dbeb8c84879ad1022' },
     { version: 'hardcover-v9', bytes: 76226, sha256: 'a2c6c13c2188712bdbbc1f98c9e42cac2087345e6d672ae25c94ba4105183c0f' },

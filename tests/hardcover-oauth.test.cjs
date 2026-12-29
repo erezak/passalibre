@@ -185,14 +185,23 @@ test('Hardcover OAuth never retries a spent refresh token when a response is los
 })
 
 test('Hardcover OAuth surfaces safe errors and rejects oversized token bodies', async t => {
-  for (const fetcher of [
-    async () => Response.json({ error_description: 'sensitive detail' }, { status: 400 }),
-    async () => new Response('x'.repeat(65_537)),
-    async () => makeTokens({ access_token: 'injected\r\nvalue' }),
+  for (const [fetcher, expected] of [
+    [async () => Response.json({ error: 'invalid_grant', error_description: 'private' }, { status: 400 }), /HTTP 400.*authorization code/],
+    [async () => Response.json({ error: 'invalid_client' }, { status: 401 }), /HTTP 401.*registration/],
+    [async () => new Response('private', { status: 429 }), /HTTP 429.*Too many/],
+    [async () => new Response('private', { status: 503 }), /HTTP 503.*unavailable/],
+    [async () => new Response('private'), /unreadable token/],
+    [async () => new Response('x'.repeat(65_537)), /oversized/],
+    [async () => makeTokens({ access_token: 'private\r\nvalue' }), /Bearer/],
+    [async () => { throw new Error('private') }, /Could not reach/],
   ]) {
     const { oauth, signIn, opened } = startOAuth(t, { fetcher })
     oauth.acceptDeepLink(callback(await opened))
-    await assert.rejects(signIn, { message: 'Hardcover could not complete sign-in. Please try again.' })
+    await assert.rejects(signIn, error => {
+      assert.match(error.message, expected)
+      assert.doesNotMatch(error.message, /private|auth-code|access-token/)
+      return true
+    })
   }
 })
 
@@ -219,7 +228,7 @@ test('Hardcover OAuth cancels loopback setup immediately and can start another a
 })
 
 test('Hardcover OAuth checks catalog permissions when the provider reports granted scopes', async t => {
-  for (const scope of ['read:catalog', 'read:catalog:search read:catalog:data']) {
+  for (const scope of ['read:catalog', 'read:catalog:search read:catalog:data', 'all']) {
     const { oauth, signIn, opened } = startOAuth(t, { fetcher: async () => makeTokens({ scope }) })
     oauth.acceptDeepLink(callback(await opened))
     assert.equal(await (await signIn)(), 'access-token')
@@ -227,7 +236,7 @@ test('Hardcover OAuth checks catalog permissions when the provider reports grant
   for (const scope of ['read:catalog:data', 'read:me', '', null]) {
     const { oauth, signIn, opened } = startOAuth(t, { fetcher: async () => makeTokens({ scope }) })
     oauth.acceptDeepLink(callback(await opened))
-    await assert.rejects(signIn, /could not complete sign-in/)
+    await assert.rejects(signIn, /did not confirm catalog access/)
   }
 })
 
@@ -335,4 +344,20 @@ test('Hardcover resumes explicitly granted reading scopes across restarts and ho
   assert.equal(await restored.getReadingStatusCredential(), undefined)
   assert.equal(await (await restored.getCredential())(), 'access-3')
   assert.equal(requests, 3)
+})
+
+test('Hardcover accepts equivalent grants only with explicit reading consent and complete library access', async t => {
+  const expanded = 'read:catalog read:me read:library:following read:library:public read:library:private write:library'
+  for (const scope of ['all', expanded]) {
+    for (const readingStatusSync of [false, true]) {
+      const { oauth, signIn, opened } = startOAuth(t, { readingStatusSync, fetcher: async () => makeTokens({ scope }) })
+      oauth.acceptDeepLink(callback(await opened))
+      assert.equal((await signIn).supportsReadingStatus(), readingStatusSync)
+    }
+  }
+  const { oauth, signIn, opened } = startOAuth(t, {
+    readingStatusSync: true, fetcher: async () => makeTokens({ scope: expanded.replace('read:library:private ', '') }),
+  })
+  oauth.acceptDeepLink(callback(await opened))
+  await assert.rejects(signIn, /did not grant reading status/)
 })
