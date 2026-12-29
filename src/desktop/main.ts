@@ -226,6 +226,10 @@ function registerHandlers(client: LibraryClient) {
     if (!instance) {
       const host: OfficialPluginHost = {
         ...pluginHost,
+        health: {
+          publish: (bookId, finding) => client.call('setPluginBookFields', bookId, id,
+            { 'library-health': finding ? JSON.stringify(finding) : null }),
+        },
         bookFields: {
           read: bookId => client.call('getPluginBookFields', bookId, id),
           write: (bookId, values) => client.call('setPluginBookFields', bookId, id, values),
@@ -445,6 +449,13 @@ function registerHandlers(client: LibraryClient) {
   handle('book-filter-options', (field, query) => {
     const request = parseBookFilterOptionRequest(field, query)
     return client.call('bookFilterOptions', request.field, request.query)
+  })
+  handle('health-status', () => client.call('healthStatus'))
+  handle('health-scan', () => client.call('scanHealth'))
+  handle('health-report', () => client.call('healthReport', [...enabledPlugins]))
+  handle('health-dismiss', (key, dismissed) => {
+    if (typeof key !== 'string' || !/^[a-f0-9]{64}$/.test(key) || typeof dismissed !== 'boolean') throw new Error('Invalid health finding.')
+    return client.call('dismissHealth', key, dismissed)
   })
   handle('series-order', name => client.call('seriesOrder', parseSeriesOrderName(name)))
   handle('save-series-order', (name, entries) =>

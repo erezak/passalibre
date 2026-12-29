@@ -1,3 +1,4 @@
+import { LibraryHealth } from './health.js'
 import { isCommunityPluginId, pluginFieldPattern } from '../shared/library-grouping.js'
 import { isOfficialPluginId } from '../shared/official-plugins.js'
 import type { CatalogGroup } from '../shared/library-grouping.js'
@@ -363,6 +364,22 @@ export class Catalog {
 
   restoreLibraryBackup(source: string, parent: string) {
     return restoreBackup(source, parent, dirname(this.booksFolder))
+  }
+
+  createHealthService() {
+    return new LibraryHealth(this.database, () => this.database.prepare(`
+      SELECT ${bookProjection}, json_remove(metadata_json, '$.comments') AS metadata, COALESCE(last_modified, imported_at) AS modified,
+        (SELECT record_id FROM book_record_ids WHERE book_id = books.id) AS record_id,
+        (SELECT json_group_object(format, sha256) FROM book_formats
+          WHERE book_id = books.id AND trashed_at IS NULL) AS hashes
+      FROM books WHERE trashed_at IS NULL ORDER BY id
+    `).all().map(row => ({
+      ...bookFromRow(row as unknown as BookRow), recordId: Number(row.record_id),
+      lastModified: String(row.modified), additional: JSON.parse(String(row.metadata)), hashes: JSON.parse(String(row.hashes)),
+    })), (id, format) => this.original(id, format), id => {
+      const cover = this.cover(id)
+      return cover ? Buffer.from(cover.bytes) : null
+    })
   }
 
   close() {
@@ -826,15 +843,19 @@ export class Catalog {
 
   editBooks(ids: string[], change: BulkMetadataChange): number {
     const selected = parseTrashIds(ids)
-    const { publisher, series, addTags, removeTags } = parseBulkMetadataChange(change)
+    const { publisher, series, languages, addTags, removeTags, expectedModified } = parseBulkMetadataChange(change)
     const removeTagKeys = new Set(removeTags?.map(searchKey))
     const now = new Date().toISOString()
     const changed = this.transaction(() => {
       let count = 0
-      for (const id of selected) {
+      for (const [index, id] of selected.entries()) {
         const previous = this.bookDetails(id)
+        if (expectedModified && (expectedModified.length !== selected.length || previous?.lastModified !== expectedModified[index])) {
+          throw new Error('A selected book changed. Close the preview and review the updated findings.')
+        }
         if (!previous) throw new Error('A selected book is no longer in the library.')
         const additional = { ...previous.additional }
+        if (languages) additional.languages = languages
         if (publisher === null) delete additional.publisher
         else if (publisher !== undefined) additional.publisher = publisher
         if (series === null) {

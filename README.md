@@ -38,6 +38,8 @@ See the [user guide](docs/USER-GUIDE.md) for everyday workflows, backup, and pro
 
 See the [roadmap](docs/ROADMAP.md) for product direction and the [current limitations](docs/LIMITATIONS.md) for supported formats, reading, storage, and distribution boundaries.
 
+Source builds after 0.1.6 include [Library Health](docs/USER-GUIDE.md#library-health). Choose **Health** to check files, compare possible duplicates and review missing covers, metadata and series numbering.
+
 ## Local by default
 
 Your catalog and managed book files live on your computer. Browsing, editing, and built-in reading work without an account or internet connection. Optional online lookups send an ISBN or a title and author to the relevant providers. Passalibre keeps original import files in place and stores catalog edits separately from managed book files.

@@ -443,6 +443,10 @@ export interface DesktopApi {
   openRestoredLibrary(): Promise<void>
   bookPage(query: string, offset: number, sort?: BookSort, filters?: BookFilters, group?: LibraryGroup): Promise<BookPage>
   bookFilterOptions(field: BookFilterField, query: string): Promise<BookFilterOption[]>
+  healthStatus(): Promise<import('./health.js').HealthStatus>
+  scanHealth(): Promise<import('./health.js').HealthStatus>
+  healthReport(): Promise<import('./health.js').HealthReport>
+  dismissHealth(key: string, dismissed: boolean): Promise<void>
   seriesOrder(name: string): Promise<SeriesOrderBook[]>
   saveSeriesOrder(name: string, entries: SeriesOrderEntry[]): Promise<number>
   readingShelf(shelf: ReadingShelf, offset: number, legacyIds?: string[]): Promise<BookPage>

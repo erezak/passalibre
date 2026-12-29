@@ -2001,3 +2001,61 @@ test('OneDrive restores a paused job and offers resume and local library backup'
     window.close()
   }
 })
+
+test('Library Health reviews editions, dismisses findings and previews a bulk correction before saving', async t => {
+  const { mkdtemp, rm } = require('node:fs/promises')
+  const { tmpdir } = require('node:os')
+  const { LibraryClient } = require('../dist/desktop/desktop/library-client.js')
+  const folder = await mkdtemp(join(tmpdir(), 'health-renderer-'))
+  const client = new LibraryClient(folder)
+  t.after(async () => { await client.stop(); await rm(folder, { recursive: true, force: true }) })
+  const books = []
+  for (const publisher of ['East', 'West']) books.push(await client.call('createBook', {
+    title: 'Two editions', authors: ['Ada Grove'], additional: { publisher },
+  }))
+  const api = workspaceFixture(books)
+  for (const method of ['bookDetails', 'healthStatus', 'scanHealth', 'healthReport', 'dismissHealth', 'editBooks']) {
+    api[method] = (...args) => client.call(method, ...args)
+  }
+  const window = await bootWorkspace(api)
+  t.after(() => window.close())
+  const { document } = window
+  window.HTMLElement.prototype.scrollTo = () => {}
+  const click = async name => {
+    const button = await until(() => {
+      const element = [...document.querySelectorAll('button')].find(b => b.textContent === name && !b.disabled)
+      ok(element, 'Expected ' + name)
+      return element
+    })
+    button.click()
+    await setTimeout(20)
+  }
+  await click('Health')
+  await click('Duplicates1')
+  await click('Review')
+  await click('Close review')
+  await click('Compare & merge…')
+  await until(() => equal(document.querySelectorAll('.health-comparison').length, 2))
+  await click('Cancel')
+  equal((await api.healthReport()).books.length, 2)
+  await click('Dismiss')
+  await click('Dismissed (1)')
+  await click('Restore')
+  await click('Show active')
+  await click('Metadata4')
+  const select = document.querySelector('.health-tools select')
+  select.value = 'missing-language'
+  select.dispatchEvent(new window.Event('change', { bubbles: true }))
+  await until(() => equal(document.querySelectorAll('.health-book').length, 2))
+  await click('Select page')
+  await click('Fix selected (2)…')
+  const input = document.querySelector('.metadata-editor input')
+  Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set.call(input, 'fr')
+  input.dispatchEvent(new window.Event('input', { bubbles: true }))
+  await click('Preview changes')
+  await until(() => equal(document.querySelectorAll('.health-preview div').length, 2))
+  equal((await api.bookDetails(books[0].id)).additional.languages, undefined)
+  await click('Apply to selected books')
+  await until(() => equal(document.querySelectorAll('.health-book').length, 0))
+  for (const book of books) deepEqual((await api.bookDetails(book.id)).additional.languages, ['fr'])
+})

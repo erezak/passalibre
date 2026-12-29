@@ -469,3 +469,37 @@ button.status-item:focus-visible { outline-offset: -2px; }
 .reader-status-message { align-self: center; }
 .library-backup-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .library-backup-result span { overflow-wrap: anywhere; }
+
+.workspace-dialog.health { width: min(74rem, calc(100vw - 2rem)); height: min(56rem, calc(100dvh - 2rem)); }
+.health .dialog-body { display: flex; flex-direction: column; gap: 12px; }
+.health-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(115px, 1fr)); gap: 8px; }
+.health-summary button {
+  text-align: left; color: var(--muted); background: var(--panel); padding: 9px 14px;
+  border-radius: 9px; border: 1px solid var(--border); font-size: 13px;
+}
+.health-summary strong { display: block; font-size: 22px; color: var(--ink); }
+.health-summary button[aria-pressed="true"], .health-summary button:hover { background: var(--selection); border-color: var(--accent); }
+.health-tools, .health-actions, .health-progress, .health-list header { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.health-tools select, .health-tools > span { margin-left: auto; max-width: 100%; }
+.health-tools select { padding: 6px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface); color: inherit; }
+.health-tools > span, .health-book small, .health-progress span { color: var(--muted); }
+.health-progress progress { accent-color: var(--accent); }
+.health-progress span { flex: 1; min-width: 0; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+.health-list { overflow: auto; min-height: 150px; overflow-wrap: anywhere; }
+.health-list article { border: 1px solid var(--border); border-radius: 9px; margin-bottom: 12px; overflow: hidden; }
+.health-list header { padding: 7px 14px; background: var(--panel); }
+.health-list header span { flex: 1 1 220px; }
+.health [data-level]:not([data-level=""])::before { content: ''; display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; background: var(--muted); }
+.health [data-level="error"]::before { background: var(--error); }
+.health [data-level="warning"]::before { background: #c58021; }
+.health-book, .health-comparison { display: grid; grid-template-columns: auto 40px minmax(0, 1fr) auto; gap: 14px; align-items: center; padding: 10px 14px; border-top: 1px solid var(--border); }
+.health-comparison { grid-template-columns: 40px minmax(0, 1fr); overflow-wrap: anywhere; }
+.health-book .cover, .health-comparison .cover { margin: 0; }
+.health-book .cover-placeholder, .health-comparison .cover-placeholder { padding: 0; }
+.health-book .cover-placeholder strong, .health-comparison .cover-placeholder strong { display: none; }
+.health-preview { overflow-wrap: anywhere; }
+.health-preview div { padding-block: 5px; border-top: 1px solid var(--border); }
+@media (max-width: 760px) {
+  .health-book { grid-template-columns: auto 40px minmax(0, 1fr); }
+  .health-actions { grid-column: 1 / -1; }
+}
